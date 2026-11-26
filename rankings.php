@@ -1,24 +1,26 @@
 <?php
-include('includes/header.php');
+require __DIR__ . '/includes/bootstrap.php';
+require_login();
+$me = player_get(current_pid());
+$rows = db_all('SELECT pid, name, level, rating, def, silver, shield_expires, is_bot FROM players ORDER BY rating DESC, silver DESC LIMIT 200');
+page_start('Blood Ranks');
 ?>
-<h1>Rankings</h1>
-<div id="rankings">
-<?php
-$rq = mysqli_query($GLOBALS['link'], "SELECT * FROM players ORDER BY rating DESC, silver DESC");
-?>
-<a href="attackLog.php">View Attack Log</a>
-<table>
-<tr><td>Rank</td><td>Rating</td><td>Name</td><td>Level</td><td>Defence</td><td>Silver</td></tr>
-<?php
-$count = 1;
-while($row = mysqli_fetch_assoc($rq)){
-	echo("<tr><div  class='tooltip'><td>$count</td><td>".$row['rating']."</td><td><a href='player.php?pid=".$row['pid']."'>".shield_check($row['pid'],0)." ".$row['name']."</a></td><td>".$row['level']."</td><td>".$row['def']."</td><td>".$row['silver']."</td></div></div></tr>");
-	$count++;
-}
-?>
+<div class="card-head"><h1>Blood Ranks</h1><a class="btn btn-ghost btn-sm" href="attackLog.php">Attack log</a></div>
+<p class="muted">Attack anyone within <?= PVP_LEVEL_RANGE ?> levels of you for <?= ENERGY_PVP ?> energy. Shielded players were beaten in the last hour.</p>
+<div class="card table-wrap">
+<table class="data">
+  <tr><th>#</th><th>Player</th><th class="num">Rating</th><th class="num">Level</th><th class="num">Def</th><th class="num">Silver</th><th></th></tr>
+  <?php foreach ($rows as $i => $r): $sh = $r['shield_expires'] !== null && (int)$r['shield_expires'] > time(); $inRange = abs((int)$r['level'] - $me['level']) <= PVP_LEVEL_RANGE; ?>
+  <tr class="<?= (int)$r['pid'] === $me['pid'] ? 'me' : '' ?>">
+    <td class="muted"><?= $i + 1 ?></td>
+    <td><a href="player.php?pid=<?= (int)$r['pid'] ?>"><?= sigil($r['name']) ?> <?= e($r['name']) ?></a> <?= $sh ? '<span class="shielded" title="Shielded">' . icon('def') . '</span>' : '' ?></td>
+    <td class="num"><?= number_format((int)$r['rating']) ?></td>
+    <td class="num"><?= (int)$r['level'] ?></td>
+    <td class="num"><?= (int)$r['def'] ?></td>
+    <td class="num"><?= number_format((int)$r['silver']) ?></td>
+    <td><?php if ((int)$r['pid'] !== $me['pid'] && $inRange && !$sh): ?><a class="btn btn-danger btn-sm" href="fight.php?eid=<?= (int)$r['pid'] ?>">Attack</a><?php endif; ?></td>
+  </tr>
+  <?php endforeach; ?>
 </table>
 </div>
-
-<?php
-include('includes/footer.php');
-?>
+<?php page_end();

@@ -1,38 +1,50 @@
 <?php
-require('includes/header.php');
-$auction = mysqli_real_escape_string($GLOBALS['link'],$_GET['aid']);
-$aData = getAData($auction);
-$endtime = strtotime($aData['date']) + ($aData['dur']*3600);
-$timenow = strtotime(time());
-$ending = $timenow + $endtime;
-if($aData['highbidder'] == 0){
-	$highbidder = "No bids, minimum bid: <img src='includes/imgs/silver-icon.png' style='height:14px;' alt='Silver' />".$aData['bid'];
-}else{
-	$highbidder = 'High Bidder: ';
-	$highbidder .= getPData($aData['highbidder'])['name'].', Bid: <img src="includes/imgs/silver-icon.png" style="height:14px;" alt="Silver" />'.$aData['bid'];
+require __DIR__ . '/includes/bootstrap.php';
+require_login();
+$pid = current_pid();
+$aid = (int)($_GET['aid'] ?? $_POST['aid'] ?? 0);
+$a = $aid ? auction_get($aid) : null;
+if (!$a) {
+    flash('danger', 'That auction does not exist.');
+    redirect('listAuctions.php');
 }
+if (is_post()) {
+    csrf_check();
+    if (isset($_POST['buynow'])) {
+        $err = auction_buyout($pid, $aid);
+        $ok = 'Bought! The items are in your inventory.';
+    } else {
+        $err = auction_bid($pid, $aid, (int)($_POST['bid'] ?? 0));
+        $ok = 'Bid placed. You are the high bidder.';
+    }
+    flash($err ? 'danger' : 'success', $err ?: $ok);
+    redirect($err ? 'viewAuction.php?aid=' . $aid : 'listAuctions.php');
+}
+$me = player_get($pid);
+$item = item_get((int)$a['iid']);
+$seller = player_get((int)$a['pid'], false);
+$high = (int)$a['highbidder'] ? player_get((int)$a['highbidder'], false) : null;
+$open = (int)$a['status'] < 2 && auction_end_time($a) > time();
+$min = $high ? (int)$a['bid'] + 1 : (int)$a['bid'];
+page_start($item['name']);
 ?>
-<h1><?php echo(getIData($aData['iid'])['name']);?></h1>
-<p><?php echo(print_item($aData['iid'])); ?></p>
-<p>Seller: <?php echo(getPData($aData['pid'])['name']); ?></p>
-<p><?php echo($highbidder); ?></p>
-<p>Auction ending: <?php echo(timeuntil($ending)); ?></p>
-<form id="bid" method="POST">
-	<img src='includes/imgs/silver-icon.png' style='height:14px;' alt='Silver' /><input type="text" placeholder="<?php echo $aData['bid'];?>" id="bid" name="bid" size="9"/>
-	<input type="hidden" value="<?php echo $auction;?>" id="aid" name="auction"/>
-	<input type="submit" value="Place Bid" name="submit" id="submit"><br>
-	<img src='includes/imgs/silver-icon.png' style='height:14px;' alt='Silver' /><input type="text" value="<?php echo $aData['buyout'];?>" name="buyout" size="9" disabled/>
-	<input type="submit" value="Buyout" name="buynow" id="submit">
-</form>
-<?php
-if(isset($_POST['submit']) && isset($_POST['bid'])){
-	$bid = mysqli_real_escape_string($GLOBALS['link'],$_POST['bid']);
-	$aid = $auction;
-	bidAuction($aid,$bid);
-	header('Refresh; 0');
-}
-if(isset($_POST['buynow'])){
-	buyAuction($auction);
-}
-require('includes/footer.php');
-?>
+<div class="card">
+  <div class="row" style="gap:16px"><?= item_art($item, 'lg') ?><div>
+    <h1 style="margin:0"><?= item_tag($item, $me) ?> <?= (int)$a['amount'] > 1 ? '<span class="qty">×' . (int)$a['amount'] . '</span>' : '' ?></h1>
+    <div class="muted">Sold by <?= e($seller['name'] ?? '?') ?> · <?= $open ? 'ends in ' . e(time_until(auction_end_time($a))) : 'closed' ?></div>
+  </div></div>
+  <div class="stat-grid" style="margin-top:14px">
+    <div class="stat"><div class="k"><?= $high ? 'High bid by ' . e($high['name']) : 'Minimum bid' ?></div><div class="v"><?= icon('silver') ?> <?= number_format((int)$a['bid']) ?></div></div>
+    <div class="stat"><div class="k">Buyout</div><div class="v"><?= icon('silver') ?> <?= number_format((int)$a['buyout']) ?></div></div>
+  </div>
+  <?php if ($open && (int)$a['pid'] !== $pid): ?>
+  <form method="post" class="row" style="margin-top:14px">
+    <?= csrf_field() ?><input type="hidden" name="aid" value="<?= $aid ?>">
+    <input type="number" name="bid" min="<?= $min ?>" max="<?= (int)$a['buyout'] - 1 ?>" value="<?= $min ?>" style="width:160px">
+    <button class="btn btn-ghost" name="submit" value="1">Place bid</button>
+    <button class="btn" name="buynow" value="1">Buyout for <?= number_format((int)$a['buyout']) ?></button>
+  </form>
+  <?php elseif ((int)$a['pid'] === $pid): ?><p class="muted" style="margin-top:12px">This is your listing. <a href="manageAuctions.php">Manage it</a>.</p><?php endif; ?>
+</div>
+<a href="listAuctions.php">Back to auctions</a>
+<?php page_end();

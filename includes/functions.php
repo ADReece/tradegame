@@ -1,866 +1,916 @@
-<?php require 'dbconnect.php';
-include 'serious_tokens.php';
-//FUNCTIONS
-//----------------------
-//Registration/Login System
-//-----------------------
-function registerPlayer($joindate, $email, $name, $pass){
-//Insert validation
-$query = "INSERT INTO `players`(joindate,email,name,pass) VALUES('".$joindate."','".$email."','".$name."','".$pass."');";
-if(mysqli_query($GLOBALS['link'],$query)){
-	$id = mysqli_fetch_array(mysqli_query($GLOBALS['link'],"SELECT pid FROM players ORDER BY joindate DESC;"));
-	$id = $id[0];
-	$query = "INSERT INTO `players-equipped`(id) VALUES('$id');";
-if(mysqli_query($GLOBALS['link'],$query)){
-	echo("Registration completed successfully.");
-}else{
-	echo("Registration failed.");
-}
-}
-}
-function loginPlayer($name, $pass, $token){
-	if(check_token($token, 'login')){
-		$query = "SELECT * FROM players WHERE name='$name' AND pass='$pass'";
-	$playerq = mysqli_query($GLOBALS['link'],$query) or die(mysqli_error($GLOBALS['link']));
-	if (mysqli_num_rows($playerq) > 0){
-		session_start();
-		$playerdata = mysqli_fetch_assoc($playerq);
-		$_SESSION['pid'] = $playerdata['pid'];
-	} else{
-		echo("Login failed.");
-	}
-	}
-}
-//Player related
-//-----------------------
-function getPData($pid, $o = NULL){
-	$pdq = mysqli_query($GLOBALS['link'],"SELECT * FROM `players` WHERE pid='$pid'");
-	//Find any equipped items and add their stats to player stats.
-	$playerdata = mysqli_fetch_assoc($pdq);
-	if($pdeq = mysqli_fetch_array(mysqli_query($GLOBALS['link'],"SELECT * FROM `players-equipped` WHERE id='$pid'"))){
-		if($pdeq != null){
-			$atkup = 0;
-			$defup = 0;
-			$hpup = 0;
-			$equipslots = 5;
-			for($i=1;$i <= $equipslots;$i++){
-				$tmp = null;
-				$tmp = getIData($pdeq[$i]);
-				if($tmp['atkup'] > 0){
-					$atkup += $tmp['atkup'];
-				}
-				if($tmp['defup'] > 0){
-					$defup += $tmp['defup'];
-				}
-				if($tmp['hpup'] > 0){
-					$hpup += $tmp['hpup'];
-				}
-			}
-			if($o == null){
-				$playerdata['atk'] += $atkup;
-				$playerdata['def'] += $defup;
-				$playerdata['maxhp'] += $hpup;
-				}
-		}
-		return $playerdata;
-	}else{
-		return false;
-	}
-}
+<?php
+/**
+ * Core game logic: players, items, enemies, hunting, PvP, auctions, training, raids.
+ * All database access uses prepared statements (see db.php).
+ */
 
-//-----------------------
-//Item related
-//-----------------------
-function getIData($iid){
-	$idq = mysqli_query($GLOBALS['link'],"SELECT * FROM `items` WHERE id='$iid'");
-	$itemdata = mysqli_fetch_assoc($idq);
-	return $itemdata;
-}
-function hasItem($iid,$pid){
-	$item = mysqli_query($GLOBALS['link'],"SELECT * FROM `players-inventory` WHERE pid='$pid' AND `item`='$iid'");
-	if(mysqli_num_rows($item) != 0|null){
-		return true;
-	}else{
-		return false;
-	}
-}
-//-----------------------
-//Auction related
-//-----------------------
-function getAData($aid){
-	$idq = mysqli_query($GLOBALS['link'],"SELECT * FROM `auctions` WHERE aid='$aid'");
-	$itemdata = mysqli_fetch_assoc($idq);
-	return $itemdata;
-}
-function postAuction($pid, $iid, $amount, $dur, $bid, $buy){
-	if(isset($_SESSION['pid'])){
-		$exists = mysqli_query($GLOBALS['link'],"SELECT * FROM `players-inventory` WHERE pid='$pid' AND item='$iid' AND amount >= $amount");
-		if($exists && $amount > 0 && $buy > 0 && $bid < $buy && $bid > 0){
-			mysqli_query($GLOBALS['link'],"INSERT INTO auctions(pid,iid,amount,dur,bid,buyout) VALUES($pid,$iid,$amount,$dur,$bid,$buy);") or die(mysqli_error($GLOBALS['link']));
-			removeItem($_SESSION['pid'],$iid,$amount);
-			$cost = intval($buy * 0.05);
-			changeSilver($_SESSION['pid'],-$cost);
-		}else{
-			echo '<br>You cannot sell what does not exist.';
-		}
-	}
-}
+// ===========================================================================
+// Players
+// ===========================================================================
 
-function cancelAuction($aid){
-
-	if(mysqli_query($GLOBALS['link'],"UPDATE auctions SET status=4 WHERE aid='$aid'")){
-		$auction = getAData($aid);
-		giveItem($auction['pid'],$auction['iid'],$auction['amount']);
-		echo('<br>Auction Cancelled.');
-	}
-}
-
-function bidAuction($aid, $bid){
-	if(isset($_SESSION['pid'])){
-
-		$pid = $_SESSION['pid'];
-		$pData = getPData($_SESSION['pid']);
-		$aData = getAData($aid);
-		if($bid < $aData['bid']){
-			echo('<br>Your must bid higher than the current highest bid.');
-		}elseif($pid == $aData['pid']){
-			echo('<br>You cannot bid on your own listings.');
-		}elseif($bid >= $aData['buyout']){
-			echo('Why bid higher than the buyout price?');
-		}else{
-			if($pData['silver'] >= $aData['bid'] && $bid >= $aData['bid']){
-				if($aData['highbidder'] != 0){
-					if($bid == $aData['bid']){
-						echo('You must bid higher than the current high bid!');
-					}
-					//Notify old high bidder that they have been outbid.
-					
-					//Give silver back to old high bidder.
-					$silback = intval($aData['bid'] - ($aData['bid'] * 0.05));
-					changeSilver($aData['highbidder'],$silback);
-				}
-				//place bid on the item.
-				if(mysqli_query($GLOBALS['link'],"UPDATE auctions SET bid='$bid', highbidder='$pid', status='1' WHERE aid='$aid';")){
-					echo '<br>Bid placed successfully, you are now the high bidder.';
-					changeSilver($pid,-$bid);
-				}else{
-					echo '<br>Failed to update auction';
-				}
-			}
-		}
-	}
-}
-function buyAuction($aid){
-	$aData = getAData($aid);
-	if($aData['status'] == 0){
-		$pData = getPData($_SESSION['pid']);
-		if($pData['silver'] >= $aData['buyout']){
-			giveItem($_SESSION['pid'],$aData['iid'], $aData['amount']);
-			changeSilver($_SESSION['pid'],-$aData['buyout']);
-			changeSilver($aData['pid'],$aData['buyout']);
-			echo("You bought the ".getIData($aData['iid'])['name']." x ". $aData['amount']." from ".getPData($aData['pid'])['name']);
-			mysqli_query($GLOBALS['link'],"UPDATE auctions SET status=3 WHERE aid=$aid");
-		}else{
-			echo('You do not have enough silver to do this.');
-		}
-	}
-}
-function completeAuction($aid){
-	$auction = getAData($aid);
-	//assign highbidder
-	$item = $auction['iid'];
-	$quant = $auction['amount'];
-	$winner = $auction['highbidder'];
-	$seller = $auction['pid'];
-	$price = $auction['bid'];
-	
-	if(mysqli_query($GLOBALS['link'],"UPDATE auctions SET status=3 WHERE aid='$aid';")){
-		changeSilver($seller,+$price);
-		giveItem($winner,$item,$quant);
-
-		//notify highbidder & seller item was sold
-	}
-
-	
-}
-
-function viewAuctions($arg = 1){
-	$aq = mysqli_query($GLOBALS['link'],"SELECT * FROM auctions WHERE $arg ORDER BY `date` ASC,`buyout` ASC;");
-	if (mysqli_num_rows($aq) > 0) {
-    // output data of each row
-		while($row = mysqli_fetch_assoc($aq)) {
-			if ($row['highbidder'] == 0){
-				$highbidder['name'] = "None";
-			}else{
-				$highbidder = getPData($row['highbidder']);	
-			}
-			$endtime = strtotime($row['date']) + ($row['dur']*3600);
-			$timenow = strtotime(time());
-			$ending = $timenow + $endtime;
-			$buttons = "<button name='view' value='".$row['aid']."' type='submit'>View</button>";
-			
-			
-			echo "<tr><td>".print_item($row["iid"])."</td><td>". $row["amount"]."</td><td>".getPData($row["pid"])['name']."</td><td>".timeuntil($ending)."</td><td>".$row['bid']."</td><td>". $row['buyout']. "</td><td>".$buttons."</td></tr>";
-		}
-	}else{
-		echo "0 results";
-	}
-}
-//------------------------
-//StatChange functions
-//------------------------
-function giveShield($pid, $seconds){
-	//gives $pid shield for $seconds
-	$time = time()+$seconds;
-	if(mysqli_query($GLOBALS['link'],"UPDATE `players` SET `shield_expires`='$time' WHERE pid='$pid'")or die(mysqli_error($GLOBALS['link']))){
-		echo(($seconds/60)." minute shield given to ".getPData($pid)['name']);
-		return true;
-	}else{
-		return mysqli_error($GLOBALS['link']);
-	}
-}
-function shield_check($pid){ //returns whether player has a shield active
-	$pdata = getPData($pid);
-	$exptime = $pdata['shield_expires'];
-	if($exptime == time()){
-		return false;
-	}elseif($exptime < time()){
-		return false;
-	}elseif($exptime > time()){
-		return "<div class='tooltip'><span class='fas fa-user-shield'></span><span class='tooltiptext'>".timeuntil($exptime)."</span></div>";
-	}
-}
-
-function giveItem($pid, $id, $amount){
-	$exists = mysqli_query($GLOBALS['link'],"SELECT * FROM `players-inventory` WHERE pid='$pid' AND item='$id'");
-	if(mysqli_num_rows($exists) == 0){
-		if(mysqli_query($GLOBALS['link'],"INSERT INTO `players-inventory` (pid, item, amount) VALUES ('$pid', '$id', '$amount');")){
-		echo("<br>".print_item($id)." Placed in your inventory.<br>");
-		}else{
-		echo('Something went wrong, the item was not placed into your inventory.<br>');
-		}
-	}else{ //item exists in inventory already, update.
-		if(mysqli_query($GLOBALS['link'],"UPDATE `players-inventory` SET amount=amount+$amount WHERE pid='$pid' AND item='$id';")){
-		echo("<br>".print_item($id)." Placed in your inventory.<br>");
-		}else{
-		echo('Something went wrong, the item was not placed into your inventory.<br>');
-		}
-	}
-	
-}
-function removeItem($pid, $id, $amount){
-	$exists = mysqli_fetch_assoc(mysqli_query($GLOBALS['link'],"SELECT * FROM `players-inventory` WHERE pid='$pid' AND item='$id'"));
-	if(count($exists) == 0 || $exists == null){
-		echo('<br>Item does not exist and therefore cannot be removed. ');
-		return false;
-	}else{ //item exists in inventory already, update.
-		if($exists['amount'] == 1){
-			if(mysqli_query($GLOBALS['link'],"DELETE FROM `players-inventory` WHERE pid='$pid' AND item='$id';")){
-				//echo('<br>Item Placed in your inventory.<br>');
-				return true;
-				}else{
-				echo('Something went wrong, the item was not placed into your inventory.<br>');
-			}
-		}else{
-			if(mysqli_query($GLOBALS['link'],"UPDATE `players-inventory` SET amount=amount-$amount WHERE pid='$pid' AND item='$id';")){
-				//echo('<br>Item removed from your inventory.<br>');
-				return true;
-			}else{
-				echo('Something went wrong, the item was not placed into your inventory.<br>');
-			}
-		}
-	}
-	
-}
-function levelUp($pid){
-	$pdata = getPData($pid);
-	if($pdata['exp'] >= $pdata['reqxp']){
-		$level = $pdata['level'] + 1;
-		$reqxp = floor(exp(($level*0.4))*1.3)+10;
-		if(mysqli_query($GLOBALS['link'],"UPDATE players SET exp='0', level='$level', reqxp='$reqxp' WHERE pid='$pid'")){
-			echo('<p>You levelled up! Gratz mon!'); //LEVEL UP
-			echo('<br>Next level:'.$level. '.  Exp to this level: '.$reqxp);
-
-			//Set hp and energy to their max
-			changeHp($pdata['pid'],$pdata['maxhp']);
-			changeEnergy($pdata['pid'],$pdata['maxenergy']);
-
-		}else{
-			echo('Failed to level up');
-		}
-		
-	}
-}
-function giveExp($pid, $exp){
-	$pdata = getPData($pid);
-	echo ("<p>".$exp." Experience gained.");
-	$exp = $pdata['exp'] + $exp;
-	mysqli_query($GLOBALS['link'],"UPDATE players SET exp='$exp' WHERE pid='$pid'");
-	if($exp >= $pdata['reqxp']){
-		levelup($pid);
-	}
-}
-function changeSilver($pid, $silver){
-
-	$pdata = getPData($pid);
-	if($silver > 0){
-		$status = " gained.";
-	}else{
-		$status = " lost.";
-	}
-	echo ("<p><img src='includes/imgs/silver-icon.png' style='height:14px;' alt='Silver' />".$silver.$status);
-	$silver = $pdata['silver'] + $silver;
-	mysqli_query($GLOBALS['link'],"UPDATE players SET silver='".$silver."' WHERE pid='".$pid."'");
-}
-function changeGold($pid, $gold){
-	$pdata = getPData($pid);
-	echo ("<p>".$gold." Gold obtained.");
-	$gold = $pdata['gold'] + $gold;
-	mysqli_query($GLOBALS['link'],"UPDATE players SET gold='".$gold."' WHERE pid='".$pid."'");
-}
-function changeHp($pid, $change){
-	$pdata = getPData($pid);
-	$newhp = $pdata['hp'] + $change;
-	$maxhp = $pdata['maxhp'];
-	if ($newhp <= 0){
-		mysqli_query($GLOBALS['link'],"UPDATE players SET hp='0' WHERE pid='$pid'");
-	}elseif($newhp >= $maxhp){
-		mysqli_query($GLOBALS['link'],"UPDATE players SET hp='$maxhp' WHERE pid='$pid'");
-	}else{
-		mysqli_query($GLOBALS['link'],"UPDATE players SET hp='$newhp' WHERE pid='$pid'");
-	}
-}
-function changeEnergy($pid, $change){
-	$pdata = getPData($pid);
-	$newenergy = $pdata['energy'] + $change;
-	$maxenergy = $pdata['maxenergy'];
-	if ($newenergy <= 0){
-		mysqli_query($GLOBALS['link'],"UPDATE players SET energy='0' WHERE pid='$pid'");
-	}elseif($newenergy >= $maxenergy){
-		mysqli_query($GLOBALS['link'],"UPDATE players SET energy='$maxenergy' WHERE pid='$pid'");
-	}else{
-		mysqli_query($GLOBALS['link'],"UPDATE players SET energy='$newenergy' WHERE pid='$pid'");
-	}
-}
-function changeRating($pid, $change){
-	$pdata = getPData($pid);
-	$newrating = $pdata['rating'] + $change;
-	mysqli_query($GLOBALS['link'],"UPDATE players SET rating='$newrating' WHERE pid='$pid'");
-}
-function trainStat($pid, $stat){
-	$pData = getPData($pid,'hard');
-	$statlevel = $pData[$stat];
-	$level = $pData['level'];
-	switch($stat){
-		case($stat == 'atk' || $stat == 'def'): //Attack or defence
-			if($statlevel < $pData['level']){
-				$cost = (100*$statlevel);
-				if($pData['silver'] >= $cost){ //If player can afford it...
-					if(mysqli_query($GLOBALS['link'],"UPDATE players SET `$stat`=`$stat`+1 WHERE `pid`='$pid';")){
-						changeSilver($pid,-$cost);
-						header('Location:training.php');
-					}
-				}
-				break;
-			}else{
-				echo 'You must gain more exp before you can train this stat any more.';
-				break;
-			}
-		case($stat == 'maxhp' || $stat == 'maxenergy'): //If is maxhp or maxenergy
-			if(($stat - 100) < $pData['level']){
-				$cost = (500*($statlevel - 99));
-				if($pData['silver'] >= $cost){ //If player can afford it...
-					if(mysqli_query($GLOBALS['link'],"UPDATE players SET `$stat`=`$stat`+1 WHERE `pid`='$pid';")){
-						changeSilver($pid,-$cost);
-						header('Location:training.php');
-					}
-				}
-				break;
-			}else{
-				echo 'You must gain more exp before you can train this stat any more.';
-				break;
-			}
-	}
-	
-	
-}
-
-//------------------------
-//!!!!Battle Functions!!!!
-//------------------------
-//Attack function
-function Attack($attacker, $defender){
-	$energycost = 30;
-	$ratingchange = 10;
-
-
-	$pid = $attacker;
-	$attacker = getPData($attacker);
-	$defender = getPData($defender);
-	$rankrange = abs($defender['rating'] - $attacker['rating']);
-
-	//check for shields
-	if(shield_check($defender['pid'])){
-		echo('Target is shielded.  You cannot attack.');
-	}else{
-		if($attacker['rating'] > $defender['rating']){
-		$ratingchange = 10;
-	}else{
-		$ratingchange = $ratingchange + $rankrange;
-	}
-	
-	if($attacker['energy'] >= $energycost){
-
-	//check lvl range
-	$range = 3;
-	if(abs($attacker['level'] - $defender['level']) <= $range && $attacker['energy'] >= $energycost && $attacker['hp'] >= round($attacker['hp']*0.2)){
-		
-
-
-		//Attacker and Defender Score
-
-		$ascore = $attacker['atk'] + round(0.5*$attacker['def']) + $attacker['hp'] + $attacker['level'];
-		$dscore = $defender['atk'] + $defender['def'] + $defender['hp'] + $defender['level'];
-		
-
-
-		if($ascore > $dscore){
-			//Attacker won
-			logAttack($attacker['pid'],$defender['pid'],$attacker['pid'],$defender['hp'],abs($ascore - $dscore),$defender['silver']*0.3);
-			echo('You defeated '.$defender['name'].'!');
-			echo('<br>You suffered '.abs($ascore - $dscore).' damage in the attack.');
-			changeEnergy($pid,-$energycost);  //flat amount
-			changeHp($pid,-abs($ascore - $dscore));
-			changeHp($defender['pid'],-$defender['hp']);
-			changeSilver($pid,round($defender['silver']*0.3));
-			echo(' Was pillaged from their coffers.');
-			changeSilver($defender['pid'],-round($defender['silver']*0.3));
-			echo('<br>');
-			changeRating($pid,+$ratingchange);
-			changeRating($defender['pid'],-$ratingchange);
-			giveShield($defender['pid'],3600);
-			echo("<p>$ratingchange Rating Gained.");
-			
-		}elseif($dscore>$ascore){
-			logAttack($attacker['pid'],$defender['pid'],$defender['pid'],$attacker['hp'],abs($ascore - $dscore),round($attacker['silver']*0.3));
-			echo('You were overpowered by '.$defender['name'].'.<br>');
-			echo('<br>You suffered '.abs($ascore - $dscore)+$attacker['hp'].' damage in the attack.');
-			changeEnergy($pid,-50);
-			changeHp($defender['pid'],abs($ascore - $dscore));
-			changeHp($pid,-$attacker['hp']);
-			changeSilver($pid,-round($attacker['silver']*0.3));
-			echo(' Was taken from our coffers...');
-			changeSilver($defender['pid'],round($attacker['silver']*0.3));
-			echo(' Gained by the enemy.');
-			echo('<p>Guttertrash.');
-			changeRating($defender['pid'],+10);
-			changeRating($pid,-10);
-			echo('<p>10 Rating Lost.');
-		}else{
-			//Draw
-			echo('Draw Match');
-		}
-	}elseif(abs($attacker['level'] - $defender['level']) > $range){
-		if($attacker['level'] > $defender['level']){
-			echo('Your opponent is too weak to attack.');
-		}else{
-			echo('You are too weak to fight this opponent.');
-		}
-	}
-}else{
-	echo('You do not have enough energy to attack this opponent (requires 30).');
-}
-	}
-
-	
-}
-
-//Log the attack in the database.
-function logAttack($attacker,$defender,$winner,$admg,$ddmg,$silver){
-	mysqli_query($GLOBALS['link'],"INSERT INTO attacklog(attacker,defender,winner,damagetaken,damagedone,silver) VALUES($attacker,$defender,$winner,$ddmg,$admg,$silver);");
-}
-//------------------------
-//!!!!!Event Functions!!!!
-//------------------------
-//Hunt Function
-function hunt($pid, $selectedenemy){
-//Damage roll
-	//Select player and enemy, then fight.
-	$pdata = getPData($pid);
-	if($pdata['energy'] >= 5 && $pdata['hp'] >= 1){
-		//$enemy = select_enemy($pdata['level']);
-		$enemy = $selectedenemy;
-		if($enemy == false){
-			return false;
-		}
-		$edata = getEData($enemy);
-		$pmHp = $pdata['hp'];
-		$emHp = $edata['hp'];
-		$eHp = $emHp;
-		$pHp = $pmHp;
-
-
-		//initialise battle data
-		$expdrop = ceil(exp(0.2*$edata['level'])) + $edata['expdrop']; //adds dbxpdrop to normal system.
-		$count = 1;
-		$eDmg = 0;
-		do { //Round loop
-			$pAtk = ceil($pdata['atk']+(1.1*$pdata['def'])*(rand(1,1.2))+rand($pdata['level'],$pdata['level']+5));
-			$eAtk = ceil($edata['atk']+(1.1*$edata['def'])*(rand(1,1.2))+rand($edata['level'],$edata['level']+3));
-			
-			echo(print_enemy($enemy).": ".$eHp."/".$emHp."<br>");
-			echo($pdata['name'].": ".$pHp."/".$pmHp."<br>");
-			//Display round results
-			$eHp = $eHp - $pAtk;
-			
-			if($eHp <= 0){	
-				$eAtk = 0;
-				echo("<b>Round ".$count ."</b>:<br> ".$pdata['name'].' Deals '.$pAtk.' damage. <br> '.print_enemy($enemy).' Dies...<br>');
-			}elseif($pHp <= 0){
-				$eAtk = 0;
-				echo("<b>Round ".$count ."</b>:<br> ".$pdata['name'].' Dies...<br>');
-			}else{
-				$pHp = $pHp - $eAtk;
-			     echo("<b>Round ".$count ."</b>:<br> ".$pdata['name'].' Deals '.$pAtk.' damage. <br> '.print_enemy($enemy).' Deals '.$eAtk.' damage.<br>');
-			}
-			$eDmg = $eDmg + $eAtk; //Total damage delt by enemy.
-			
-			$count = $count + 1;
-		}while($pHp > 0 && $eHp > 0);
-		
-
-		//Who won?
-		if ($pHp > $eHp){ //The player wins
-			echo($pdata['name']." is victorious!<br>");
-			//fight until hp = 0, fatal blow deals damage to player.
-			//determine silver
-			$silver = $edata['level'];
-			$silverRoll = rand(0,100);
-			if($silverRoll == 100){
-				//JACKPOT
-				$silver = $silver + ((100*$edata['level'])*20);
-				echo("Jackpot! ".$silver." Obtained!<br>");
-			}else{
-				$silver = $silver + (10*($edata['level'])+(ceil(0.2*$silverRoll)));
-			}
-			echo($eDmg.' Damage taken.');
-			changeSilver($pid,$silver);
-			changeHp($pid,-$eDmg);
-			giveExp($pid, $expdrop);
-			loot_drop($enemy,$pid);
-			changeEnergy($pid,-5);
-		}elseif($pHp < $eHp){ //The player loses
-			echo(print_enemy($enemy).' wins the battle.  You are defeated.');
-			changeHp($pid, -$eDmg);
-			changeEnergy($pid,-10);
-			//gain nothing
-		}elseif($pHp == $eHp){ //Its a draw
-			echo('The '.print_enemy($enemy).' drops '.$silver.' silver, its the last waking thing you see.');
-			changeHp($pid, -$eDmg);
-			//gain nothing
-			
-		}
-	}else{
-		echo('You need to rest up a little before you can fight..');
-	}
-	
-}
-
-function getAttackLogs($pid){
-	$logs = mysqli_query($GLOBALS['link'],"SELECT * FROM attacklog WHERE attacker='$pid' OR defender ='$pid' ORDER BY `time` DESC");
-	if(mysqli_num_rows($logs) != 0){
-		return $logs;
-	}else{
-		return false;
-	}
-}
-
-//------------------------
-//Enemy Functions
-//------------------------
-function getEData($eid){ //get enemy data
-	$edq = mysqli_query($GLOBALS['link'],"SELECT * FROM `enemies` WHERE eid='$eid'");
-	$enemydata = mysqli_fetch_assoc($edq);
-	return $enemydata;
-}
-
-function select_enemy($plevel, $dice = 0){ //Select enemy pool
-	$rangestart = $plevel - 5;
-	$rangeend = $plevel + 2;
-	$rarity = null;
-	if($dice == 0){
-		$dice = rand(1,100);
-		//echo($dice);
-	}
-	if($dice <= 100 && $dice >= 99){ //1% chance mythic will be included in enemy pool
-		//mythic enemy	
-		$rarity = 6;
-	}elseif($dice <= 98 && $dice >= 96){ //2% chance legendary will be included in enemy pool
-		//legendary enemy
-		$rarity = 5;
-	}elseif($dice <= 95 && $dice >= 90){ //5% chance epic will be included in enemy pool
-		//epic enemy
-		$rarity = 4;
-	}elseif($dice <= 98 && $dice >= 91){ //7% chance rare will be included in enemy pool
-		//rare enemy
-		$rarity = 3;
-	}elseif($dice <= 90 && $dice >= 80){ //10% chance uncommon will be included in enemy pool
-		//uncommon enemy
-		$rarity = 2;
-	}else{ //enemy pool only common
-		//common enemy
-		$rarity = 1;
-	}
-	$enemyq = mysqli_query($GLOBALS['link'],"SELECT `eid` FROM enemies WHERE `level` >= '$rangestart' AND `level` <= '$rangeend' AND `rarity` <= '$rarity' ORDER BY RAND();")or die(mysqli_error($GLOBALS['link']));
-	
-	if(mysqli_num_rows($enemyq) == 0){
-		echo('Your hunt was unsuccessful.  There were no creatures to be found.');
-		return false;
-	}else{
-		$enemypool = mysqli_fetch_assoc($enemyq);
-		$selected_enemy = $enemypool['eid'];
-		return $selected_enemy;
-	}
-	
-}
-function viewLoot($eid){
-	$eData = getEData($eid);
-	$loot_pool = select_loot($eData['level'],$eData['rarity'],1000);
-	foreach($loot_pool as $loot){
-		echo(print_item($loot['id']).'<br>');
-	}
-}
-function select_loot($level, $rarity, $number){ //returns a pool of loot to be selected from $level as range, $rarity as max.
-	$botlevel = $level -2;
-	$toplevel = $level +2;
-	$loot = mysqli_query($GLOBALS['link'],"SELECT * FROM items WHERE levelreq >= '$botlevel' AND levelreq <= '$toplevel' AND rarity <= '$rarity' OR id=8 ORDER BY RAND() LIMIT $number") or die(mysqli_error($GLOBALS['link']));
-	return $loot;
-}
-function loot_drop($eid,$pid = 0,$guarenteed = 0){
-	if($pid == 0){
-		$spid = $_SESSION['pid'];
-	}else{
-		$spid = $pid;
-	}
-	//init variables
-	$loot_drops = 0;
-	//Parse guarenteed drops.
-	 //Not a guarenteed drop
-	if ($guarenteed == 1){
-		//Drop is guarenteed.
-	}else{
-		//Random drop
-		//Determine if loot drops.
-		$x = rand(0,6); //1 in 3 chance of loot dropping at all.
-		if($x == 6){ //LOOT HAS DROPPED
-
-			//Determine how much loot drops (1-3)
-			$y = rand(0,100);
-				switch($y){
-					case 100:
-						$loot_drops = 3;
-						break;
-					case($y >= 90):
-						$loot_drops = 2;
-						break;
-					default:
-						$loot_drops = 1;
-						break;
-				}
-				//Determine what loot drops (level of enemy roughly level of item)
-				$eData = getEData($eid);
-				$level = $eData['level'];
-				$rarity = $eData['rarity'];
-				$loot_pool = select_loot($level, $rarity, $loot_drops);
-				
-				
-				foreach ($loot_pool as $loot){
-					echo('<br>The enemy drops: '.print_item($loot['id']));
-					giveItem($spid, $loot['id'], 1);	
-				}
-		}
-	}	
-}
-function print_item($iid){
-	$idata = getIData($iid);
-	$itemName = $idata['name'];
-	$itemRarity = $idata['rarity'];
-	
-	$ilvl = $idata['levelreq'];
-	$slot = 'level';
-	if($idata['slot'] == 1){
-		$slot = 'atk';
-	}elseif($idata['slot'] ==2 || $idata['slot'] == 3){
-		$slot = 'def';
-	}
-	$rarityCol = null;
-	$itemlink = null;
-	$tooltip = null;
-	$irarity = null;
-	switch($idata['rarity']){
-		case(0):
-			$rarityCol = "gray";
-			
-		case(1):
-			$rarityCol = "white";
-			$irarity = 'Common<br>';
-			break;
-		case(2):
-			$rarityCol = "green";
-			$irarity = 'Uncommon<br>';
-			break;
-		case(3):
-			$rarityCol = "blue";
-			$irarity = 'Rare<br>';
-			break;
-		case(4):
-			$rarityCol = "purple";
-			$irarity = 'Epic<br>';
-			break;
-		case(5):
-			$rarityCol = "orange";
-			$irarity = 'Legendary<br>';
-			break;
-		case(6):
-			$rarityCol = "darkred";
-			$irarity = 'Mythic<br>';
-			break;
-		default:
-			break;
-	}
-	if($idata['useaction'] == 1){
-		$tooltip = "<font color='$rarityCol'>".$irarity."</font>+".$idata['atkup']." Atk<br>+".$idata['defup']." Def<br>+".$idata['hpup']." Hp";
-	}elseif($iid == 8){
-		$tooltip = "Restore 50 hitpoints.";
-	}elseif($iid == 12){
-		$tooltip = "Restore 50 energy.";
-	}
-	if(isset($_SESSION)){
-		//$token = create_token('useitem');
-		$plvl = getPdata($_SESSION['pid'],'hard')[$slot];
-		if($ilvl > $plvl){
-			if($slot == 'level'){$slot ='';}
-			$tooltip .= "<br><font color='red'><i>Requires level $ilvl $slot.</i></font>";	
-		}//elseif(hasItem($iid,$_SESSION['pid'])){
-			//$tooltip .= "<br><a href='inventory.php?use=".$iid."&token=$token'>Equip</a>";
-		//}
-	}
-	return "<div  class='tooltip'><font color='".$rarityCol."'>".$itemName."</font><span class='tooltiptext'>".$tooltip."</div>";
-
-}
-
-function print_enemy($iid){
-	$idata = getEData($iid);
-	$itemName = $idata['name'];
-	$itemRarity = $idata['rarity'];
-	
-	$ilvl = $idata['level'];
-	
-	$rarityCol = null;
-	$itemlink = null;
-	$tooltip = null;
-	$irarity = null;
-	switch($idata['rarity']){
-		case(0):
-			$rarityCol = "gray";	
-		case(1):
-			$rarityCol = "white";
-			$irarity = 'Common<br>';
-			break;
-		case(2):
-			$rarityCol = "green";
-			$irarity = 'Uncommon<br>';
-			break;
-		case(3):
-			$rarityCol = "blue";
-			$irarity = 'Rare<br>';
-			break;
-		case(4):
-			$rarityCol = "purple";
-			$irarity = 'Epic<br>';
-			break;
-		case(5):
-			$rarityCol = "orange";
-			$irarity = 'Legendary<br>';
-			break;
-		case(6):
-			$rarityCol = "red' style='text-shadow: 1px 1px darkred, -2px -2px #000;";
-			$irarity = 'Mythic<br>';
-			break;
-		default:
-			break;
-	}
-
-		$tooltip = "<font color='$rarityCol'>".$irarity."</font> Level  $ilvl<br>".$idata['atk']." Atk<br>".$idata['def']." Def<br>".$idata['hp']." Hp";
-		
-	return "<div  class='tooltip'><font color='".$rarityCol."'>".$itemName."</font><span class='tooltiptext'>".$tooltip."</div>";
-
-}
-
-function timeago($ptime)
+/**
+ * Loads a player with gear bonuses applied.
+ * Adds: base_atk/base_def/base_maxhp, gear (slot => item), effects (map), is_shielded.
+ */
+function player_get(int $pid, bool $withGear = true): ?array
 {
-    $etime = time() - $ptime;
+    static $cache = [];
+    static $gen = 0;
+    if ($gen !== ($GLOBALS['player_gen'] ?? 0)) {
+        $cache = [];
+        $gen = $GLOBALS['player_gen'] ?? 0;
+    }
+    $ck = $pid . ($withGear ? 'g' : 'b');
+    if (isset($cache[$ck])) {
+        return $cache[$ck];
+    }
+    $p = db_row('SELECT * FROM players WHERE pid = ?', [$pid]);
+    if (!$p) {
+        return null;
+    }
+    foreach (['level', 'exp', 'reqxp', 'rating', 'maxhp', 'hp', 'maxenergy', 'energy', 'atk', 'def', 'silver', 'gold', 'dust', 'crate_pity', 'is_bot'] as $k) {
+        $p[$k] = (int)($p[$k] ?? 0);
+    }
+    $p['base_atk'] = $p['atk'];
+    $p['base_def'] = $p['def'];
+    $p['base_maxhp'] = $p['maxhp'];
+    $p['gear'] = [];
+    $p['effects'] = [];
+    $p['is_shielded'] = $p['shield_expires'] !== null && (int)$p['shield_expires'] > time();
 
-    //if(time() > $etime){
-    //	return("0 seconds");
-    //}
+    if ($withGear) {
+        $eq = db_row('SELECT * FROM `players-equipped` WHERE id = ?', [$pid]);
+        if ($eq) {
+            foreach (SLOT_COLUMNS as $slot => $col) {
+                if (!empty($eq[$col])) {
+                    $item = item_get((int)$eq[$col]);
+                    if ($item) {
+                        $p['gear'][$slot] = $item;
+                        $p['atk'] += (int)$item['atkup'];
+                        $p['def'] += (int)$item['defup'];
+                        $p['maxhp'] += (int)$item['hpup'];
+                        foreach ($item['effects'] as $k => $v) {
+                            $p['effects'][$k] = ($p['effects'][$k] ?? 0) + $v;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    $cache[$ck] = $p;
+    return $p;
+}
 
-    $a = array( 365 * 24 * 60 * 60  =>  'year',
-                 30 * 24 * 60 * 60  =>  'month',
-                      24 * 60 * 60  =>  'day',
-                           60 * 60  =>  'hour',
-                                60  =>  'minute',
-                                 1  =>  'second'
-                );
-    $a_plural = array( 'year'   => 'years',
-                       'month'  => 'months',
-                       'day'    => 'days',
-                       'hour'   => 'hours',
-                       'minute' => 'minutes',
-                       'second' => 'seconds'
-                );
+/** Drops the per-request player cache after a write. */
+function player_forget(): void
+{
+    $GLOBALS['player_gen'] = ($GLOBALS['player_gen'] ?? 0) + 1;
+}
 
-    foreach ($a as $secs => $str)
-    {
-        $d = $etime / $secs;
-        if ($d >= 1)
-        {
-            $r = round($d);
-            return $r . ' ' . ($r > 1 ? $a_plural[$str] : $str);
+function player_by_name(string $name): ?array
+{
+    return db_row('SELECT * FROM players WHERE name = ?', [$name]);
+}
+
+/** Registers a player. Returns an error string or null on success. */
+function register_player(string $name, string $email, string $pass): ?string
+{
+    $name = trim($name);
+    $email = trim($email);
+    if (!preg_match('/^[A-Za-z0-9_]{3,16}$/', $name)) {
+        return 'Names are 3 to 16 letters, numbers or underscores.';
+    }
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+        return 'That email address does not look right.';
+    }
+    if (strlen($pass) < 8) {
+        return 'Passwords need at least 8 characters.';
+    }
+    if (db_val('SELECT COUNT(*) FROM players WHERE name = ?', [$name])) {
+        return 'That name is taken.';
+    }
+    if (db_val('SELECT COUNT(*) FROM players WHERE email = ?', [$email])) {
+        return 'That email is already registered.';
+    }
+    db_transaction(function () use ($name, $email, $pass) {
+        db_exec(
+            'INSERT INTO players (joindate, email, name, pass, reqxp, created_at) VALUES (?, ?, ?, ?, ?, NOW())',
+            [(string)time(), $email, $name, password_hash($pass, PASSWORD_DEFAULT), xp_for_level(1)]
+        );
+        $pid = db_insert_id();
+        db_exec('INSERT INTO `players-equipped` (id) VALUES (?)', [$pid]);
+        // Starter kit.
+        foreach (['bronze_sword', 'bronze_shield', 'bronze_armour'] as $k) {
+            give_item($pid, item_id_by_key($k), 1, false);
+        }
+        give_item($pid, item_id_by_key('potion_hp'), 3, false);
+    });
+    return null;
+}
+
+/** Verifies credentials. Returns the player row or null. Upgrades legacy MD5 hashes. */
+function login_player(string $name, string $pass): ?array
+{
+    $p = player_by_name(trim($name));
+    if (!$p) {
+        return null;
+    }
+    $ok = false;
+    if (strlen($p['pass']) === 32 && ctype_xdigit($p['pass'])) {
+        // Legacy unsalted MD5 account: verify and upgrade.
+        if (hash_equals($p['pass'], md5($pass))) {
+            $ok = true;
+            db_exec('UPDATE players SET pass = ? WHERE pid = ?', [password_hash($pass, PASSWORD_DEFAULT), (int)$p['pid']]);
+        }
+    } elseif (password_verify($pass, $p['pass'])) {
+        $ok = true;
+        if (password_needs_rehash($p['pass'], PASSWORD_DEFAULT)) {
+            db_exec('UPDATE players SET pass = ? WHERE pid = ?', [password_hash($pass, PASSWORD_DEFAULT), (int)$p['pid']]);
+        }
+    }
+    return $ok ? $p : null;
+}
+
+function touch_player(int $pid): void
+{
+    db_exec('UPDATE players SET last_seen = ? WHERE pid = ?', [time(), $pid]);
+}
+
+// ---------------------------------------------------------------------------
+// Stat changes. These write with arithmetic in SQL so concurrent requests
+// cannot lose updates.
+// ---------------------------------------------------------------------------
+function change_silver(int $pid, int $delta, bool $log = true): void
+{
+    if ($delta === 0) return;
+    db_exec('UPDATE players SET silver = GREATEST(0, silver + ?) WHERE pid = ?', [$delta, $pid]);
+    player_forget();
+    if ($log) {
+        log_line(icon('silver') . ' ' . number_format(abs($delta)) . ' silver ' . ($delta > 0 ? 'gained' : 'lost') . '.', $delta > 0 ? 'reward' : 'penalty');
+    }
+}
+
+function change_gold(int $pid, int $delta, bool $log = true): void
+{
+    if ($delta === 0) return;
+    db_exec('UPDATE players SET gold = GREATEST(0, gold + ?) WHERE pid = ?', [$delta, $pid]);
+    player_forget();
+    if ($log) {
+        log_line(icon('gold') . ' ' . number_format(abs($delta)) . ' gold ' . ($delta > 0 ? 'gained' : 'spent') . '.', $delta > 0 ? 'reward' : 'penalty');
+    }
+}
+
+function change_dust(int $pid, int $delta): void
+{
+    if ($delta === 0) return;
+    db_exec('UPDATE players SET dust = GREATEST(0, dust + ?) WHERE pid = ?', [$delta, $pid]);
+    player_forget();
+}
+
+function change_hp(int $pid, int $delta): void
+{
+    $p = player_get($pid);
+    if (!$p) return;
+    db_exec('UPDATE players SET hp = GREATEST(0, LEAST(?, hp + ?)) WHERE pid = ?', [$p['maxhp'], $delta, $pid]);
+    player_forget();
+}
+
+function set_hp(int $pid, int $hp): void
+{
+    db_exec('UPDATE players SET hp = GREATEST(0, ?) WHERE pid = ?', [$hp, $pid]);
+    player_forget();
+}
+
+function change_energy(int $pid, int $delta): void
+{
+    db_exec('UPDATE players SET energy = GREATEST(0, LEAST(maxenergy, energy + ?)) WHERE pid = ?', [$delta, $pid]);
+    player_forget();
+}
+
+function change_rating(int $pid, int $delta): void
+{
+    db_exec('UPDATE players SET rating = rating + ? WHERE pid = ?', [$delta, $pid]);
+    player_forget();
+}
+
+/** Adds experience and handles any number of level-ups. */
+function give_exp(int $pid, int $xp): void
+{
+    $p = player_get($pid);
+    if (!$p || $xp <= 0) return;
+    log_line('<b>' . number_format($xp) . '</b> experience gained.', 'reward');
+    $exp = $p['exp'] + $xp;
+    $level = $p['level'];
+    $req = max(1, $p['reqxp']);
+    $levelled = false;
+    while ($exp >= $req && $level < LEVEL_CAP) {
+        $exp -= $req;
+        $level++;
+        $req = xp_for_level($level);
+        $levelled = true;
+    }
+    db_exec('UPDATE players SET exp = ?, level = ?, reqxp = ? WHERE pid = ?', [$exp, $level, $req, $pid]);
+    player_forget();
+    if ($levelled) {
+        $p2 = player_get($pid);
+        db_exec('UPDATE players SET hp = ?, energy = maxenergy WHERE pid = ?', [$p2['maxhp'], $pid]);
+        player_forget();
+        log_line('<b>Level up!</b> You are now level ' . $level . '. HP and energy fully restored.', 'levelup');
+    }
+}
+
+/**
+ * Applies the regeneration a player has earned since their last tick:
+ * 10% of max HP and 3 energy per minute, plus pet/trinket bonuses.
+ * Called on every page load for the current player and from cron for everyone,
+ * so the game works with or without cron.
+ */
+function regen_tick(int $pid): void
+{
+    $row = db_row('SELECT last_regen FROM players WHERE pid = ?', [$pid]);
+    if (!$row) return;
+    $now = time();
+    $last = (int)($row['last_regen'] ?? 0);
+    if ($last === 0) {
+        db_exec('UPDATE players SET last_regen = ? WHERE pid = ?', [$now, $pid]);
+        return;
+    }
+    $ticks = min(1440, intdiv($now - $last, 60));
+    if ($ticks < 1) return;
+    // Claim the ticks atomically so two concurrent requests cannot both apply them.
+    $n = db_exec('UPDATE players SET last_regen = last_regen + ? WHERE pid = ? AND last_regen = ?', [$ticks * 60, $pid, $last]);
+    if ($n === 0) return;
+    $p = player_get($pid);
+    $hpPct = 10 + (int)($p['effects']['hp_regen_pct'] ?? 0);
+    $energy = 3 + (int)($p['effects']['energy_regen'] ?? 0);
+    $heal = (int)ceil($p['maxhp'] * $hpPct / 100) * $ticks;
+    db_exec('UPDATE players SET hp = LEAST(?, hp + ?), energy = LEAST(maxenergy, energy + ?) WHERE pid = ?', [$p['maxhp'], $heal, $energy * $ticks, $pid]);
+    player_forget();
+}
+
+function give_shield(int $pid, int $seconds): void
+{
+    db_exec('UPDATE players SET shield_expires = ? WHERE pid = ?', [time() + $seconds, $pid]);
+    player_forget();
+}
+
+function is_shielded(array $p): bool
+{
+    return $p['shield_expires'] !== null && (int)$p['shield_expires'] > time();
+}
+
+/** Claims the daily reward if available. Returns true when granted. */
+function claim_daily(int $pid): bool
+{
+    $today = gmdate('Y-m-d');
+    $n = db_exec('UPDATE players SET last_daily = ? WHERE pid = ? AND (last_daily IS NULL OR last_daily < ?)', [$today, $pid, $today]);
+    if ($n === 0) {
+        return false;
+    }
+    $p = player_get($pid);
+    change_gold($pid, DAILY_GOLD, false);
+    change_silver($pid, 40 * $p['level'] + 60, false);
+    return true;
+}
+
+function daily_available(array $p): bool
+{
+    return empty($p['last_daily']) || $p['last_daily'] < gmdate('Y-m-d');
+}
+
+// ===========================================================================
+// Items
+// ===========================================================================
+
+/** Loads an item with its effects decoded. Cached per request. */
+function item_get(int $iid): ?array
+{
+    static $cache = [];
+    if (!array_key_exists($iid, $cache)) {
+        $row = db_row('SELECT * FROM items WHERE id = ?', [$iid]);
+        $cache[$iid] = $row ? item_hydrate($row) : null;
+    }
+    return $cache[$iid];
+}
+
+function item_hydrate(array $row): array
+{
+    foreach (['id', 'rarity', 'slot', 'levelreq', 'atkup', 'defup', 'hpup', 'useaction'] as $k) {
+        $row[$k] = (int)$row[$k];
+    }
+    $row['crate_tier'] = isset($row['crate_tier']) ? (int)$row['crate_tier'] : null;
+    $effects = [];
+    if (!empty($row['effects'])) {
+        $decoded = json_decode($row['effects'], true);
+        if (is_array($decoded)) {
+            foreach ($decoded as $k => $v) {
+                if (isset(EFFECT_KEYS[$k])) {
+                    $effects[$k] = (int)$v;
+                }
+            }
+        }
+    }
+    $row['effects'] = $effects;
+    return $row;
+}
+
+function item_id_by_key(string $key): int
+{
+    static $cache = [];
+    if (!isset($cache[$key])) {
+        $cache[$key] = (int)db_val('SELECT id FROM items WHERE `key` = ?', [$key]);
+    }
+    return $cache[$key];
+}
+
+function item_by_key(string $key): ?array
+{
+    $id = item_id_by_key($key);
+    return $id ? item_get($id) : null;
+}
+
+function has_item(int $pid, int $iid, int $qty = 1): bool
+{
+    return (int)db_val('SELECT COALESCE(SUM(amount),0) FROM `players-inventory` WHERE pid = ? AND item = ?', [$pid, $iid]) >= $qty;
+}
+
+function inventory_count(int $pid, int $iid): int
+{
+    return (int)db_val('SELECT COALESCE(SUM(amount),0) FROM `players-inventory` WHERE pid = ? AND item = ?', [$pid, $iid]);
+}
+
+/** Inventory rows joined with item data, ordered by slot then rarity. */
+function inventory_list(int $pid): array
+{
+    $rows = db_all('SELECT inv.amount, i.* FROM `players-inventory` inv JOIN items i ON i.id = inv.item WHERE inv.pid = ? AND inv.amount > 0 ORDER BY i.slot, i.rarity DESC, i.levelreq DESC, i.name', [$pid]);
+    return array_map(function ($r) {
+        $r = item_hydrate($r);
+        $r['amount'] = (int)$r['amount'];
+        return $r;
+    }, $rows);
+}
+
+function give_item(int $pid, int $iid, int $amount = 1, bool $log = true): void
+{
+    if ($iid <= 0 || $amount <= 0) return;
+    $n = db_exec('UPDATE `players-inventory` SET amount = amount + ? WHERE pid = ? AND item = ?', [$amount, $pid, $iid]);
+    if ($n === 0) {
+        db_exec('INSERT INTO `players-inventory` (pid, item, amount) VALUES (?, ?, ?)', [$pid, $iid, $amount]);
+    }
+    if ($log) {
+        log_line(item_tag($iid) . ($amount > 1 ? ' ×' . $amount : '') . ' added to your inventory.', 'loot');
+    }
+}
+
+/** Removes items. Returns false if the player does not have enough. */
+function remove_item(int $pid, int $iid, int $amount = 1): bool
+{
+    $n = db_exec('UPDATE `players-inventory` SET amount = amount - ? WHERE pid = ? AND item = ? AND amount >= ?', [$amount, $pid, $iid, $amount]);
+    if ($n === 0) {
+        return false;
+    }
+    db_exec('DELETE FROM `players-inventory` WHERE pid = ? AND item = ? AND amount <= 0', [$pid, $iid]);
+    return true;
+}
+
+// ===========================================================================
+// Enemies
+// ===========================================================================
+function enemy_get(int $eid): ?array
+{
+    $e = db_row('SELECT * FROM enemies WHERE eid = ?', [$eid]);
+    if (!$e) return null;
+    foreach (['eid', 'level', 'hp', 'atk', 'def', 'expdrop', 'rarity'] as $k) {
+        $e[$k] = (int)$e[$k];
+    }
+    $e['effects'] = [];
+    return $e;
+}
+
+/** Picks an enemy for a hunt at the given player level. */
+function select_enemy(int $level): ?array
+{
+    [$lo, $hi] = hunt_level_window($level);
+    $rarity = roll_hunt_rarity();
+    // Prefer the rolled rarity, fall back to anything at or below it.
+    $e = db_row('SELECT * FROM enemies WHERE level BETWEEN ? AND ? AND rarity = ? AND is_boss = 0 ORDER BY RAND() LIMIT 1', [$lo, $hi, $rarity]);
+    if (!$e) {
+        $e = db_row('SELECT * FROM enemies WHERE level BETWEEN ? AND ? AND rarity <= ? AND is_boss = 0 ORDER BY RAND() LIMIT 1', [$lo, $hi, $rarity]);
+    }
+    if (!$e) {
+        $e = db_row('SELECT * FROM enemies WHERE is_boss = 0 ORDER BY ABS(level - ?) ASC, RAND() LIMIT 1', [$level]);
+    }
+    return $e ? enemy_get((int)$e['eid']) : null;
+}
+
+// ===========================================================================
+// Loot
+// ===========================================================================
+
+/** Picks a random droppable item of a rarity near a level. */
+function pick_drop_item(int $rarity, int $level): ?array
+{
+    $bands = [[3, 2], [6, 4], [12, 8]];
+    for ($r = $rarity; $r >= 1; $r--) {
+        foreach ($bands as [$down, $up]) {
+            $row = db_row(
+                "SELECT * FROM items WHERE source IN ('drop','both') AND rarity = ? AND slot IN (1,2,3,4,6) AND levelreq BETWEEN ? AND ? ORDER BY RAND() LIMIT 1",
+                [$r, max(1, $level - $down), $level + $up]
+            );
+            if ($row) return item_hydrate($row);
+        }
+    }
+    return null;
+}
+
+/** Rolls and grants loot after a hunt victory. */
+function loot_drop(array $enemy, int $pid, array $effects): void
+{
+    $rarity = (int)$enemy['rarity'];
+    $level = (int)$enemy['level'];
+
+    if (mt_rand() / mt_getrandmax() <= loot_chance($rarity, $effects)) {
+        $count = loot_count($rarity);
+        for ($i = 0; $i < $count; $i++) {
+            $item = pick_drop_item(roll_drop_rarity($rarity), $level);
+            if ($item) {
+                log_line('The ' . e($enemy['name']) . ' drops ' . item_tag($item) . '!', 'loot');
+                give_item($pid, $item['id'], 1, false);
+            }
+        }
+    }
+    // Consumables are separate so they do not crowd out gear.
+    if (mt_rand(1, 100) <= 12) {
+        $key = mt_rand(1, 100) <= 60 ? 'potion_hp' : 'potion_energy';
+        if ($level >= 30 && mt_rand(1, 100) <= 50) {
+            $key = $key === 'potion_hp' ? 'potion_hp_greater' : 'potion_energy_greater';
+        }
+        $id = item_id_by_key($key);
+        if ($id) {
+            log_line('You find ' . item_tag($id) . ' among the remains.', 'loot');
+            give_item($pid, $id, 1, false);
+        }
+    }
+    if (mt_rand() / mt_getrandmax() <= crate_chance($rarity, $effects)) {
+        $tier = crate_tier_for_level($level);
+        $id = item_id_by_key(CRATE_TIERS[$tier]['key']);
+        if ($id) {
+            log_line('<b>A crate!</b> The ' . e($enemy['name']) . ' was guarding ' . item_tag($id) . '.', 'crate');
+            give_item($pid, $id, 1, false);
         }
     }
 }
-function timeuntil($stime){
-	$diff=$stime-time();
-	if($diff < 3600){
-		$temp = $diff/60;
-		// minutes 
-		$minutes=floor($temp);  $temp=60*($temp-$minutes); 
-		// seconds 
-		$seconds=floor($temp);
-		return $minutes."m".$seconds."s"; 
-	}else{
-		// ireturnmmediately convert to days 
-		$temp=$diff/86400; // 60 sec/min*60 min/hr*24 hr/day=86400 sec/day 
-		// days 
-		$days=floor($temp); $temp=24*($temp-$days); 
-		// hours 
-		$hours=floor($temp); $temp=60*($temp-$hours); 
-		// minutes 
-		$minutes=floor($temp); $temp=60*($temp-$minutes); 
-		// seconds 
-		$seconds=floor($temp); 
 
-		if($days == 0){
-			return $hours."h".$minutes."m".$seconds."s"; 
-		}elseif($hours == 0 && $days == 0){
-			return $minutes."m".$seconds."s"; 
-		}elseif($hours == 0 && $days == 0 && $minutes == 0){
-			return $seconds."s"; 
-		}else{
-			return $days."d".$hours."h".$minutes."m".$seconds."s"; 
-		}
-		
-	}
+// ===========================================================================
+// Hunting
+// ===========================================================================
+
+/** Energy a hunt victory costs this player, after trinket discounts. */
+function hunt_energy_cost(array $p, bool $won): int
+{
+    $base = $won ? ENERGY_HUNT_WIN : ENERGY_HUNT_LOSS;
+    return max(1, $base - (int)($p['effects']['hunt_energy'] ?? 0));
 }
-?>
+
+/**
+ * Fights the enemy. Writes the fight to the game log and returns
+ * 'win', 'loss', 'draw' or null when the player could not fight.
+ */
+function hunt(int $pid, int $eid): ?string
+{
+    $p = player_get($pid);
+    $e = enemy_get($eid);
+    if (!$p || !$e) return null;
+    if ($p['energy'] < hunt_energy_cost($p, true)) {
+        log_line('You are too tired to fight. Rest a while.', 'warning');
+        return null;
+    }
+    if ($p['hp'] <= 0) {
+        log_line('You are unconscious. Wait for your health to recover or drink a potion.', 'warning');
+        return null;
+    }
+
+    $pHp = $p['hp'];
+    $eHp = $e['hp'];
+    $taken = 0;
+    $round = 0;
+    $lifesteal = (int)($p['effects']['lifesteal_pct'] ?? 0);
+
+    log_line('You engage the ' . enemy_tag($e) . ' (level ' . $e['level'] . ', ' . number_format($e['hp']) . ' HP).', 'start');
+    while ($pHp > 0 && $eHp > 0 && $round < MAX_ROUNDS) {
+        $round++;
+        [$pd, $pf] = roll_damage($p, $e);
+        $eHp -= $pd;
+        $line = '<span class="r">R' . $round . '</span> You hit for <b class="dmg">' . $pd . '</b>' . (in_array('crit', $pf) ? ' <em class="crit">critical!</em>' : '');
+        if ($lifesteal > 0 && $pd > 0) {
+            $heal = (int)ceil($pd * $lifesteal / 100);
+            $pHp = min($p['maxhp'], $pHp + $heal);
+            $line .= ' <span class="heal">+' . $heal . ' HP</span>';
+        }
+        if ($eHp <= 0) {
+            log_line($line . '. The ' . e($e['name']) . ' falls.', 'player-hit');
+            break;
+        }
+        [$ed, $ef] = roll_damage($e, $p);
+        $pHp -= $ed;
+        $taken += $ed;
+        $line .= '. ' . e($e['name']) . (in_array('dodge', $ef) ? ' swings and <em class="dodge">you dodge</em>' : ' hits you for <b class="dmg-in">' . $ed . '</b>');
+        log_line($line . '. <span class="hp-state">' . max(0, $pHp) . '/' . $p['maxhp'] . ' HP · enemy ' . max(0, $eHp) . '/' . $e['hp'] . '</span>', 'enemy-hit');
+    }
+
+    $newHp = max(0, $pHp);
+    set_hp($pid, $newHp);
+
+    if ($eHp <= 0) {
+        log_line('<b>Victory!</b> You defeated the ' . enemy_tag($e) . ' in ' . $round . ' round' . ($round === 1 ? '' : 's') . '.', 'win');
+        $silver = enemy_silver($e);
+        if (mt_rand(1, 100) === 100) {
+            $silver *= 20;
+            log_line('<b>Jackpot!</b> The ' . e($e['name']) . ' was carrying a fortune.', 'crate');
+        }
+        $silver = (int)round($silver * (1 + ($p['effects']['silver_pct'] ?? 0) / 100));
+        change_silver($pid, $silver);
+        give_exp($pid, (int)round(enemy_xp($e) * (1 + ($p['effects']['xp_pct'] ?? 0) / 100)));
+        loot_drop($e, $pid, $p['effects']);
+        change_energy($pid, -hunt_energy_cost($p, true));
+        return 'win';
+    }
+    if ($pHp <= 0) {
+        log_line('<b>Defeat.</b> The ' . enemy_tag($e) . ' leaves you for dead. You limp away with nothing.', 'loss');
+        change_energy($pid, -hunt_energy_cost($p, false));
+        return 'loss';
+    }
+    log_line('The ' . enemy_tag($e) . ' breaks off and escapes into the wilds.', 'draw');
+    change_energy($pid, -ENERGY_SEARCH);
+    return 'draw';
+}
+
+// ===========================================================================
+// PvP (Blood Ranks)
+// ===========================================================================
+function pvp_can_attack(array $a, array $d): ?string
+{
+    if ($a['pid'] === $d['pid']) return 'You cannot attack yourself.';
+    if (is_shielded($d)) return e($d['name']) . ' is shielded and cannot be attacked right now.';
+    if (abs($a['level'] - $d['level']) > PVP_LEVEL_RANGE) {
+        return $a['level'] > $d['level'] ? 'That player is too far below your level.' : 'That player is too far above your level.';
+    }
+    if ($a['energy'] < ENERGY_PVP) return 'You need ' . ENERGY_PVP . ' energy to attack another player.';
+    if ($a['hp'] < ceil($a['maxhp'] * 0.2)) return 'You need at least 20% health to attack.';
+    return null;
+}
+
+/** Resolves an attack. Returns 'win', 'loss', 'draw' or null. */
+function pvp_attack(int $attackerId, int $defenderId): ?string
+{
+    $a = player_get($attackerId);
+    $d = player_get($defenderId);
+    if (!$a || !$d) return null;
+    if ($err = pvp_can_attack($a, $d)) {
+        log_line($err, 'warning');
+        return null;
+    }
+
+    // Defenders fight from prepared ground.
+    $dFight = $d;
+    $dFight['def'] = (int)round($d['def'] * (1.2 + ($d['effects']['pvp_def_pct'] ?? 0) / 100));
+
+    $aHp = $a['hp'];
+    $dHp = max(1, $d['hp']);
+    $aTaken = 0;
+    $dTaken = 0;
+    $round = 0;
+    log_line('You charge at ' . e($d['name']) . ' (level ' . $d['level'] . ').', 'start');
+    while ($aHp > 0 && $dHp > 0 && $round < 15) {
+        $round++;
+        [$ad, $af] = roll_damage($a, $dFight);
+        $dHp -= $ad;
+        $dTaken += $ad;
+        $line = '<span class="r">R' . $round . '</span> You hit for <b class="dmg">' . $ad . '</b>' . (in_array('crit', $af) ? ' <em class="crit">critical!</em>' : '');
+        if ($dHp <= 0) {
+            log_line($line . '. ' . e($d['name']) . ' goes down.', 'player-hit');
+            break;
+        }
+        [$dd, $df] = roll_damage($dFight, $a);
+        $aHp -= $dd;
+        $aTaken += $dd;
+        $line .= '. ' . e($d['name']) . (in_array('dodge', $df) ? ' swings and <em class="dodge">you dodge</em>' : ' hits you for <b class="dmg-in">' . $dd . '</b>');
+        log_line($line . '.', 'enemy-hit');
+    }
+
+    change_energy($attackerId, -ENERGY_PVP);
+    set_hp($attackerId, max(0, $aHp));
+    set_hp($defenderId, max(0, $dHp));
+
+    if ($dHp <= 0) {
+        $pillage = (int)round($d['silver'] * (PVP_PILLAGE_PCT + ($a['effects']['pillage_pct'] ?? 0) / 100));
+        $delta = rating_delta($a['rating'], $d['rating']);
+        log_line('<b>Victory!</b> You overpowered ' . e($d['name']) . '.', 'win');
+        change_silver($attackerId, $pillage);
+        change_silver($defenderId, -$pillage, false);
+        change_rating($attackerId, $delta);
+        change_rating($defenderId, -$delta);
+        give_shield($defenderId, PVP_SHIELD_SECONDS);
+        log_line('<b>+' . $delta . '</b> rating. ' . e($d['name']) . ' is shielded for an hour.', 'reward');
+        log_attack($attackerId, $defenderId, $attackerId, $aTaken, $dTaken, $pillage);
+        return 'win';
+    }
+    if ($aHp <= 0) {
+        $pillage = (int)round($a['silver'] * PVP_PILLAGE_PCT);
+        $delta = rating_delta($d['rating'], $a['rating']);
+        log_line('<b>Defeat.</b> ' . e($d['name']) . ' beat you back and emptied your pockets.', 'loss');
+        change_silver($attackerId, -$pillage);
+        change_silver($defenderId, $pillage, false);
+        change_rating($attackerId, -$delta);
+        change_rating($defenderId, $delta);
+        log_line('<b>-' . $delta . '</b> rating.', 'penalty');
+        log_attack($attackerId, $defenderId, $defenderId, $aTaken, $dTaken, $pillage);
+        return 'loss';
+    }
+    log_line('Neither of you could land the final blow. A draw.', 'draw');
+    log_attack($attackerId, $defenderId, 0, $aTaken, $dTaken, 0);
+    return 'draw';
+}
+
+function log_attack(int $attacker, int $defender, int $winner, int $attackerTook, int $defenderTook, int $silver): void
+{
+    db_exec('INSERT INTO attacklog (attacker, defender, winner, damagetaken, damagedone, silver) VALUES (?, ?, ?, ?, ?, ?)', [$attacker, $defender, $winner, $attackerTook, $defenderTook, $silver]);
+}
+
+function attack_logs(int $pid, int $limit = 50): array
+{
+    return db_all('SELECT * FROM attacklog WHERE attacker = ? OR defender = ? ORDER BY time DESC LIMIT ?', [$pid, $pid, $limit]);
+}
+
+// ===========================================================================
+// Training
+// ===========================================================================
+function train_stat(int $pid, string $stat): ?string
+{
+    if (!isset(TRAIN_STATS[$stat])) return 'Unknown stat.';
+    $p = player_get($pid, false);
+    $current = (int)$p[$stat];
+    $step = TRAIN_STATS[$stat]['step'];
+    if ($current + $step > train_cap($stat, $p['level'])) {
+        return 'You need more levels before the Sensei will train that further.';
+    }
+    $cost = train_cost($stat, $current);
+    if ($p['silver'] < $cost) {
+        return 'You cannot afford that (' . number_format($cost) . ' silver).';
+    }
+    $n = db_exec("UPDATE players SET `$stat` = `$stat` + ?, silver = silver - ? WHERE pid = ? AND silver >= ?", [$step, $cost, $pid, $cost]);
+    player_forget();
+    return $n ? null : 'Training failed, try again.';
+}
+
+// ===========================================================================
+// Auctions
+// ===========================================================================
+function auction_get(int $aid): ?array
+{
+    return db_row('SELECT * FROM auctions WHERE aid = ?', [$aid]);
+}
+
+function auction_end_time(array $a): int
+{
+    return strtotime($a['date']) + (int)$a['dur'] * 3600;
+}
+
+function auction_post(int $pid, int $iid, int $amount, int $dur, int $bid, int $buyout): ?string
+{
+    $item = item_get($iid);
+    if (!$item || in_array($item['slot'], [SLOT_KEY], true)) return 'That item cannot be listed.';
+    if ($amount < 1 || $bid < 1 || $buyout < 1 || $bid >= $buyout) return 'The starting bid must be below the buyout, and both above zero.';
+    if (!in_array($dur, [6, 12, 24, 48], true)) return 'Choose a valid duration.';
+    if (!has_item($pid, $iid, $amount)) return 'You do not have that many to sell.';
+    $fee = (int)ceil($buyout * AUCTION_FEE_PCT);
+    $p = player_get($pid);
+    if ($p['silver'] < $fee) return 'You cannot afford the ' . number_format($fee) . ' silver listing fee.';
+    db_transaction(function () use ($pid, $iid, $amount, $dur, $bid, $buyout, $fee) {
+        remove_item($pid, $iid, $amount);
+        change_silver($pid, -$fee, false);
+        db_exec('INSERT INTO auctions (pid, iid, amount, dur, bid, buyout, highbidder) VALUES (?, ?, ?, ?, ?, ?, 0)', [$pid, $iid, $amount, $dur, $bid, $buyout]);
+    });
+    return null;
+}
+
+function auction_bid(int $pid, int $aid, int $bid): ?string
+{
+    $a = auction_get($aid);
+    if (!$a || (int)$a['status'] > 1 || auction_end_time($a) < time()) return 'That auction has ended.';
+    if ((int)$a['pid'] === $pid) return 'You cannot bid on your own listing.';
+    $min = (int)$a['highbidder'] ? (int)$a['bid'] + 1 : (int)$a['bid'];
+    if ($bid < $min) return 'Bid at least ' . number_format($min) . ' silver.';
+    if ($bid >= (int)$a['buyout']) return 'That is the buyout price, use Buyout instead.';
+    $p = player_get($pid);
+    if ($p['silver'] < $bid) return 'You do not have enough silver.';
+    db_transaction(function () use ($a, $pid, $aid, $bid) {
+        if ((int)$a['highbidder']) {
+            change_silver((int)$a['highbidder'], (int)$a['bid'], false);
+        }
+        change_silver($pid, -$bid, false);
+        db_exec('UPDATE auctions SET bid = ?, highbidder = ?, status = 1 WHERE aid = ?', [$bid, $pid, $aid]);
+    });
+    return null;
+}
+
+function auction_buyout(int $pid, int $aid): ?string
+{
+    $a = auction_get($aid);
+    if (!$a || (int)$a['status'] > 1 || auction_end_time($a) < time()) return 'That auction has ended.';
+    if ((int)$a['pid'] === $pid) return 'You cannot buy your own listing.';
+    $p = player_get($pid);
+    $price = (int)$a['buyout'];
+    if ($p['silver'] < $price) return 'You do not have enough silver.';
+    db_transaction(function () use ($a, $pid, $aid, $price) {
+        if ((int)$a['highbidder']) {
+            change_silver((int)$a['highbidder'], (int)$a['bid'], false);
+        }
+        change_silver($pid, -$price, false);
+        change_silver((int)$a['pid'], $price, false);
+        give_item($pid, (int)$a['iid'], (int)$a['amount'], false);
+        db_exec('UPDATE auctions SET status = 3, highbidder = ? WHERE aid = ?', [$pid, $aid]);
+    });
+    return null;
+}
+
+function auction_cancel(int $pid, int $aid): ?string
+{
+    $a = auction_get($aid);
+    if (!$a || (int)$a['pid'] !== $pid) return 'Not your listing.';
+    if ((int)$a['status'] > 1) return 'That listing is already closed.';
+    if ((int)$a['highbidder']) return 'You cannot cancel a listing that has bids.';
+    db_transaction(function () use ($a, $pid, $aid) {
+        db_exec('UPDATE auctions SET status = 4 WHERE aid = ?', [$aid]);
+        give_item($pid, (int)$a['iid'], (int)$a['amount'], false);
+    });
+    return null;
+}
+
+/** Closes expired auctions. Called from cron. */
+function auctions_settle(): int
+{
+    $n = 0;
+    foreach (db_all('SELECT * FROM auctions WHERE status < 2') as $a) {
+        if (auction_end_time($a) > time()) continue;
+        db_transaction(function () use ($a) {
+            if ((int)$a['highbidder']) {
+                db_exec('UPDATE auctions SET status = 3 WHERE aid = ?', [(int)$a['aid']]);
+                change_silver((int)$a['pid'], (int)$a['bid'], false);
+                give_item((int)$a['highbidder'], (int)$a['iid'], (int)$a['amount'], false);
+            } else {
+                db_exec('UPDATE auctions SET status = 4 WHERE aid = ?', [(int)$a['aid']]);
+                give_item((int)$a['pid'], (int)$a['iid'], (int)$a['amount'], false);
+            }
+        });
+        $n++;
+    }
+    return $n;
+}
+
+function auctions_open(?int $sellerPid = null): array
+{
+    if ($sellerPid !== null) {
+        return db_all('SELECT a.*, i.name AS item_name, p.name AS seller FROM auctions a JOIN items i ON i.id = a.iid JOIN players p ON p.pid = a.pid WHERE a.status < 2 AND a.pid = ? ORDER BY a.date ASC', [$sellerPid]);
+    }
+    return db_all('SELECT a.*, i.name AS item_name, i.rarity, p.name AS seller FROM auctions a JOIN items i ON i.id = a.iid JOIN players p ON p.pid = a.pid WHERE a.status < 2 ORDER BY a.date ASC');
+}
+
+// ===========================================================================
+// Raids (world boss)
+// ===========================================================================
+function raid_current(): ?array
+{
+    $r = db_row("SELECT * FROM raids WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+    if ($r) {
+        if (strtotime($r['ends_at']) < time()) {
+            db_exec("UPDATE raids SET status = 'expired' WHERE id = ?", [(int)$r['id']]);
+            return raid_spawn();
+        }
+        return $r;
+    }
+    $last = db_row('SELECT * FROM raids ORDER BY id DESC LIMIT 1');
+    if ($last && $last['status'] !== 'active' && strtotime($last['ended_at'] ?? $last['ends_at']) + 3600 > time()) {
+        return null; // cooldown between bosses
+    }
+    return raid_spawn();
+}
+
+/** Spawns a boss sized to the active player base. */
+function raid_spawn(): ?array
+{
+    $avg = (int)db_val('SELECT COALESCE(ROUND(AVG(level)),10) FROM players WHERE is_bot = 0 AND last_seen > ?', [time() - 86400 * 14]);
+    $avg = max(10, $avg);
+    $boss = db_row('SELECT * FROM enemies WHERE is_boss = 1 AND level <= ? ORDER BY level DESC, RAND() LIMIT 1', [$avg + 10])
+        ?: db_row('SELECT * FROM enemies WHERE is_boss = 1 ORDER BY level ASC LIMIT 1');
+    if (!$boss) return null;
+    $active = max(5, (int)db_val('SELECT COUNT(*) FROM players WHERE is_bot = 0 AND last_seen > ?', [time() - 86400 * 7]));
+    $hp = (int)$boss['hp'] * max(3, min(40, $active));
+    db_exec("INSERT INTO raids (boss_eid, max_hp, hp, started_at, ends_at, status) VALUES (?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 3 DAY), 'active')", [(int)$boss['eid'], $hp, $hp]);
+    return db_row('SELECT * FROM raids WHERE id = ?', [db_insert_id()]);
+}
+
+function raid_leaderboard(int $raidId, int $limit = 10): array
+{
+    return db_all('SELECT rd.*, p.name FROM raid_damage rd JOIN players p ON p.pid = rd.pid WHERE rd.raid_id = ? ORDER BY rd.dmg DESC LIMIT ?', [$raidId, $limit]);
+}
+
+function raid_attack(int $pid): ?string
+{
+    $raid = raid_current();
+    if (!$raid) {
+        log_line('No boss is roaming right now. Check back soon.', 'warning');
+        return null;
+    }
+    $p = player_get($pid);
+    $boss = enemy_get((int)$raid['boss_eid']);
+    if ($p['energy'] < ENERGY_RAID) {
+        log_line('You need ' . ENERGY_RAID . ' energy to strike the boss.', 'warning');
+        return null;
+    }
+    if ($p['hp'] <= 0) {
+        log_line('You are unconscious.', 'warning');
+        return null;
+    }
+    $total = 0;
+    for ($i = 0; $i < 3; $i++) {
+        [$d, $f] = roll_damage($p, $boss, 1.5);
+        $total += $d;
+        log_line('You strike the ' . enemy_tag($boss) . ' for <b class="dmg">' . $d . '</b>' . (in_array('crit', $f) ? ' <em class="crit">critical!</em>' : '') . '.', 'player-hit');
+    }
+    [$bd] = roll_damage($boss, $p, 0.8);
+    log_line('The ' . e($boss['name']) . ' lashes back for <b class="dmg-in">' . $bd . '</b>.', 'enemy-hit');
+    change_hp($pid, -$bd);
+    change_energy($pid, -ENERGY_RAID);
+    db_exec('INSERT INTO raid_damage (raid_id, pid, dmg, hits) VALUES (?, ?, ?, 1) ON DUPLICATE KEY UPDATE dmg = dmg + VALUES(dmg), hits = hits + 1', [(int)$raid['id'], $pid, $total]);
+    db_exec('UPDATE raids SET hp = GREATEST(0, hp - ?) WHERE id = ?', [$total, (int)$raid['id']]);
+    $remaining = (int)db_val('SELECT hp FROM raids WHERE id = ?', [(int)$raid['id']]);
+    log_line('Total damage this strike: <b>' . number_format($total) . '</b>. Boss HP remaining: ' . number_format($remaining) . '.', 'info');
+    touch_player($pid);
+    if ($remaining <= 0) {
+        raid_finish((int)$raid['id']);
+    }
+    return 'ok';
+}
+
+/** Distributes rewards once the boss is dead. */
+function raid_finish(int $raidId): void
+{
+    $n = db_exec("UPDATE raids SET status = 'slain', ended_at = NOW() WHERE id = ? AND status = 'active'", [$raidId]);
+    if ($n === 0) return;
+    $raid = db_row('SELECT * FROM raids WHERE id = ?', [$raidId]);
+    $boss = enemy_get((int)$raid['boss_eid']);
+    $rows = db_all('SELECT * FROM raid_damage WHERE raid_id = ? ORDER BY dmg DESC', [$raidId]);
+    $totalDmg = max(1, array_sum(array_column($rows, 'dmg')));
+    $pot = 400 * $boss['level'] * count($rows);
+    $rank = 0;
+    foreach ($rows as $row) {
+        $rank++;
+        $pid = (int)$row['pid'];
+        $share = (int)round($pot * (int)$row['dmg'] / $totalDmg) + 100 * $boss['level'];
+        change_silver($pid, $share, false);
+        $xp = (int)round(enemy_xp($boss) * (int)$row['dmg'] / $totalDmg) + 20 * $boss['level'];
+        db_exec('UPDATE players SET exp = exp + ? WHERE pid = ?', [$xp, $pid]);
+        if ($rank === 1) {
+            give_item($pid, item_id_by_key('crate_gilded'), 1, false);
+            give_item($pid, item_id_by_key('key_cache'), 2, false);
+        } elseif ($rank <= 3) {
+            give_item($pid, item_id_by_key('crate_void'), 1, false);
+            give_item($pid, item_id_by_key('key_cache'), 1, false);
+        } elseif ($rank <= 10) {
+            give_item($pid, item_id_by_key('crate_void'), 1, false);
+        } else {
+            give_item($pid, item_id_by_key(CRATE_TIERS[crate_tier_for_level($boss['level'])]['key']), 1, false);
+        }
+    }
+    log_line('<b>The ' . enemy_tag($boss) . ' has been slain!</b> Rewards have been handed out to every raider.', 'win');
+}
+
+// ===========================================================================
+// Time helpers
+// ===========================================================================
+function time_until(int $ts): string
+{
+    $diff = $ts - time();
+    if ($diff <= 0) return 'now';
+    $d = intdiv($diff, 86400);
+    $h = intdiv($diff % 86400, 3600);
+    $m = intdiv($diff % 3600, 60);
+    $s = $diff % 60;
+    if ($d) return $d . 'd ' . $h . 'h';
+    if ($h) return $h . 'h ' . $m . 'm';
+    if ($m) return $m . 'm ' . $s . 's';
+    return $s . 's';
+}
+
+function time_ago(int $ts): string
+{
+    $diff = max(0, time() - $ts);
+    foreach ([31536000 => 'year', 2592000 => 'month', 86400 => 'day', 3600 => 'hour', 60 => 'minute'] as $secs => $label) {
+        if ($diff >= $secs) {
+            $n = (int)floor($diff / $secs);
+            return $n . ' ' . $label . ($n > 1 ? 's' : '') . ' ago';
+        }
+    }
+    return 'just now';
+}

@@ -1,0 +1,5 @@
+includes/config.php
+includes/dbconnect.php
+raids/bossdmg.json
+*.log
+.DS_Store

@@ -1,26 +1,30 @@
-<? include('includes/header.php'); 
-if(isset($_SESSION['pid'])){
-	?>
-	<h1>Training</h1>
-	<p>You can pay the sensei to train your stats.  The cost of this depends on your level!</p>
-	<?
-	$pData = getPData($_SESSION['pid'],'hard');
-	
-	if(isset($_POST['submit'])){
-		trainStat($_SESSION['pid'],$_POST['submit']);
-	}
-	?>
-	<form method="post">
-	<table style="text-align:center;">
-	<tr><td>Stat</td><td>Level</td><td>Training Cost</td><td></td></tr>
-	<tr><td>Attack</td><td><?php echo($pData['atk']);?></td><td><img src='includes/imgs/silver-icon.png' style='height:15px;'><?php echo($cost = (100 * $pData['atk']));?></td><td><button name="submit" value="atk">Train</button></td></tr>
-	<tr><td>Defence</td><td><?php echo($pData['def']);?></td><td><img src='includes/imgs/silver-icon.png' style='height:15px;'><?php echo($cost = (100 * $pData['def']));?></td><td><button name="submit" value="def">Train</button></td></tr>
-	<tr><td>Max HP</td><td><?php echo($pData['maxhp']);?></td><td><img src='includes/imgs/silver-icon.png' style='height:15px;'><?php echo($cost = (500 * ($pData['maxhp'] - 99)));?></td><td><button name="submit" value="maxhp">Train</button></td></tr>
-	<tr><td>Max Energy</td><td><?php echo($pData['maxenergy']);?></td><td><img src='includes/imgs/silver-icon.png' style='height:15px;'><?php echo($cost = (500 * ($pData['maxenergy'] - 99)));?></td><td><button name="submit" value="maxenergy">Train</button></td></tr>
-	</table>
-	</form>
-<? 
-}else{
-	echo 'You must be logged in to view this page.';
+<?php
+require __DIR__ . '/includes/bootstrap.php';
+require_login();
+$pid = current_pid();
+if (is_post()) {
+    csrf_check();
+    $err = train_stat($pid, (string)($_POST['train'] ?? ''));
+    flash($err ? 'danger' : 'success', $err ?: 'The Sensei nods. Your training paid off.');
+    redirect('training.php');
 }
-include('includes/footer.php'); ?>
+$p = player_get($pid, false);
+page_start('Training');
+?>
+<h1>Training</h1>
+<p class="muted">The Sensei trains your base stats for silver. Each stat is capped by your level, so keep hunting.</p>
+<div class="grid">
+<?php foreach (TRAIN_STATS as $stat => $def): $cur = (int)$p[$stat]; $cap = train_cap($stat, $p['level']); $cost = train_cost($stat, $cur); $capped = $cur + $def['step'] > $cap; $afford = $p['silver'] >= $cost; ?>
+  <div class="card" style="margin:0">
+    <div class="k muted small"><?= icon($def['icon']) ?> <?= e($def['label']) ?></div>
+    <div class="v" style="font-size:1.6rem;font-weight:800"><?= number_format($cur) ?> <small class="muted" style="font-size:.6em">/ cap <?= number_format($cap) ?></small></div>
+    <?php if ($capped): ?>
+      <p class="muted small">Level up to raise the cap.</p>
+    <?php else: ?>
+      <p class="small">+<?= $def['step'] ?> for <span class="price"><?= icon('silver') ?> <?= number_format($cost) ?></span></p>
+      <form method="post"><?= csrf_field() ?><button class="btn btn-sm" name="train" value="<?= e($stat) ?>" <?= $afford ? '' : 'disabled' ?>>Train</button></form>
+    <?php endif; ?>
+  </div>
+<?php endforeach; ?>
+</div>
+<?php page_end();

@@ -1,5 +1,5 @@
 <?php
-session_start();
+require __DIR__ . '/includes/bootstrap.php';
+$_SESSION = [];
 session_destroy();
-header('Location: index.php');
-?>
+redirect('index.php');

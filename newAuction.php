@@ -1,28 +1,36 @@
-<?php include'includes/header.php';
-$pid = $_SESSION['pid'];
-$inventory = mysqli_query($GLOBALS['link'],"SELECT * FROM `players-inventory` WHERE pid='$pid'");
-
-if(isset($_POST['submit'])){
-	postAuction($_SESSION['pid'], $_POST['item'], $_POST['quant'], $_POST['duration'], $_POST['bid'], $_POST['buy']);
+<?php
+require __DIR__ . '/includes/bootstrap.php';
+require_login();
+$pid = current_pid();
+if (is_post()) {
+    csrf_check();
+    $err = auction_post($pid, (int)$_POST['item'], (int)$_POST['quant'], (int)$_POST['duration'], (int)$_POST['bid'], (int)$_POST['buy']);
+    if ($err) {
+        flash('danger', $err);
+        redirect('newAuction.php?item=' . (int)$_POST['item']);
+    }
+    flash('success', 'Listed. The auctioneer took a ' . (int)(AUCTION_FEE_PCT * 100) . '% fee.');
+    redirect('manageAuctions.php');
 }
-
+$items = array_values(array_filter(inventory_list($pid), fn($i) => $i['slot'] !== SLOT_KEY));
+$selected = (int)($_GET['item'] ?? 0);
+page_start('Sell an item');
 ?>
-<h1>Post an Auction Listing</h1>
-<form method="POST">
-Select Item:<select name="item" required>
-<?php foreach($inventory as $item){ echo("<option value='".$item['item']."'>".getIData($item['item'])['name']." (".$item['amount'].")</option>");} ?>
-</select>
-<input type="text" name="quant" value="1" required/><br>
-<img src='includes/imgs/silver-icon.png' style='height:15px;'><input type="text" name="bid" placeholder="Starting Bid" required /><br>
-<img src='includes/imgs/silver-icon.png' style='height:15px;'><input type="text" name="buy" placeholder="Buyout" /><br>
-Duration:<select name="duration" required>
-<option value="6">6 Hours</option>
-<option value="12">12 Hours</option>
-<option value="24">24 Hours</option>
-</select><br>
-<p><i>Note that the auctioneer charges you 5% sale value for listing an item.</i></p>
-<input type="submit" name="submit" value="Post" />
-</form>
-<?
-include'includes/footer.php'
-?>
+<div class="card form-narrow">
+  <h1>Sell an item</h1>
+  <?php if (!$items): ?><p class="muted">You have nothing to sell.</p><?php else: ?>
+  <form method="post">
+    <?= csrf_field() ?>
+    <div class="field"><label>Item</label><select name="item" required>
+      <?php foreach ($items as $it): ?><option value="<?= $it['id'] ?>" <?= $it['id'] === $selected ? 'selected' : '' ?>><?= e($it['name']) ?> (<?= $it['amount'] ?>)</option><?php endforeach; ?>
+    </select></div>
+    <div class="field"><label>Quantity</label><input type="number" name="quant" value="1" min="1" required></div>
+    <div class="field"><label>Starting bid (silver)</label><input type="number" name="bid" min="1" required></div>
+    <div class="field"><label>Buyout (silver)</label><input type="number" name="buy" min="2" required></div>
+    <div class="field"><label>Duration</label><select name="duration"><option value="6">6 hours</option><option value="12">12 hours</option><option value="24" selected>24 hours</option><option value="48">48 hours</option></select></div>
+    <p class="muted small">The auctioneer charges <?= (int)(AUCTION_FEE_PCT * 100) ?>% of the buyout up front.</p>
+    <button class="btn btn-block">Post listing</button>
+  </form>
+  <?php endif; ?>
+</div>
+<?php page_end();

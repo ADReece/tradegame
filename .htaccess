@@ -1,1 +1,16 @@
-AddHandler application/x-httpd-php56 .php
+# tradeGame — Apache config (PHP 8.1+ required)
+Options -Indexes
+DirectoryIndex index.php
+
+# Keep application internals off the web.
+RedirectMatch 404 ^/(includes|migrations|bin|docs|deploy)/.*\.(php|md|sh)$
+RedirectMatch 404 ^/tradeGame\.sql$
+<FilesMatch "^(config|config-example)\.php$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header set X-Content-Type-Options "nosniff"
+    Header set X-Frame-Options "SAMEORIGIN"
+    Header set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
