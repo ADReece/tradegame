@@ -51,6 +51,26 @@ export function logText(log: { type: string; message: string; data: any }[], max
   return shown.join('\n').slice(0, 3900)
 }
 
+/** What a hunt found, side by side with you, and the simulated odds. */
+export function encounterEmbed(r: any): EmbedBuilder {
+  const { enemy: e, odds } = r.encounter
+  const c = r.character
+  const mark = (a: number, b: number) => (a > b ? ' ✅' : '')
+  const w = odds.win
+  const verdict = w >= 90 ? 'Easy prey' : w >= 65 ? 'Good odds' : w >= 35 ? 'Risky' : 'Too strong for you'
+  const embed = new EmbedBuilder()
+    .setTitle(`You found: ${e.name}`)
+    .setColor(w >= 65 ? 0x3ddc84 : w >= 35 ? 0xff9f1c : 0xff4d5e)
+    .setDescription(`**${verdict}**: ${odds.win}% win · ${odds.loss}% loss · ${odds.draw}% it escapes (${odds.simulations} simulated fights at your current health)`)
+    .addFields(
+      { name: 'You', value: [`Level ${c.level}${mark(c.level, e.level)}`, `❤️ ${n(c.hp)}/${n(c.max_hp)}${mark(c.hp, e.hp)}`, `🗡️ ${n(c.atk)} atk${mark(c.atk, e.atk)}`, `🛡️ ${n(c.def)} def${mark(c.def, e.def)}`].join('\n'), inline: true },
+      { name: `${e.name} (${e.rarity_name})`, value: [`Level ${e.level}${mark(e.level, c.level)}`, `❤️ ${n(e.hp)}${mark(e.hp, c.hp)}`, `🗡️ ${n(e.atk)} atk${mark(e.atk, c.atk)}`, `🛡️ ${n(e.def)} def${mark(e.def, c.def)}`].join('\n'), inline: true },
+    )
+    .setFooter({ text: r.encounter.can_fight ? `⚡ ${c.energy}/${c.max_energy} · Win costs ${r.encounter.energy.win}, a loss ${r.encounter.energy.loss}, fleeing ${r.encounter.energy.flee}` : r.encounter.reason })
+  if (c.hp < c.max_hp / 2) embed.addFields({ name: 'You are hurt', value: 'Drinking a health potion first (/use) will improve your odds.' })
+  return embed
+}
+
 export function huntEmbed(r: any): EmbedBuilder {
   const [title, colour] = OUTCOME[r.outcome as keyof typeof OUTCOME]
   const e = r.enemy

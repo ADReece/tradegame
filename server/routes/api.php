@@ -29,7 +29,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('inventory/{item}/salvage', [V1\InventoryController::class, 'salvage'])->name('inventory.salvage');
         Route::post('gear/unequip', [V1\InventoryController::class, 'unequip'])->name('gear.unequip');
 
-        Route::post('hunt', [V1\HuntController::class, 'store'])->name('hunt');
+        Route::get('hunt', [V1\HuntController::class, 'show'])->name('hunt.show');
+        Route::post('hunt/search', [V1\HuntController::class, 'search'])->name('hunt.search');
+        Route::post('hunt/fight', [V1\HuntController::class, 'fight'])->name('hunt.fight');
+        Route::post('hunt/flee', [V1\HuntController::class, 'flee'])->name('hunt.flee');
 
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
         Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');

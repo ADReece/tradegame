@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed, tradeEmbed } from './render.js'
+import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -42,9 +42,28 @@ const filterItems = <T extends { item: any }>(items: T[], typed: string, pred: (
 
 // ---------------------------------------------------------------------------
 
+/** Search the wilds: shows what you found and your odds, with Fight and Flee. */
 const hunt: Handler = async (ctx) => {
-  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt')
-  return { embeds: [huntEmbed(r)], components: [row(button('hunt', 'Hunt again'))], ephemeral: true }
+  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/search')
+  const e = r.encounter
+  return {
+    embeds: [encounterEmbed(r)],
+    components: [row(
+      button('hunt:fight', `Fight (${e.energy.win}–${e.energy.loss} energy)`, e.odds.win < 35 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(!e.can_fight),
+      button('hunt:flee', `Flee (${e.energy.flee} energy)`, ButtonStyle.Secondary),
+    )],
+    ephemeral: true,
+  }
+}
+
+const huntFight = async (ctx: Ctx): Promise<Reply> => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/fight')
+  return { embeds: [huntEmbed(r)], components: [row(button('hunt', 'Search again'))], ephemeral: true }
+}
+
+const huntFlee = async (ctx: Ctx): Promise<Reply> => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/flee')
+  return { content: `You slip away from the ${esc(r.fled.name)}. ⚡ ${r.character.energy}/${r.character.max_energy}`, embeds: [], components: [row(button('hunt', 'Search again'))], ephemeral: true }
 }
 
 const strike = async (ctx: Ctx, raidId: number): Promise<Reply> => {
@@ -85,7 +104,7 @@ export const commands: Command[] = [
     run: async (ctx) => ({ embeds: [characterEmbed((await ctx.api.call(ctx.discordId, 'GET', '/character')).character)], ephemeral: true }),
   },
   {
-    data: new SlashCommandBuilder().setName('hunt').setDescription('Search the wilds and fight whatever you find'),
+    data: new SlashCommandBuilder().setName('hunt').setDescription('Search the wilds: see what you find and your odds, then fight or flee'),
     run: hunt,
   },
   {
@@ -352,9 +371,11 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt", "strike:<raid id>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
+/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "strike:<raid id>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
+  if (customId === 'hunt:fight') return huntFight(ctx)
+  if (customId === 'hunt:flee') return huntFlee(ctx)
   const m = customId.match(/^strike:(\d+)$/)
   if (m) return strike(ctx, Number(m[1]))
   const a = customId.match(/^attack:([A-Za-z0-9_]{3,16})$/)

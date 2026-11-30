@@ -79,3 +79,9 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .ex-book tr.spread td { text-align: center; }
 .ex-side { margin-bottom: 10px; }
 @media (max-width: 560px) { .trade-swap { grid-template-columns: 1fr; } .trade-swap .arrow { display: none; } }
+
+/* Hunt encounter */
+.encounter .compare { margin: 10px 0 4px; }
+.encounter .compare td.better { color: var(--r2); font-weight: 700; }
+.encounter .compare td.worse { color: var(--danger); }
+.encounter.verdict-bad { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }

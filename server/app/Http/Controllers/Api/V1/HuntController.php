@@ -7,14 +7,30 @@ use App\Services\Game\HuntService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+/**
+ * Hunting in two steps: search to find an enemy and see your odds against it,
+ * then fight it or flee.
+ */
 class HuntController extends Controller
 {
     public function __construct(private readonly HuntService $hunts) {}
 
-    /** Search the wilds and fight whatever you find. */
-    public function store(Request $request): JsonResponse
+    /** The enemy you are facing, if any, with your odds. */
+    public function show(Request $request): JsonResponse
     {
-        $r = $this->hunts->hunt($this->character($request));
+        return $this->result($request, ['encounter' => $this->encounter($this->hunts->current($this->character($request)))]);
+    }
+
+    /** Search the wilds. Free; shows what you found and your odds. Searching again shows the same enemy. */
+    public function search(Request $request): JsonResponse
+    {
+        return $this->result($request, ['encounter' => $this->encounter($this->hunts->search($this->character($request)))]);
+    }
+
+    /** Fight the enemy you found. */
+    public function fight(Request $request): JsonResponse
+    {
+        $r = $this->hunts->fight($this->character($request));
 
         return $this->result($request, [
             'outcome' => $r['outcome'],
@@ -22,5 +38,18 @@ class HuntController extends Controller
             'rounds' => $r['rounds'],
             'rewards' => $r['rewards'],
         ], $r['log']);
+    }
+
+    /** Walk away from the enemy you found (costs a little energy). */
+    public function flee(Request $request): JsonResponse
+    {
+        $enemy = $this->hunts->flee($this->character($request));
+
+        return $this->result($request, ['fled' => new EnemyResource($enemy)]);
+    }
+
+    private function encounter(?array $e): ?array
+    {
+        return $e ? ['enemy' => new EnemyResource($e['enemy'])] + array_diff_key($e, ['enemy' => 1]) : null;
     }
 }
