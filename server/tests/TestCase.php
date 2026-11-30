@@ -22,6 +22,8 @@ abstract class TestCase extends BaseTestCase
     {
         $user = User::factory()->create($name ? ['name' => $name] : []);
         $c = app(CharacterService::class)->createFor($user);
+        // Tests start from zero gold and no new-player shield; AuthTest and PvpTest check those.
+        $c->forceFill(['shield_until' => null, 'gold' => 0])->save();
         if ($stats) {
             $c->fill($stats)->save();
         }

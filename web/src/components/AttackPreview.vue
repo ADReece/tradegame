@@ -5,12 +5,12 @@ import Sigil from './Sigil.vue'
 import ItemTag from './ItemTag.vue'
 import { get } from '../api/client'
 import { useFlash } from '../stores/flash'
-import { n } from '../format'
+import { n, timeUntil } from '../format'
 import type { GearSlot, Item } from '../api/types'
 
 interface Fighter { name: string; level: number; rating: number; is_bot: boolean; hp: number; max_hp: number; atk: number; def: number; base: { atk: number; def: number; max_hp: number }; gear: Record<GearSlot, Item | null>; effect_lines: string[]; shielded: boolean }
 interface Chances { hit: number; dodge: number; parry: number; block: number }
-interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; combat: { you: Chances; them: Chances }; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null }
+interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; combat: { you: Chances; them: Chances }; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null; your_shield_until: string | null }
 
 const props = defineProps<{ name: string; busy?: boolean }>()
 const emit = defineEmits<{ attack: []; close: [] }>()
@@ -102,6 +102,7 @@ const verdict = computed(() => {
           <button class="btn btn-ghost" @click="emit('close')">Not now</button>
           <span v-if="!p.can_attack" class="muted small">{{ p.reason }}</span>
         </div>
+        <p v-if="p.can_attack && p.your_shield_until" class="small v-warn" style="margin: 8px 0 0"><Icon name="shield" /> You're shielded for another {{ timeUntil(p.your_shield_until) }}. Attacking ends your shield, so others can attack you again.</p>
       </template>
     </div>
   </div>

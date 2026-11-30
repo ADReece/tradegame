@@ -23,7 +23,7 @@ const tradesWaiting = ref(0)
 // Playing the game at the top; shops, reference and account at the bottom.
 const nav = [
   ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
-  ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'], ['/exchange', 'Gold exchange', 'gold'],
+  ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'],
   ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
 ] as const
 const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const

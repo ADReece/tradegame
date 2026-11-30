@@ -158,6 +158,8 @@ class PvpService
             'energy_cost' => config('game.energy.pvp'),
             'can_attack' => $this->cannotAttack($a, $d) === null,
             'reason' => $this->cannotAttack($a, $d),
+            // Attacking ends your own shield.
+            'your_shield_until' => $a->isShielded() ? $a->shield_until->toIso8601String() : null,
         ];
     }
 
@@ -177,6 +179,11 @@ class PvpService
             $stakes = $this->stakes($a, $d, $me->effect('pillage_pct'));
             $log = new BattleLog;
             $log->add('start', "You charge at {$d->name()} (level {$d->level}).", ['defender_id' => $d->id]);
+            if ($a->isShielded()) {
+                // Attacking gives up your own protection.
+                $a->shield_until = null;
+                $log->add('info', 'You lower your shield to attack. Others can attack you again.', ['shield_dropped' => true]);
+            }
             $fight = $this->fight($me, $them, $log);
 
             $a->energy -= config('game.energy.pvp');

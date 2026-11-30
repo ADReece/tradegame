@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import ItemCard from '../components/ItemCard.vue'
+import ExchangeView from './ExchangeView.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
@@ -16,7 +17,10 @@ const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
 const shop = ref<Shop | null>(null)
-const tab = ref<'gold' | 'buy'>(route.query.tab === 'buy' ? 'buy' : 'gold')
+type Tab = 'gold' | 'exchange' | 'buy'
+const tabFrom = (q: unknown): Tab => (q === 'buy' || q === 'exchange' ? q : 'gold')
+const tab = ref<Tab>(tabFrom(route.query.tab))
+watch(() => route.query.tab, (q) => (tab.value = tabFrom(q)))
 
 onMounted(async () => {
   shop.value = await get<Shop>('/shop')
@@ -35,13 +39,15 @@ const money = (minor: number, cur: string) => (minor / 100).toLocaleString('en-G
 </script>
 
 <template>
-  <div class="card-head"><h1>Shop</h1><span class="pill"><Icon name="gold" /> {{ n(session.character?.gold) }}</span></div>
+  <div class="card-head"><h1>Shop</h1><span class="row"><span class="pill"><Icon name="gold" /> {{ n(session.character?.gold) }}</span><span v-if="tab === 'exchange'" class="pill"><Icon name="silver" /> {{ n(session.character?.silver) }}</span></span></div>
   <div class="tabs">
     <a href="#" :class="{ active: tab === 'gold' }" @click.prevent="tab = 'gold'"><Icon name="key" /> Gold shop</a>
+    <a href="#" :class="{ active: tab === 'exchange' }" @click.prevent="tab = 'exchange'"><Icon name="silver" /> Gold exchange</a>
     <a href="#" :class="{ active: tab === 'buy' }" @click.prevent="tab = 'buy'"><Icon name="gold" /> Buy gold</a>
   </div>
-  <template v-if="shop && tab === 'gold'">
-    <p class="muted">Spend gold on Cache Keys and energy potions. Gold comes from the daily reward, raids, or the Buy gold tab. Crates aren't sold: they drop while hunting and from raids. Health potions are sold for silver by the <RouterLink to="/merchant">Merchant</RouterLink>.</p>
+  <ExchangeView v-if="tab === 'exchange'" embedded />
+  <template v-else-if="shop && tab === 'gold'">
+    <p class="muted">Spend gold on Cache Keys and energy potions. Gold comes from the daily reward, raids, other players on the Gold exchange, or the Buy gold tab. Crates aren't sold: they drop while hunting and from raids. Health potions are sold for silver by the <RouterLink to="/merchant">Merchant</RouterLink>.</p>
     <div class="grid">
       <ItemCard v-for="g in shop.gold" :key="g.item.id + '-' + g.quantity" :item="g.item" :quantity="g.quantity">
         <button class="btn btn-sm" :disabled="busy || (session.character?.gold ?? 0) < g.price" @click="buyGold(g.item.key!, g.quantity)"><Icon name="gold" /> {{ n(g.price) }}</button>

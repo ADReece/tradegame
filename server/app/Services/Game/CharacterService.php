@@ -52,6 +52,9 @@ class CharacterService
             $c = $user->character()->create([
                 'regen_at' => now(),
                 'last_seen_at' => now(),
+                'gold' => config('game.starter_gold'),
+                // New players get time to find their feet before anyone can attack them.
+                'shield_until' => $user->is_bot ? null : now()->addHours(config('game.pvp.new_player_shield_hours')),
             ])->refresh(); // load the column defaults (level 1, 100 HP...)
             foreach (config('game.starter_kit') as $key => $qty) {
                 if ($id = Item::idByKey($key)) {

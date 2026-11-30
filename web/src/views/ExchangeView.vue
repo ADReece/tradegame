@@ -8,6 +8,9 @@ import { useSession } from '../stores/session'
 import { n, timeAgo } from '../format'
 import type { ActionResult } from '../api/types'
 
+// Shown as a tab of the Shop; `embedded` drops the page heading.
+defineProps<{ embedded?: boolean }>()
+
 interface Level { price: number; gold: number; orders: number }
 interface Order { id: number; side: 'buy' | 'sell'; price: number; quantity: number; remaining: number; status: string; created_at: string }
 interface Book { bids: Level[]; asks: Level[]; last_price: number | null; volume_24h: number; high_24h: number | null; low_24h: number | null; recent: { price: number; gold: number; at: string }[]; fee_pct: number; my_orders: Order[] }
@@ -51,7 +54,7 @@ onUnmounted(() => clearInterval(timer))
 </script>
 
 <template>
-  <div class="card-head"><h1>Gold exchange</h1><span class="row"><span class="pill"><Icon name="gold" /> {{ n(session.character?.gold) }}</span><span class="pill"><Icon name="silver" /> {{ n(session.character?.silver) }}</span></span></div>
+  <div v-if="!embedded" class="card-head"><h1>Gold exchange</h1><span class="row"><span class="pill"><Icon name="gold" /> {{ n(session.character?.gold) }}</span><span class="pill"><Icon name="silver" /> {{ n(session.character?.silver) }}</span></span></div>
   <p class="muted small">Buy and sell gold with other players for silver. Prices are silver per gold. Orders fill against the best prices first. Anything left waits in the book until someone matches it or you cancel. Sellers pay a {{ Math.round((book?.fee_pct ?? 0.02) * 100) }}% fee.</p>
 
   <div v-if="book" class="stat-grid ex-stats">

@@ -128,7 +128,7 @@ export function previewEmbed(p: any): EmbedBuilder {
       ...(p.combat ? [{ name: 'Combat (you / them)', value: (['hit', 'dodge', 'parry', 'block'] as const).map((k) => `${k[0].toUpperCase() + k.slice(1)}${k === 'hit' ? ' chance' : ''}: ${p.combat.you[k]}% / ${p.combat.them[k]}%`).join('\n'), inline: false }] : []),
       { name: 'Stakes', value: `Win: 🪙 +${n(p.stakes.win.silver)} · +${p.stakes.win.rating} rating\nLose: 🪙 ${n(p.stakes.loss.silver)} · ${p.stakes.loss.rating} rating`, inline: false },
     )
-    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.` : p.reason })
+    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
 }
 
 export function raidEmbed(raid: any): EmbedBuilder {
