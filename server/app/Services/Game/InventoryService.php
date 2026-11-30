@@ -14,30 +14,48 @@ use App\Models\Item;
 /** Inventory and gear. Callers hold the character lock (CharacterService::locked). */
 class InventoryService
 {
-    public function give(Character $c, int $itemId, int $qty = 1): void
+    /** Adds items. Bound items (the starter pack) can be used but never traded. */
+    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false): void
     {
         if ($itemId <= 0 || $qty <= 0) {
             return;
         }
         $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->lockForUpdate()->first();
         if ($row) {
-            $row->increment('quantity', $qty);
+            $row->quantity += $qty;
+            $row->bound_quantity += $bound ? $qty : 0;
+            $row->save();
         } else {
-            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'quantity' => $qty]);
+            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'quantity' => $qty, 'bound_quantity' => $bound ? $qty : 0]);
         }
     }
 
-    /** Removes items or throws when there are not enough. */
-    public function take(Character $c, int $itemId, int $qty = 1): void
+    /**
+     * Removes items or throws when there are not enough. Using items spends
+     * bound copies first; $tradeable removals (auction listings) may only take
+     * unbound copies.
+     */
+    public function take(Character $c, int $itemId, int $qty = 1, bool $tradeable = false): void
     {
         $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->lockForUpdate()->first();
         if (! $row || $row->quantity < $qty || $qty <= 0) {
             throw new GameException('You do not have '.($qty > 1 ? 'that many' : 'that item').'.');
         }
+        if ($tradeable) {
+            $free = $row->quantity - $row->bound_quantity;
+            if ($free < $qty) {
+                throw new GameException($free === 0
+                    ? 'Starter pack items are bound to you and cannot be sold.'
+                    : "Only $free of these can be sold. Starter pack items are bound to you.");
+            }
+        } else {
+            $row->bound_quantity = max(0, $row->bound_quantity - $qty);
+        }
         if ($row->quantity === $qty) {
             $row->delete();
         } else {
-            $row->decrement('quantity', $qty);
+            $row->quantity -= $qty;
+            $row->save();
         }
     }
 

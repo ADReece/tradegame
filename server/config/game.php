@@ -85,6 +85,8 @@ return [
         'key_cache' => 2,
         'crate_hunter' => 2,
     ],
+    /* Starter items that are bound to the character: usable, but never sold on the auction house. */
+    'starter_bound' => ['key_cache', 'crate_hunter'],
 
     /* Crates: guaranteed Legendary+ after this many openings without one. */
     'pity_threshold' => 40,

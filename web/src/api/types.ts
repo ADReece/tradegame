@@ -21,6 +21,14 @@ export interface Item {
   source: string
 }
 
+/** A stack in your bags. Bound copies (starter pack) can be used but never sold. */
+export interface InventoryRow {
+  quantity: number
+  bound: number
+  tradeable: number
+  item: Item
+}
+
 export type GearSlot = 'weapon' | 'shield' | 'armour' | 'pet' | 'trinket'
 
 export interface Character {

@@ -68,6 +68,8 @@ return new class extends Migration
             $t->foreignId('character_id')->constrained()->cascadeOnDelete();
             $t->foreignId('item_id')->constrained()->cascadeOnDelete();
             $t->unsignedInteger('quantity');
+            // How many of these are bound to the character (starter pack): usable, never tradeable.
+            $t->unsignedInteger('bound_quantity')->default(0);
             $t->timestamps();
             $t->unique(['character_id', 'item_id']);
         });

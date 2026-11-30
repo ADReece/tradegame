@@ -55,7 +55,7 @@ class CharacterService
             ])->refresh(); // load the column defaults (level 1, 100 HP...)
             foreach (config('game.starter_kit') as $key => $qty) {
                 if ($id = Item::idByKey($key)) {
-                    $this->inventory->give($c, $id, $qty);
+                    $this->inventory->give($c, $id, $qty, bound: in_array($key, config('game.starter_bound'), true));
                 }
             }
             // Wear the starter gear straight away.

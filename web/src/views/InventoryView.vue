@@ -6,11 +6,11 @@ import BattleLog from '../components/BattleLog.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
-import type { ActionResult, Item, LogEvent } from '../api/types'
+import type { ActionResult, InventoryRow, Item, LogEvent } from '../api/types'
 
 const { busy, run } = useAction()
 const flash = useFlash()
-const items = ref<{ quantity: number; item: Item }[]>([])
+const items = ref<InventoryRow[]>([])
 const log = ref<LogEvent[]>([])
 const tab = ref<'all' | 'gear' | 'use' | 'crates'>('all')
 const loaded = ref(false)
@@ -19,7 +19,7 @@ const shown = computed(() => items.value.filter(({ item }) =>
   tab.value === 'all' || (tab.value === 'gear' && item.use_action === 'Wear') || (tab.value === 'use' && item.use_action === 'Consume') || (tab.value === 'crates' && [7, 8].includes(item.slot))))
 
 async function load() {
-  items.value = (await get<{ items: { quantity: number; item: Item }[] }>('/inventory')).items
+  items.value = (await get<{ items: InventoryRow[] }>('/inventory')).items
   loaded.value = true
 }
 async function use(item: Item) {
@@ -42,11 +42,12 @@ onMounted(load)
   <BattleLog :events="log" />
   <p v-if="loaded && !shown.length" class="card muted">Nothing here. Go <RouterLink to="/hunt">hunting</RouterLink>.</p>
   <div class="grid">
-    <ItemCard v-for="{ item, quantity } in shown" :key="item.id" :item="item" :quantity="quantity">
+    <ItemCard v-for="{ item, quantity, bound, tradeable } in shown" :key="item.id" :item="item" :quantity="quantity">
+      <span v-if="bound" class="pill bound-pill" title="Starter pack: usable, but bound to you and cannot be sold">{{ bound === quantity ? 'Bound' : bound + ' bound' }}</span>
       <button v-if="item.use_action === 'Wear'" class="btn btn-sm" :disabled="busy" @click="use(item)">Equip</button>
       <button v-else-if="item.use_action === 'Consume'" class="btn btn-sm" :disabled="busy" @click="use(item)">Use</button>
       <RouterLink v-else-if="item.use_action === 'Open'" class="btn btn-sm" to="/crates">Open</RouterLink>
-      <RouterLink class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id } }">Sell</RouterLink>
+      <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id } }">Sell</RouterLink>
       <button v-if="[1, 2, 3, 4, 6].includes(item.slot)" class="btn btn-ghost btn-sm" :disabled="busy" @click="salvage(item)">Salvage</button>
     </ItemCard>
   </div>

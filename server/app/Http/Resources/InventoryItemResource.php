@@ -10,6 +10,11 @@ class InventoryItemResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        return ['quantity' => $this->quantity, 'item' => new ItemResource($this->item)];
+        return [
+            'quantity' => $this->quantity,
+            'bound' => (int) $this->bound_quantity,
+            'tradeable' => $this->quantity - (int) $this->bound_quantity,
+            'item' => new ItemResource($this->item),
+        ];
     }
 }

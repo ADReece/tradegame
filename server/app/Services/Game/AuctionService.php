@@ -71,7 +71,7 @@ class AuctionService
             if ($c->silver < $fee) {
                 throw new GameException('You cannot afford the '.number_format($fee).' silver listing fee.');
             }
-            $this->inventory->take($c, $item->id, $qty);
+            $this->inventory->take($c, $item->id, $qty, tradeable: true);
             $c->silver -= $fee;
             $c->save();
 

@@ -84,4 +84,36 @@ class AuctionTest extends TestCase
         $this->getJson('/api/v1/auctions?usable=1')->assertJsonPath('meta.total', 1);
         $this->getJson('/api/v1/auctions?sort=DROP')->assertJsonValidationErrors('sort');
     }
+
+    public function test_starter_pack_crates_and_keys_are_bound(): void
+    {
+        $c = $this->player(['silver' => 1000], 'Newbie');
+        $crate = Item::byKey('crate_hunter');
+        $inv = collect($this->actingAsPlayer($c)->getJson('/api/v1/inventory')->json('items'))->keyBy('item.key');
+        $this->assertSame(2, $inv['crate_hunter']['bound']);
+        $this->assertSame(0, $inv['crate_hunter']['tradeable']);
+        $this->assertSame(2, $inv['key_cache']['bound']);
+
+        $sell = fn (int $qty) => $this->postJson('/api/v1/auctions', ['item_id' => $crate->id, 'quantity' => $qty, 'starting_bid' => 10, 'buyout' => 20, 'hours' => 6]);
+        $sell(1)->assertUnprocessable()->assertJsonPath('message', 'Starter pack items are bound to you and cannot be sold.');
+
+        // A crate found later is sellable; the bound ones still are not.
+        $this->give($c, 'crate_hunter');
+        $sell(2)->assertUnprocessable()->assertJsonPath('message', 'Only 1 of these can be sold. Starter pack items are bound to you.');
+        $sell(1)->assertCreated();
+        $row = $c->inventory()->where('item_id', $crate->id)->first();
+        $this->assertSame([2, 2], [$row->quantity, $row->bound_quantity]);
+    }
+
+    public function test_opening_crates_uses_bound_copies_first(): void
+    {
+        $c = $this->player([], 'Opener');
+        $crate = Item::byKey('crate_hunter');
+        $this->give($c, 'crate_hunter'); // 2 bound + 1 found
+        $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
+        $row = $c->inventory()->where('item_id', $crate->id)->first();
+        $this->assertSame([2, 1], [$row->quantity, $row->bound_quantity]);
+        $keys = $c->inventory()->where('item_id', Item::idByKey('key_cache'))->first();
+        $this->assertSame([1, 1], [$keys->quantity, $keys->bound_quantity]);
+    }
 }

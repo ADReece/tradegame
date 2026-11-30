@@ -9,7 +9,7 @@ import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, rarityClass, timeUntil } from '../format'
-import type { ActionResult, Auction, Item, Paginated } from '../api/types'
+import type { ActionResult, Auction, InventoryRow, Paginated } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -48,9 +48,10 @@ async function bid() {
 }
 
 // Sell
-const inventory = ref<{ quantity: number; item: Item }[]>([])
+const inventory = ref<InventoryRow[]>([])
 const sell = reactive({ item_id: Number(route.query.item ?? 0), quantity: 1, starting_bid: 0, buyout: 0, hours: 24 })
-async function loadInventory() { inventory.value = (await get<{ items: { quantity: number; item: Item }[] }>('/inventory')).items.filter((i) => i.item.slot !== 8) }
+// Only what can actually be sold: no keys, no bound starter-pack copies.
+async function loadInventory() { inventory.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((i) => i.item.slot !== 8 && i.tradeable > 0) }
 async function post_() {
   const r = await run(() => post<ActionResult>('/auctions', sell))
   if (r) { flash.show('success', 'Listed. The auctioneer took a 5% fee.'); tab.value = 'mine'; loadMine() }
@@ -129,9 +130,9 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
 
   <div v-else-if="tab === 'sell'" class="card form-narrow">
     <h2>Sell an item</h2>
-    <p v-if="!inventory.length" class="muted">You have nothing to sell.</p>
+    <p v-if="!inventory.length" class="muted">You have nothing to sell. Starter pack items are bound to you.</p>
     <form v-else @submit.prevent="post_">
-      <div class="field"><label>Item</label><select v-model.number="sell.item_id" required><option :value="0" disabled>Choose…</option><option v-for="i in inventory" :key="i.item.id" :value="i.item.id">{{ i.item.name }} ({{ i.quantity }})</option></select></div>
+      <div class="field"><label>Item</label><select v-model.number="sell.item_id" required><option :value="0" disabled>Choose…</option><option v-for="i in inventory" :key="i.item.id" :value="i.item.id">{{ i.item.name }} ({{ i.tradeable }})</option></select></div>
       <div class="field"><label>Quantity</label><input v-model.number="sell.quantity" type="number" min="1" required /></div>
       <div class="field"><label>Starting bid (silver)</label><input v-model.number="sell.starting_bid" type="number" min="1" required /></div>
       <div class="field"><label>Buyout (silver)</label><input v-model.number="sell.buyout" type="number" min="2" required /></div>
