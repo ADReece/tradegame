@@ -102,3 +102,4 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 @media (max-width: 480px) { .profile-stats { grid-template-columns: repeat(2, 1fr); } }
 
 .vs-combat td { padding-top: 3px; padding-bottom: 3px; }
+

@@ -80,6 +80,7 @@ class PlayerController extends Controller
             'energy_cost' => $p['energy_cost'],
             'can_attack' => $p['can_attack'],
             'reason' => $p['reason'],
+            'your_shield_until' => $p['your_shield_until'],
         ]);
     }
 

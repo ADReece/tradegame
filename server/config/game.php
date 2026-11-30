@@ -54,6 +54,8 @@ return [
         'pillage_pct' => 0.15,
         'min_hp_pct' => 20,
         'defender_def_bonus' => 1.2,
+        // New players can't be attacked for this long. Attacking someone ends it early.
+        'new_player_shield_hours' => 48,
     ],
 
     'auction' => [
@@ -96,6 +98,8 @@ return [
         'max_energy' => ['label' => 'Max Energy', 'step' => 5],
     ],
 
+    /* Gold every new character starts with. */
+    'starter_gold' => 500,
     'starter_kit' => [
         'bronze_sword' => 1,
         'bronze_shield' => 1,

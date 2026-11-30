@@ -43,7 +43,7 @@ async function claim() {
         <li><b>Hunt</b> costs 2 energy to search and 5 to fight. Losing costs 8. Energy and health come back over time.</li>
         <li>Tap any item or creature name to see its stats. Equip gear from your <RouterLink to="/inventory">inventory</RouterLink>.</li>
         <li>Creatures sometimes drop <b>crates</b>. Open them from your <RouterLink :to="{ path: '/inventory', query: { tab: 'crates' } }">inventory</RouterLink> with keys from the <RouterLink to="/shop">shop</RouterLink>.</li>
-        <li><b>Blood Ranks</b> cost 30 energy. Winners take 15% of the loser's silver. Beaten players are shielded for an hour.</li>
+        <li><b>Blood Ranks</b> cost 30 energy. Winners take 15% of the loser's silver. Beaten players are shielded for an hour. New players are shielded for their first 48 hours, until they attack someone.</li>
         <li>Playing on Discord? Link your account in <RouterLink to="/settings">Settings</RouterLink> and use the bot's slash commands.</li>
       </ul>
     </div>

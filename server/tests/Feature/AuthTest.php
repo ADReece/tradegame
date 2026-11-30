@@ -17,7 +17,8 @@ class AuthTest extends TestCase
             ->assertJsonPath('character.level', 1)
             ->assertJsonPath('character.gear.weapon.key', 'bronze_sword')
             ->assertJsonPath('character.gear.shield.key', 'bronze_shield')
-            ->assertJsonPath('character.gear.armour.key', 'bronze_armour');
+            ->assertJsonPath('character.gear.armour.key', 'bronze_armour')
+            ->assertJsonPath('character.gold', 500);
         $this->assertSame($me->json('character.max_hp'), $me->json('character.hp'));
         $inv = collect($this->withToken($res->json('token'))->getJson('/api/v1/inventory')->json('items'))->mapWithKeys(fn ($r) => [$r['item']['key'] => $r['quantity']]);
         $this->assertEquals(['potion_hp' => 3, 'key_cache' => 2, 'crate_hunter' => 2], $inv->only(['potion_hp', 'key_cache', 'crate_hunter'])->all());

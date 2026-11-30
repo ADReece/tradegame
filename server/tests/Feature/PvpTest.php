@@ -88,4 +88,28 @@ class PvpTest extends TestCase
             $this->assertGreaterThan($t['you'][$k], $t['them'][$k], $k);
         }
     }
+
+    public function test_new_players_start_shielded_and_attacking_drops_your_shield(): void
+    {
+        $res = $this->postJson('/api/v1/auth/register', ['name' => 'Newbie', 'email' => 'newbie@example.test', 'password' => 'secret-pass-1', 'device_name' => 'cli'])->assertCreated();
+        $newbie = \App\Models\User::where('name', 'Newbie')->first()->character;
+        $this->assertTrue($newbie->isShielded());
+        $this->assertEqualsWithDelta(48 * 3600, now()->diffInSeconds($newbie->shield_until), 60);
+
+        // Nobody can attack them...
+        $vet = $this->player(['level' => 1], 'Veteran');
+        $this->actingAsPlayer($vet)->postJson('/api/v1/players/Newbie/attack')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'shielded'));
+
+        // ...until they attack someone themselves.
+        $this->actingAsPlayer($newbie)->getJson('/api/v1/players/Veteran/preview')->assertOk()->assertJsonPath('your_shield_until', fn ($v) => $v !== null);
+        $log = $this->postJson('/api/v1/players/Veteran/attack')->assertOk()->json('log');
+        $this->assertContains('info', array_column($log, 'type'));
+        $this->assertNull($newbie->fresh()->shield_until); // attackers never get a shield, win or lose
+    }
+
+    public function test_bots_do_not_get_a_new_player_shield(): void
+    {
+        $bot = \App\Models\User::factory()->create(['is_bot' => true]);
+        $this->assertNull(app(\App\Services\Game\CharacterService::class)->createFor($bot)->shield_until);
+    }
 }
