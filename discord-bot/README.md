@@ -16,7 +16,7 @@ same button, or confirms who you are playing as.
 | Command | What it does |
 |---|---|
 | `/profile` | Health, energy, XP, stats, wallet, gear and bonuses |
-| `/hunt` | Fight a creature; **Hunt again** button |
+| `/hunt` | Search the wilds: see the creature and your odds, then **Fight** or **Flee** (2 energy) |
 | `/daily` | Claim the daily gold and silver |
 | `/inventory [filter]` | Your bags (🔒 marks bound starter items) |
 | `/use item` | Equip gear or drink a potion (autocomplete) |

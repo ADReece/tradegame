@@ -21,11 +21,23 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
     expect(r.content).toContain('not linked')
     expect(r.components).toHaveLength(1)
   })
-  it('hunts and offers Hunt again', async () => {
+  it('hunting shows the enemy and odds first, then fights or flees', async () => {
     const r = await run('hunt')
     if (!r.embeds?.length) return expect(r.content).toMatch(/^⚠️ .*(tired|unconscious)/) // spent from earlier runs
-    expect(r.embeds[0].toJSON().title).toMatch(/^(Victory|Defeat|It escaped): /)
-    expect(r.components?.[0].toJSON().components[0]).toMatchObject({ custom_id: 'hunt' })
+    const embed = r.embeds[0].toJSON()
+    expect(embed.title).toMatch(/^You found: /)
+    expect(embed.description).toMatch(/\d+% win · \d+% loss/)
+    const ids = r.components![0].toJSON().components.map((b: any) => b.custom_id)
+    expect(ids).toEqual(['hunt:fight', 'hunt:flee'])
+    const again = await run('hunt') // same enemy until you fight or flee
+    expect(again.embeds![0].toJSON().title).toBe(embed.title)
+    const fled = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, 'hunt:flee'))
+    expect(fled.content).toMatch(/^You slip away from the /)
+    const next = await run('hunt')
+    if (!next.embeds?.length) return
+    const fought = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, 'hunt:fight'))
+    expect(fought.embeds?.[0].toJSON().title).toMatch(/^(Victory|Defeat|It escaped): /)
+    expect(fought.components?.[0].toJSON().components[0]).toMatchObject({ custom_id: 'hunt' })
   })
   // The live tests share one account, so later runs may have used up its crates, keys and energy.
   it('opens a crate via autocomplete (or explains why not)', async () => {

@@ -10,7 +10,8 @@ class CharacterTest extends TestCase
     public function test_hunting_costs_energy_and_returns_a_structured_log(): void
     {
         $c = $this->player(['atk' => 60, 'level' => 5]);
-        $res = $this->actingAsPlayer($c)->postJson('/api/v1/hunt')->assertOk()
+        $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
+        $res = $this->postJson('/api/v1/hunt/fight')->assertOk()
             ->assertJsonStructure(['outcome', 'enemy' => ['name', 'level', 'rarity_name', 'zone'], 'rounds', 'rewards' => ['silver', 'xp', 'items'], 'log' => [['type', 'message', 'data']], 'character' => ['energy', 'hp']]);
         $this->assertContains($res->json('outcome'), ['win', 'loss', 'draw']);
         $this->assertLessThan(100, $res->json('character.energy'));
@@ -23,15 +24,16 @@ class CharacterTest extends TestCase
     public function test_hunting_needs_energy_and_health(): void
     {
         $tired = $this->player(['energy' => 0]);
-        $this->actingAsPlayer($tired)->postJson('/api/v1/hunt')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'too tired'));
+        $this->actingAsPlayer($tired)->postJson('/api/v1/hunt/search')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'too tired'));
         $down = $this->player(['hp' => 0]);
-        $this->actingAsPlayer($down)->postJson('/api/v1/hunt')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'unconscious'));
+        $this->actingAsPlayer($down)->postJson('/api/v1/hunt/search')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'unconscious'));
     }
 
     public function test_a_strong_hunter_levels_up(): void
     {
         $c = $this->player(['atk' => 500, 'def' => 200, 'level' => 1, 'exp' => 49, 'energy' => 100]);
-        $res = $this->actingAsPlayer($c)->postJson('/api/v1/hunt')->assertOk();
+        $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
+        $res = $this->postJson('/api/v1/hunt/fight')->assertOk();
         $this->assertSame('win', $res->json('outcome'));
         $this->assertSame(2, $res->json('character.level'));
         $this->assertContains('level_up', array_column($res->json('log'), 'type'));
