@@ -64,7 +64,11 @@ class RaidService
         $players = max(5, Character::whereHas('user', fn ($q) => $q->where('is_bot', false))->where('last_seen_at', '>', now()->subDays(7))->count());
         $hp = $boss->hp * max(3, min(40, $players));
 
-        return Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => now(), 'ends_at' => now()->addDays(config('game.raids.world.days'))]);
+        $raid = Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => now(), 'ends_at' => now()->addDays(config('game.raids.world.days'))]);
+        $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}). It stays for ".config('game.raids.world.days').' days, or until it falls.');
+        event(RaidUpdated::from($raid));
+
+        return $raid;
     }
 
     // ------------------------------------------------------------------
@@ -108,9 +112,13 @@ class RaidService
         return null;
     }
 
-    /** Starts events whose slot is running and expires finished ones. Safe to call often. */
+    /**
+     * Starts events whose slot is running, expires finished ones, and brings
+     * the world boss back once its cooldown is over. Safe to call often.
+     */
     public function tick(): void
     {
+        $this->world();
         $expired = Raid::where('kind', '<>', 'world')->where('status', 'active')->where('ends_at', '<', now())->get();
         foreach ($expired as $r) {
             $r->update(['status' => 'expired', 'ended_at' => $r->ends_at]);
