@@ -231,3 +231,19 @@ function asset_version(string $path): string
     return $t ? (string)$t : APP_VERSION;
 }
 
+/** Browse / Sell / My listings tabs shared by the auction pages. */
+function auction_tabs(string $active): string
+{
+    $mine = (int)db_val('SELECT COUNT(*) FROM auctions WHERE pid = ? AND status < 2', [current_pid()]);
+    $tabs = [
+        'browse' => ['listAuctions.php', icon('gavel') . ' Browse'],
+        'sell' => ['newAuction.php', icon('bag') . ' Sell an item'],
+        'mine' => ['manageAuctions.php', icon('user') . ' My listings' . ($mine ? ' <span class="tab-count">' . $mine . '</span>' : '')],
+    ];
+    $h = '<div class="tabs">';
+    foreach ($tabs as $key => [$href, $label]) {
+        $h .= '<a href="' . $href . '" class="' . ($key === $active ? 'active' : '') . '">' . $label . '</a>';
+    }
+    return $h . '</div>';
+}
+

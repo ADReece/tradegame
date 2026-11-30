@@ -16,8 +16,10 @@ $items = array_values(array_filter(inventory_list($pid), fn($i) => $i['slot'] !=
 $selected = (int)($_GET['item'] ?? 0);
 page_start('Sell an item');
 ?>
+<div class="card-head"><h1>Auction House</h1></div>
+<?= auction_tabs('sell') ?>
 <div class="card form-narrow">
-  <h1>Sell an item</h1>
+  <h2>Sell an item</h2>
   <?php if (!$items): ?><p class="muted">You have nothing to sell.</p><?php else: ?>
   <form method="post">
     <?= csrf_field() ?>

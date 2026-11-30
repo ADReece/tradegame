@@ -350,3 +350,41 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .raid-card h3 { font-size: .95rem; margin: 0 0 8px; }
 @media (max-width: 560px) { .raid-next { text-align: left; } }
 
+/* Auction house */
+.tab-count { display: inline-block; min-width: 1.4em; padding: 0 5px; margin-left: 4px; border-radius: 999px; background: var(--accent); color: #111; font-size: .72rem; font-weight: 800; text-align: center; }
+.ah-filters { display: flex; flex-direction: column; gap: 10px; }
+.ah-search { display: flex; gap: 8px; }
+.ah-search input { flex: 1; min-width: 0; font-size: 1rem; }
+.ah-filter-row { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: end; }
+.ah-filter-row label { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; color: var(--muted); }
+.ah-filter-row select, .ah-filter-row input[type=number] { min-width: 120px; }
+.ah-filter-row input[type=number] { width: 120px; }
+.ah-filter-row .ah-check { flex-direction: row; align-items: center; gap: 6px; font-size: .88rem; color: var(--text); padding-bottom: 8px; }
+.ah-summary { margin: 4px 2px 10px; }
+.ah-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.ah-card { margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; border-left: 3px solid var(--rc); }
+.ah-card.is-mine { background: linear-gradient(180deg, rgba(255,159,28,.06), transparent 60%), var(--panel); }
+.ah-card.is-winning { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--r2) 45%, transparent); }
+.ah-card-top { display: flex; gap: 10px; align-items: flex-start; }
+.ah-card-title { min-width: 0; flex: 1; }
+.ah-card-title .item { font-size: 1rem; }
+.ah-stats { font-size: .85rem; color: #cfd4de; margin-top: 2px; }
+.ah-stats .ico { margin-right: 2px; }
+.ah-req-high { color: var(--danger); }
+.ah-flag { flex: none; font-size: .7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; }
+.ah-flag-win { color: var(--r2); }
+.ah-prices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+.ah-prices .k { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ah-prices .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ah-meta { display: flex; justify-content: space-between; gap: 8px; }
+.ah-ending { color: var(--danger); font-weight: 600; }
+.ah-actions { display: flex; gap: 6px; margin-top: auto; }
+.ah-actions form { display: contents; }
+.ah-actions .btn { flex: 1; justify-content: center; text-align: center; }
+.ah-empty { text-align: center; padding: 28px; }
+.pager { display: flex; justify-content: center; align-items: center; gap: 12px; margin: 18px 0 4px; }
+@media (max-width: 560px) {
+  .ah-filter-row label { flex: 1 1 calc(50% - 14px); }
+  .ah-filter-row select, .ah-filter-row input[type=number] { width: 100%; min-width: 0; }
+}
+

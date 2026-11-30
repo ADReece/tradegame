@@ -173,3 +173,33 @@
     });
   }
 })();
+
+// --- Filter forms that apply themselves (auction search) ------------------
+(function () {
+  'use strict';
+  document.querySelectorAll('form[data-autosubmit]').forEach(function (form) {
+    var timer = null;
+    // Leave empty filters out of the URL so links stay short and shareable.
+    form.addEventListener('submit', function () {
+      form.querySelectorAll('input, select').forEach(function (el) {
+        if (el.name && el.value === '' ) el.disabled = true;
+      });
+    });
+    function go() { clearTimeout(timer); if (form.requestSubmit) form.requestSubmit(); else form.submit(); }
+    form.addEventListener('change', function (ev) {
+      if (ev.target.matches('select, input[type=checkbox]')) go();
+    });
+    form.addEventListener('input', function (ev) {
+      if (!ev.target.matches('input[type=search], input[type=number]')) return;
+      clearTimeout(timer);
+      timer = setTimeout(go, 700);
+    });
+    // Keep the caret in the search box after the page reloads.
+    var q = form.querySelector('input[type=search]');
+    if (q && q.value && document.activeElement === document.body && location.search.indexOf('q=') !== -1) {
+      q.focus();
+      q.setSelectionRange(q.value.length, q.value.length);
+    }
+  });
+})();
+
