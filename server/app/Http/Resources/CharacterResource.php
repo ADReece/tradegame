@@ -1,0 +1,52 @@
+<?php
+
+namespace App\Http\Resources;
+
+use App\Enums\Slot;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/** The signed-in player's own character, with gear applied. @mixin \App\Models\Character */
+class CharacterResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        $gear = [];
+        foreach (Slot::wearable() as $slot) {
+            $item = $this->gear()[$slot->value] ?? null;
+            $gear[strtolower($slot->name)] = $item ? new ItemResource($item) : null;
+        }
+        $fx = $this->effects();
+
+        return [
+            'id' => $this->id,
+            'name' => $this->name(),
+            'level' => $this->level,
+            'exp' => (int) $this->exp,
+            'exp_to_next' => $this->xpForNextLevel(),
+            'hp' => $this->hp,
+            'max_hp' => $this->effectiveMaxHp(),
+            'energy' => $this->energy,
+            'max_energy' => $this->max_energy,
+            'atk' => $this->effectiveAtk(),
+            'def' => $this->effectiveDef(),
+            'base' => ['atk' => $this->atk, 'def' => $this->def, 'max_hp' => $this->max_hp, 'max_energy' => $this->max_energy],
+            'silver' => (int) $this->silver,
+            'gold' => (int) $this->gold,
+            'dust' => (int) $this->dust,
+            'rating' => $this->rating,
+            'crate_pity' => $this->crate_pity,
+            'pity_max' => config('game.pity_threshold'),
+            'shield_until' => $this->shield_until?->toIso8601String(),
+            'daily_available' => $this->dailyAvailable(),
+            'gear' => $gear,
+            'effects' => (object) $fx,
+            'effect_lines' => array_values(array_filter(array_map(fn ($k, $v) => $v ? sprintf(config("game.effects.$k"), $v) : null, array_keys($fx), $fx))),
+            'regen' => [
+                'hp_per_minute' => (int) ceil($this->effectiveMaxHp() * (config('game.regen.hp_pct_per_minute') + ($fx['hp_regen_pct'] ?? 0)) / 100),
+                'energy_per_minute' => config('game.regen.energy_per_minute') + ($fx['energy_regen'] ?? 0),
+                'next_tick_at' => $this->regen_at?->copy()->addMinute()->toIso8601String(),
+            ],
+        ];
+    }
+}

@@ -1,0 +1,193 @@
+<?php
+
+namespace App\Game;
+
+/**
+ * The game's formulas. Pure functions of their inputs plus the Rng, so they
+ * can be tested deterministically.
+ */
+final class Balance
+{
+    public function __construct(private readonly Rng $rng) {}
+
+    public static function xpForLevel(int $level): int
+    {
+        return (int) floor(20 * $level ** 1.75 + 30 * $level);
+    }
+
+    public static function rarityMult(int $rarity): float
+    {
+        return (float) (config('game.enemy_rarity_mult')[$rarity] ?? 1.0);
+    }
+
+    public static function enemyXp(int $level, int $rarity, int $bonusXp = 0): int
+    {
+        return (int) ceil(8 * $level ** 1.35 * self::rarityMult($rarity)) + $bonusXp;
+    }
+
+    public function enemySilver(int $level, int $rarity): int
+    {
+        return (int) round((12 * $level + $this->rng->int(0, 6 * $level) + 5) * self::rarityMult($rarity));
+    }
+
+    /** @return array{hp:int,atk:int,def:int} */
+    public static function enemyStats(int $level, int $rarity): array
+    {
+        $m = self::rarityMult($rarity);
+
+        return [
+            'hp' => (int) max(10, round((15 + 9 * $level + 0.08 * $level * $level) * $m)),
+            'atk' => (int) max(1, round(1.5 * $level * (1 + ($m - 1) * 0.35))),
+            'def' => (int) max(1, round(1.2 * $level)),
+        ];
+    }
+
+    /** One blow from $att to $def. */
+    public function rollDamage(Combatant $att, Combatant $def, float $mult = 1.0): Hit
+    {
+        if ($def->effect('dodge_pct') > 0 && $this->rng->int(1, 100) <= min(50, $def->effect('dodge_pct'))) {
+            return new Hit(0, dodged: true);
+        }
+        $dmg = $att->atk * $this->rng->int(90, 110) / 100 + $att->level - $def->def * 0.35;
+        $crit = false;
+        if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
+            $dmg *= 1.6;
+            $crit = true;
+        }
+
+        return new Hit((int) max(1, round($dmg * $mult)), $crit);
+    }
+
+    /** @return array{0:int,1:int} level window for hunting at $level */
+    public static function huntLevelWindow(int $level): array
+    {
+        return [max(1, $level - 4), $level + min(3, 1 + intdiv($level, 8))];
+    }
+
+    /** Highest enemy rarity that may appear in a hunt (1..6). */
+    public function rollHuntRarity(): int
+    {
+        $r = $this->rng->int(1, 1000);
+
+        return match (true) {
+            $r <= 5 => 6,
+            $r <= 25 => 5,
+            $r <= 85 => 4,
+            $r <= 220 => 3,
+            $r <= 480 => 2,
+            default => 1,
+        };
+    }
+
+    public static function lootChance(int $rarity, int $lootPct): float
+    {
+        $base = [1 => 0.20, 2 => 0.28, 3 => 0.38, 4 => 0.55, 5 => 0.80, 6 => 1.0][$rarity] ?? 0.2;
+
+        return min(1.0, $base + $lootPct / 100);
+    }
+
+    public function lootCount(int $rarity): int
+    {
+        $r = $this->rng->int(1, 100);
+        $bonus = max(0, $rarity - 3);
+
+        return match (true) {
+            $r <= 2 + $bonus * 4 => 3,
+            $r <= 12 + $bonus * 8 => 2,
+            default => 1,
+        };
+    }
+
+    /** Rarity of a dropped item, never above the enemy's own. */
+    public function rollDropRarity(int $cap): int
+    {
+        $weights = [1 => 600, 2 => 260, 3 => 100, 4 => 32, 5 => 7, 6 => 1];
+        $total = array_sum(array_filter($weights, fn ($r) => $r <= $cap, ARRAY_FILTER_USE_KEY));
+        $roll = $this->rng->int(1, max(1, $total));
+        foreach ($weights as $r => $w) {
+            if ($r > $cap) {
+                break;
+            }
+            $roll -= $w;
+            if ($roll <= 0) {
+                return $r;
+            }
+        }
+
+        return 1;
+    }
+
+    public static function crateChance(int $rarity, int $cratePct): float
+    {
+        $base = [1 => 0.03, 2 => 0.04, 3 => 0.06, 4 => 0.10, 5 => 0.25, 6 => 0.6][$rarity] ?? 0.03;
+
+        return min(1.0, $base * (1 + $cratePct / 100));
+    }
+
+    public static function crateTierForLevel(int $level): int
+    {
+        return $level >= 60 ? 3 : ($level >= 25 ? 2 : 1);
+    }
+
+    public static function trainCap(string $stat, int $level): int
+    {
+        return match ($stat) {
+            'atk', 'def' => $level + 2,
+            'max_hp' => 100 + 10 * $level,
+            'max_energy' => 100 + 5 * $level,
+            default => 0,
+        };
+    }
+
+    public static function trainCost(string $stat, int $current): int
+    {
+        return match ($stat) {
+            'atk', 'def' => (int) round(100 * $current * (1 + $current / 25)),
+            'max_hp' => (int) round(250 * (($current - 100) / 10 + 1) * (1 + ($current - 100) / 400)),
+            'max_energy' => (int) round(400 * (($current - 100) / 5 + 1) * (1 + ($current - 100) / 200)),
+            default => PHP_INT_MAX,
+        };
+    }
+
+    /** Elo-style rating change for the winner (the loser loses the same). */
+    public static function ratingDelta(int $winner, int $loser): int
+    {
+        $expected = 1 / (1 + 10 ** (($loser - $winner) / 400));
+
+        return max(2, (int) round(24 * (1 - $expected)));
+    }
+
+    /** Crate rarity for a tier, honouring the pity counter. */
+    public function rollCrateRarity(int $tier, int $pity): int
+    {
+        if ($pity + 1 >= config('game.pity_threshold')) {
+            return $this->rng->int(1, 100) <= 15 ? 6 : 5;
+        }
+        $odds = config("game.crate_tiers.$tier.odds");
+        $roll = $this->rng->int(1, 10000) / 100;
+        $acc = 0;
+        foreach ([6, 5, 4, 3, 2] as $r) {
+            $acc += $odds[$r];
+            if ($roll <= $acc) {
+                return $r;
+            }
+        }
+
+        return 2;
+    }
+
+    public function chance(float $p): bool
+    {
+        return $this->rng->float() < $p;
+    }
+
+    public function percent(int $pct): bool
+    {
+        return $this->rng->int(1, 100) <= $pct;
+    }
+
+    public function rng(): Rng
+    {
+        return $this->rng;
+    }
+}
