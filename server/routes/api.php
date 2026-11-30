@@ -39,6 +39,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('players/{name}/preview', [V1\PlayerController::class, 'preview'])->name('players.preview');
         Route::post('players/{name}/attack', [V1\PlayerController::class, 'attack'])->name('players.attack');
         Route::get('attacks', [V1\PlayerController::class, 'attackLog'])->name('attacks');
+        Route::get('revenge', [V1\PlayerController::class, 'revenge'])->name('revenge');
 
         Route::get('shop', [V1\ShopController::class, 'index'])->name('shop');
         Route::post('shop/gold', [V1\ShopController::class, 'buyGold'])->name('shop.gold');

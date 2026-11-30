@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Events\PlayerAttacked;
 use App\Game\Balance;
 use App\Game\BattleLog;
 use App\Game\Combatant;
@@ -19,7 +20,16 @@ class PvpService
     public function __construct(
         private readonly Balance $balance,
         private readonly CharacterService $characters,
+        private readonly ChatService $chat,
     ) {}
+
+    /** The attack by $target on $me that $me can still take revenge for, if any. */
+    public function openRevenge(Character $me, Character $target): ?AttackLog
+    {
+        return AttackLog::where('defender_id', $me->id)->where('attacker_id', $target->id)
+            ->whereNull('revenged_at')->where('revenge_until', '>', now())
+            ->latest('id')->first();
+    }
 
     /** Why $a cannot attack $d right now, or null. */
     public function cannotAttack(Character $a, Character $d): ?string
@@ -27,7 +37,8 @@ class PvpService
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
-        if ($d->isShielded()) {
+        // Revenge works through a shield: they started it.
+        if ($d->isShielded() && ! $this->openRevenge($a, $d)) {
             return "{$d->name()} is shielded and cannot be attacked right now.";
         }
         if (abs($a->level - $d->level) > config('game.pvp.level_range')) {
@@ -43,14 +54,26 @@ class PvpService
         return null;
     }
 
-    /** The defender as they fight: dug in, with their defence bonus applied, and never at 0 HP. */
-    private function defenderCombatant(Character $d): Combatant
+    /**
+     * The defender as they fight: dug in, with their defence bonus applied, and
+     * never at 0 HP. Someone taking revenge on them catches them without it.
+     */
+    private function defenderCombatant(Character $d, bool $revenge = false): Combatant
     {
         $them = $d->combatant();
-        $them = $them->withDef((int) round($them->def * (config('game.pvp.defender_def_bonus') + $them->effect('pvp_def_pct') / 100)));
+        $bonus = $revenge ? 1.0 : config('game.pvp.defender_def_bonus');
+        $them = $them->withDef((int) round($them->def * ($bonus + $them->effect('pvp_def_pct') / 100)));
         $them->hp = max(1, $them->hp);
 
         return $them;
+    }
+
+    /** The attacker as they fight; revenge lends them extra attack. */
+    private function attackerCombatant(Character $a, bool $revenge = false): Combatant
+    {
+        $me = $a->combatant();
+
+        return $revenge ? $me->withAtk((int) round($me->atk * (1 + config('game.pvp.revenge_atk_pct') / 100))) : $me;
     }
 
     /**
@@ -138,11 +161,12 @@ class PvpService
     {
         $a = $this->characters->refresh($attacker);
         $d = $this->characters->refresh($defender);
-        $me = $a->combatant();
+        $revenge = $this->openRevenge($a, $d);
+        $me = $this->attackerCombatant($a, (bool) $revenge);
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
         for ($i = 0; $i < self::PREVIEW_SIMULATIONS; $i++) {
-            $r = $this->fight(clone $me, $this->defenderCombatant($d));
+            $r = $this->fight(clone $me, $this->defenderCombatant($d, (bool) $revenge));
             $counts[$r['outcome']]++;
             $rounds += $r['rounds'];
         }
@@ -151,21 +175,24 @@ class PvpService
         return [
             'attacker' => $a,
             'defender' => $d,
-            'defender_fighting_def' => $this->defenderCombatant($d)->def,
+            'defender_fighting_def' => $this->defenderCombatant($d, (bool) $revenge)->def,
+            'attacker_fighting_atk' => $me->atk,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::PREVIEW_SIMULATIONS, 1), 'simulations' => self::PREVIEW_SIMULATIONS],
-            'combat' => self::chances($me, $this->defenderCombatant($d)),
+            'combat' => self::chances($me, $this->defenderCombatant($d, (bool) $revenge)),
             'stakes' => $this->stakes($a, $d, $me->effect('pillage_pct')),
             'energy_cost' => config('game.energy.pvp'),
             'can_attack' => $this->cannotAttack($a, $d) === null,
             'reason' => $this->cannotAttack($a, $d),
             // Attacking ends your own shield.
             'your_shield_until' => $a->isShielded() ? $a->shield_until->toIso8601String() : null,
+            // They attacked you recently: this attack is revenge.
+            'revenge' => $revenge ? ['until' => $revenge->revenge_until->toIso8601String(), 'atk_pct' => config('game.pvp.revenge_atk_pct')] : null,
         ];
     }
 
     public function attack(Character $attacker, Character $defender): array
     {
-        return $this->characters->lockedPair($attacker->id, $defender->id, function (Character $a, Character $d) {
+        $r = $this->characters->lockedPair($attacker->id, $defender->id, function (Character $a, Character $d) {
             $a->load('user');
             $d->load('user');
             $this->characters->regen($a);
@@ -174,11 +201,16 @@ class PvpService
                 throw new GameException($why);
             }
 
-            $me = $a->combatant();
-            $them = $this->defenderCombatant($d);
+            $revenge = AttackLog::whereKey($this->openRevenge($a, $d)?->id)->lockForUpdate()->first();
+            $me = $this->attackerCombatant($a, (bool) $revenge);
+            $them = $this->defenderCombatant($d, (bool) $revenge);
             $stakes = $this->stakes($a, $d, $me->effect('pillage_pct'));
             $log = new BattleLog;
             $log->add('start', "You charge at {$d->name()} (level {$d->level}).", ['defender_id' => $d->id]);
+            if ($revenge) {
+                $revenge->update(['revenged_at' => now()]);
+                $log->add('info', "Revenge! You catch {$d->name()} off guard: +".config('game.pvp.revenge_atk_pct').'% attack and no defending bonus for them.', ['revenge' => true]);
+            }
             if ($a->isShielded()) {
                 // Attacking gives up your own protection.
                 $a->shield_until = null;
@@ -219,13 +251,38 @@ class PvpService
             $a->save();
             $d->save();
 
-            AttackLog::create([
+            $record = AttackLog::create([
                 'attacker_id' => $a->id, 'defender_id' => $d->id, 'winner_id' => $winner?->id,
                 'attacker_damage_taken' => $fight['attacker_taken'], 'defender_damage_taken' => $fight['defender_taken'],
                 'silver' => $silver, 'rating_change' => $delta,
+                'revenge_of_id' => $revenge?->id,
+                // Players (not bots) get a window to strike back.
+                'revenge_until' => $d->user->is_bot ? null : now()->addMinutes(config('game.pvp.revenge_minutes')),
             ]);
 
-            return ['outcome' => $outcome, 'defender' => $d, 'silver' => $silver, 'rating_change' => $outcome === 'loss' ? -$delta : $delta, 'log' => $log];
+            return ['outcome' => $outcome, 'defender' => $d, 'silver' => $silver, 'rating_change' => $outcome === 'loss' ? -$delta : $delta, 'log' => $log, 'record' => $record];
         });
+        // Tell the defender once the fight is saved.
+        if (! $r['defender']->user->is_bot) {
+            $this->notifyDefender($r['record']);
+        }
+
+        return $r;
+    }
+
+    /** A system whisper in chat, plus a live alert (and a Discord DM via the bot). */
+    private function notifyDefender(AttackLog $l): void
+    {
+        $l->load('attacker.user', 'defender.user');
+        $p = PlayerAttacked::payload($l);
+        $what = $p['was_revenge'] ? 'took revenge on you' : 'attacked you';
+        $result = match ($p['outcome']) {
+            'won' => 'You beat them off and took '.number_format($p['silver']).' silver (+'.$p['rating_change'].' rating).',
+            'lost' => 'They won and took '.number_format($p['silver']).' silver ('.$p['rating_change'].' rating).',
+            default => 'Neither of you landed the final blow.',
+        };
+        $revenge = $p['revenge_until'] ? ' Counter-attack within '.config('game.pvp.revenge_minutes').' minutes for revenge: +'.config('game.pvp.revenge_atk_pct').'% attack and no defending bonus for them.' : '';
+        $this->chat->notify($l->defender->user, "⚔ {$p['attacker']} {$what}. {$result}{$revenge}");
+        event(new PlayerAttacked($l));
     }
 }

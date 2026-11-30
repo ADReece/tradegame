@@ -5,6 +5,7 @@ import { byName, runButton, type Options, type Reply } from './commands.js'
 import { config } from './config.js'
 import { safely } from './respond.js'
 import { startRelay } from './relay.js'
+import { startAlerts } from './alerts.js'
 
 const api = createApi(config.apiUrl, config.apiToken())
 const client = new Client({ intents: [GatewayIntentBits.Guilds] })
@@ -48,6 +49,7 @@ client.on(Events.InteractionCreate, async (i: Interaction) => {
 client.once(Events.ClientReady, (c) => {
   console.log(`tradeGame bot ready as ${c.user.tag}`)
   startRelay(client)
+  startAlerts(client)
 })
 
 client.login(config.discordToken())

@@ -56,6 +56,10 @@ return [
         'defender_def_bonus' => 1.2,
         // New players can't be attacked for this long. Attacking someone ends it early.
         'new_player_shield_hours' => 48,
+        // After being attacked you can counter-attack for this long: they lose their
+        // defending bonus and you hit harder. Works through their shield.
+        'revenge_minutes' => 10,
+        'revenge_atk_pct' => 10,
     ],
 
     'auction' => [

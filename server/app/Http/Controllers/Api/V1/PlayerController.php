@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Events\PlayerAttacked;
 use App\Http\Resources\FighterResource;
 use App\Http\Resources\PlayerResource;
 use App\Models\AttackLog;
@@ -73,6 +74,9 @@ class PlayerController extends Controller
             'them' => new FighterResource($p['defender']),
             // Defenders fight from prepared ground: this is their defence in the fight.
             'them_fighting_def' => $p['defender_fighting_def'],
+            'you_fighting_atk' => $p['attacker_fighting_atk'],
+            // They attacked you recently, so this is revenge (or null).
+            'revenge' => $p['revenge'],
             'odds' => $p['odds'],
             // Each side's chance to land a swing and to dodge, parry or block the other's.
             'combat' => $p['combat'],
@@ -108,6 +112,18 @@ class PlayerController extends Controller
             'silver' => (int) $l->silver,
             'rating_change' => $l->winner_id === $id ? $l->rating_change : -$l->rating_change,
             'at' => $l->created_at?->toIso8601String(),
+            'was_revenge' => $l->revenge_of_id !== null,
+            // Attacks on you that you can still strike back for.
+            'revenge_until' => $l->defender_id === $id && $l->revengeOpen() ? $l->revenge_until->toIso8601String() : null,
         ])]);
+    }
+
+    /** Attacks on you that you can still take revenge for, newest first. */
+    public function revenge(Request $request): JsonResponse
+    {
+        $rows = AttackLog::with('attacker.user', 'defender.user')->where('defender_id', $this->character($request)->id)
+            ->whereNull('revenged_at')->where('revenge_until', '>', now())->latest('id')->limit(10)->get();
+
+        return response()->json(['attacks' => $rows->map(fn (AttackLog $l) => PlayerAttacked::payload($l))]);
     }
 }

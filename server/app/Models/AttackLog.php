@@ -11,6 +11,17 @@ class AttackLog extends Model
 
     protected $guarded = ['id'];
 
+    protected function casts(): array
+    {
+        return ['revenge_until' => 'datetime', 'revenged_at' => 'datetime'];
+    }
+
+    /** Can the defender still strike back for this attack? */
+    public function revengeOpen(): bool
+    {
+        return $this->revenged_at === null && $this->revenge_until?->isFuture() === true;
+    }
+
     public function attacker(): BelongsTo
     {
         return $this->belongsTo(Character::class, 'attacker_id');

@@ -116,19 +116,20 @@ export function previewEmbed(p: any): EmbedBuilder {
   const gear = (f: any) => ['weapon', 'shield', 'armour', 'pet', 'trinket'].map((s) => `${s[0].toUpperCase() + s.slice(1)}: ${f.gear[s] ? esc(f.gear[s].name) : '—'}`).join('\n')
   const side = (f: any, other: any, def: number, otherDef: number) =>
     [`Level ${f.level}${mark(f.level, other.level)}`, `❤️ ${n(f.hp)}/${n(f.max_hp)}${mark(f.hp, other.hp)}`, `🗡️ ${n(f.atk)} atk${mark(f.atk, other.atk)}`, `🛡️ ${n(def)} def${mark(def, otherDef)}`, `⭐ ${f.rating} rating`, '', gear(f), ...(f.effect_lines.length ? ['', f.effect_lines.join('\n')] : [])].join('\n')
+  const atk = p.you_fighting_atk ?? y.atk
   const w = p.odds.win
   const verdict = w >= 75 ? 'Strong favourite' : w >= 50 ? 'Slight favourite' : w >= 25 ? 'Risky' : 'Long shot'
   return new EmbedBuilder()
-    .setTitle(`Attack ${t.name}?`)
+    .setTitle(`${p.revenge ? 'Revenge on' : 'Attack'} ${t.name}?`)
     .setColor(w >= 50 ? 0x3ddc84 : w >= 25 ? 0xff9f1c : 0xff4d5e)
-    .setDescription(`**${verdict}**: ${p.odds.win}% win · ${p.odds.loss}% loss · ${p.odds.draw}% draw (${p.odds.simulations} simulated fights)`)
+    .setDescription(`${p.revenge ? `⚔️ **Revenge!** They attacked you: +${p.revenge.atk_pct}% attack and no defending bonus for them, until <t:${Math.floor(Date.parse(p.revenge.until) / 1000)}:t>.\n` : ''}**${verdict}**: ${p.odds.win}% win · ${p.odds.loss}% loss · ${p.odds.draw}% draw (${p.odds.simulations} simulated fights)`)
     .addFields(
-      { name: 'You', value: side(y, t, y.def, p.them_fighting_def).slice(0, 1024), inline: true },
-      { name: `${esc(t.name)}${t.is_bot ? ' 🤖' : ''}`, value: side(t, y, p.them_fighting_def, y.def).slice(0, 1024), inline: true },
+      { name: 'You', value: side({ ...y, atk }, t, y.def, p.them_fighting_def).slice(0, 1024), inline: true },
+      { name: `${esc(t.name)}${t.is_bot ? ' 🤖' : ''}`, value: side(t, { ...y, atk }, p.them_fighting_def, y.def).slice(0, 1024), inline: true },
       ...(p.combat ? [{ name: 'Combat (you / them)', value: (['hit', 'dodge', 'parry', 'block'] as const).map((k) => `${k[0].toUpperCase() + k.slice(1)}${k === 'hit' ? ' chance' : ''}: ${p.combat.you[k]}% / ${p.combat.them[k]}%`).join('\n'), inline: false }] : []),
       { name: 'Stakes', value: `Win: 🪙 +${n(p.stakes.win.silver)} · +${p.stakes.win.rating} rating\nLose: 🪙 ${n(p.stakes.loss.silver)} · ${p.stakes.loss.rating} rating`, inline: false },
     )
-    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
+    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy.${p.revenge ? '' : ' Their defence includes the +20% defenders get.'}${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
 }
 
 export function raidEmbed(raid: any): EmbedBuilder {
@@ -197,5 +198,17 @@ export function profileEmbed(p: any): EmbedBuilder {
     )
   if (p.effect_lines.length) e.addFields({ name: 'Bonuses', value: p.effect_lines.join('\n').slice(0, 1024) })
   if (!p.is_me) e.setFooter({ text: p.can_attack ? `You can attack ${p.name}: /attack` : (p.reason ?? '') })
+  return e
+}
+
+/** A DM to a player who was just attacked. */
+export function attackedEmbed(a: any): EmbedBuilder {
+  const result = a.outcome === 'won' ? `You beat them off: 🪙 +${n(a.silver)} · +${a.rating_change} rating`
+    : a.outcome === 'lost' ? `They won: 🪙 -${n(a.silver)} · ${a.rating_change} rating` : 'A draw. Nothing changed hands.'
+  const e = new EmbedBuilder()
+    .setTitle(`⚔️ ${esc(a.attacker)} ${a.was_revenge ? 'took revenge on you' : 'attacked you'}`)
+    .setColor(a.outcome === 'won' ? 0x3ddc84 : a.outcome === 'lost' ? 0xff4d5e : 0xff9f1c)
+    .setDescription(result)
+  if (a.revenge_until) e.addFields({ name: 'Revenge', value: `Counter-attack before <t:${Math.floor(Date.parse(a.revenge_until) / 1000)}:t> for +${a.revenge_atk_pct}% attack, and they lose their defending bonus.` })
   return e
 }

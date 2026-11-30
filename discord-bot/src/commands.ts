@@ -86,6 +86,16 @@ const exchange = async (ctx: Ctx): Promise<Reply> => {
   }
 }
 
+/** The attack preview, with a button to attack (or counter-attack, for revenge). */
+const sizeUp = async (ctx: Ctx, name: string): Promise<Reply> => {
+  const p = await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(name)}/preview`)
+  return {
+    embeds: [previewEmbed(p)],
+    components: p.can_attack ? [row(button(`attack:${name}`, `${p.revenge ? 'Counter-attack' : 'Attack'} ${name}`.slice(0, 80), ButtonStyle.Danger))] : [],
+    ephemeral: true,
+  }
+}
+
 export const commands: Command[] = [
   {
     data: new SlashCommandBuilder().setName('link').setDescription('Link your Discord account to a tradeGame character'),
@@ -228,15 +238,7 @@ export const commands: Command[] = [
       return r.players.filter((p: any) => p.can_attack && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))
     },
     // Shows the comparison first; the Attack button does the real attack.
-    run: async (ctx, o) => {
-      const name = String(o.player)
-      const p = await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(name)}/preview`)
-      return {
-        embeds: [previewEmbed(p)],
-        components: p.can_attack ? [row(button(`attack:${name}`, `Attack ${name}`.slice(0, 80), ButtonStyle.Danger))] : [],
-        ephemeral: true,
-      }
-    },
+    run: async (ctx, o) => sizeUp(ctx, String(o.player)),
   },
   {
     data: new SlashCommandBuilder().setName('raid').setDescription('Raid bosses: the world boss and live events'),
@@ -383,13 +385,15 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "strike:<raid id>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
+/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "strike:<raid id>", "preview:<player name>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
   if (customId === 'hunt:fight') return huntFight(ctx)
   if (customId === 'hunt:flee') return huntFlee(ctx)
   const m = customId.match(/^strike:(\d+)$/)
   if (m) return strike(ctx, Number(m[1]))
+  const s = customId.match(/^preview:([A-Za-z0-9_]{3,16})$/)
+  if (s) return sizeUp(ctx, s[1])
   const a = customId.match(/^attack:([A-Za-z0-9_]{3,16})$/)
   if (a) {
     const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(a[1])}/attack`)
