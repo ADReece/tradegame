@@ -95,11 +95,11 @@ class AuctionTest extends TestCase
         $this->assertSame(2, $inv['key_cache']['bound']);
 
         $sell = fn (int $qty) => $this->postJson('/api/v1/auctions', ['item_id' => $crate->id, 'quantity' => $qty, 'starting_bid' => 10, 'buyout' => 20, 'hours' => 6]);
-        $sell(1)->assertUnprocessable()->assertJsonPath('message', 'Starter pack items are bound to you and cannot be sold.');
+        $sell(1)->assertUnprocessable()->assertJsonPath('message', 'Starter pack items are bound to you and cannot be sold or traded.');
 
         // A crate found later is sellable; the bound ones still are not.
         $this->give($c, 'crate_hunter');
-        $sell(2)->assertUnprocessable()->assertJsonPath('message', 'Only 1 of these can be sold. Starter pack items are bound to you.');
+        $sell(2)->assertUnprocessable()->assertJsonPath('message', 'Only 1 of these can be sold or traded. Starter pack items are bound to you.');
         $sell(1)->assertCreated();
         $row = $c->inventory()->where('item_id', $crate->id)->first();
         $this->assertSame([2, 2], [$row->quantity, $row->bound_quantity]);

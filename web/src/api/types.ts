@@ -19,6 +19,8 @@ export interface Item {
   description: string | null
   crate_tier: number | null
   source: string
+  /** Silver the merchant pays for one, or null if it won't buy it. */
+  sell_value: number | null
 }
 
 /** A stack in your bags. Bound copies (starter pack) can be used but never sold. */
@@ -139,6 +141,22 @@ export interface ChatMessage {
   whisper: boolean
   text: string
   sent_at: string
+}
+
+export interface TradeLine { item: Item; quantity: number }
+
+export interface TradeOffer {
+  id: number
+  from: string
+  to: string
+  incoming: boolean
+  give: { items: TradeLine[]; silver: number }
+  want: { items: TradeLine[]; silver: number }
+  note: string | null
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled' | 'expired'
+  expires_at: string
+  created_at: string
+  resolved_at: string | null
 }
 
 export interface Paginated<T> {

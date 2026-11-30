@@ -45,8 +45,8 @@ class InventoryService
             $free = $row->quantity - $row->bound_quantity;
             if ($free < $qty) {
                 throw new GameException($free === 0
-                    ? 'Starter pack items are bound to you and cannot be sold.'
-                    : "Only $free of these can be sold. Starter pack items are bound to you.");
+                    ? 'Starter pack items are bound to you and cannot be sold or traded.'
+                    : "Only $free of these can be sold or traded. Starter pack items are bound to you.");
             }
         } else {
             $row->bound_quantity = max(0, $row->bound_quantity - $qty);

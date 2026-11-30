@@ -117,6 +117,21 @@ return [
     ],
     'merchant_max_qty' => 50,
 
+    /*
+    | What the merchant pays for your items, in silver. Deliberately well below
+    | what other players pay on the auction house. Keys (bought with gold) and
+    | bound starter items are not bought.
+    |   gear, pets, trinkets: (base + per_level * level_req) * rarity multiplier
+    */
+    'merchant_buys' => [
+        'base' => 8,
+        'per_level' => 4,
+        'rarity_mult' => [0 => 1, 1 => 1, 2 => 1.8, 3 => 3.5, 4 => 7, 5 => 16, 6 => 40],
+        'crates' => [1 => 100, 2 => 300, 3 => 800, 4 => 2000],
+        'consumables' => ['potion_hp' => 60, 'potion_hp_greater' => 450, 'potion_energy' => 25, 'potion_energy_greater' => 60],
+        'consumable_default' => 10,
+    ],
+
     /* Real-money gold packages (price in minor units). */
     'gold_packages' => [
         'pouch' => ['gold' => 500, 'price' => 499, 'label' => 'Pouch of Gold'],
@@ -152,6 +167,20 @@ return [
                 'minutes' => 120, 'raiders' => 12, 'strikes' => 12, 'level_up' => 10, 'rewards' => 4,
             ],
         ],
+    ],
+
+    /* Gold <-> silver exchange between players (an order book). */
+    'exchange' => [
+        'fee_pct' => 0.02,           // taken from the silver the seller receives
+        'max_open_orders' => 10,
+        'max_price' => 1_000_000,    // silver per gold
+        'max_quantity' => 100_000,   // gold per order
+    ],
+
+    'trades' => [
+        'expires_hours' => 24,
+        'max_lines' => 10,          // different items per side
+        'max_pending_outgoing' => 20,
     ],
 
     'chat' => [

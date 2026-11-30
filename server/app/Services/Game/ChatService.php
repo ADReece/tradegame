@@ -72,6 +72,15 @@ class ChatService
         return $msg;
     }
 
+    /** A private notice from the game to one player (shown as a system whisper). */
+    public function notify(User $user, string $text): ChatMessage
+    {
+        $msg = ChatMessage::create(['sender_id' => null, 'recipient_id' => $user->id, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length'))]);
+        event(new ChatMessagePosted($msg));
+
+        return $msg;
+    }
+
     /** Messages $user can see newer than $after (oldest first); latest page when $after is 0. */
     public function visibleTo(User $user, int $after = 0, ?string $only = null): Collection
     {

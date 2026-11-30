@@ -40,6 +40,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('shop', [V1\ShopController::class, 'index'])->name('shop');
         Route::post('shop/gold', [V1\ShopController::class, 'buyGold'])->name('shop.gold');
         Route::post('shop/silver', [V1\ShopController::class, 'buySilver'])->name('shop.silver');
+        Route::post('merchant/sell', [V1\ShopController::class, 'sellToMerchant'])->name('merchant.sell');
         Route::post('shop/checkout', [V1\ShopController::class, 'checkout'])->name('shop.checkout');
 
         Route::get('crates', [V1\CrateController::class, 'index'])->name('crates');
@@ -53,6 +54,17 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('auctions/{auction}/bid', [V1\AuctionController::class, 'bid'])->name('auctions.bid');
         Route::post('auctions/{auction}/buyout', [V1\AuctionController::class, 'buyout'])->name('auctions.buyout');
         Route::delete('auctions/{auction}', [V1\AuctionController::class, 'cancel'])->name('auctions.cancel');
+
+        Route::get('exchange', [V1\ExchangeController::class, 'index'])->name('exchange');
+        Route::post('exchange/orders', [V1\ExchangeController::class, 'store'])->name('exchange.store');
+        Route::delete('exchange/orders/{order}', [V1\ExchangeController::class, 'cancel'])->name('exchange.cancel');
+
+        Route::get('trades', [V1\TradeController::class, 'index'])->name('trades');
+        Route::post('trades', [V1\TradeController::class, 'store'])->name('trades.store');
+        Route::get('players/{name}/tradeable', [V1\TradeController::class, 'tradeable'])->name('players.tradeable');
+        Route::post('trades/{offer}/accept', [V1\TradeController::class, 'accept'])->name('trades.accept');
+        Route::post('trades/{offer}/decline', [V1\TradeController::class, 'decline'])->name('trades.decline');
+        Route::post('trades/{offer}/cancel', [V1\TradeController::class, 'cancel'])->name('trades.cancel');
 
         Route::get('raids', [V1\RaidController::class, 'index'])->name('raids');
         Route::post('raids/{raid}/strike', [V1\RaidController::class, 'strike'])->name('raids.strike');

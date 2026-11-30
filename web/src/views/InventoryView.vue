@@ -46,6 +46,10 @@ async function salvage(item: Item, quantity = 1) {
   const r = await run(() => post<ActionResult & { dust: number }>(`/inventory/${item.id}/salvage`, { quantity }))
   if (r) { flash.show('success', `Salvaged into ${r.dust} dust.`); await load() }
 }
+async function sellToMerchant(item: Item) {
+  const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: item.id, quantity: 1 }))
+  if (r) { flash.show('success', `Sold ${item.name} to the merchant for ${n(r.sold.silver_earned)} silver.`); await load() }
+}
 async function forgeItem(item: Item) {
   if (!confirm(`Forge ${item.name}?`)) return
   if (await run(() => post<ActionResult>(`/forge/${item.id}`))) { flash.show('success', `The forge glows and yields ${item.name}.`); loadForge(); load() }
@@ -79,7 +83,8 @@ onMounted(() => {
         <button v-if="item.use_action === 'Wear'" class="btn btn-sm" :disabled="busy" @click="use(item)">Equip</button>
         <button v-else-if="item.use_action === 'Consume'" class="btn btn-sm" :disabled="busy" @click="use(item)">Use</button>
         <button v-else-if="item.use_action === 'Open'" class="btn btn-sm" @click="opening = item">Open</button>
-        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id } }">Sell</RouterLink>
+        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id } }" title="List on the auction house">Auction</RouterLink>
+        <button v-if="tradeable > 0 && item.sell_value" class="btn btn-ghost btn-sm" :disabled="busy" :title="`Sell one to the merchant for ${item.sell_value} silver`" @click="sellToMerchant(item)">Sell <Icon name="silver" />{{ n(item.sell_value) }}</button>
         <button v-if="[1, 2, 3, 4, 6].includes(item.slot)" class="btn btn-ghost btn-sm" :disabled="busy" @click="salvage(item)">Salvage</button>
       </ItemCard>
     </div>

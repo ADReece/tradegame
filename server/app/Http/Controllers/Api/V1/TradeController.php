@@ -1,0 +1,97 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Resources\InventoryItemResource;
+use App\Http\Resources\TradeOfferResource;
+use App\Models\TradeOffer;
+use App\Models\User;
+use App\Services\Game\TradeService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/**
+ * Direct trades between players: one player offers items and/or silver for
+ * items and/or silver; the other accepts or declines within 24 hours.
+ */
+class TradeController extends Controller
+{
+    public function __construct(private readonly TradeService $trades) {}
+
+    /** Offers waiting for you, offers you've sent, and recent history. */
+    public function index(Request $request): JsonResponse
+    {
+        $me = $this->character($request)->id;
+        $with = ['lines.item', 'from.user', 'to.user'];
+        $pending = TradeOffer::with($with)->where('status', 'pending')->where('expires_at', '>', now())
+            ->where(fn ($q) => $q->where('to_id', $me)->orWhere('from_id', $me))->latest('id')->get();
+
+        return response()->json([
+            'incoming' => TradeOfferResource::collection($pending->where('to_id', $me)->values()),
+            'outgoing' => TradeOfferResource::collection($pending->where('from_id', $me)->values()),
+            'history' => TradeOfferResource::collection(TradeOffer::with($with)->where('status', '<>', 'pending')
+                ->where(fn ($q) => $q->where('to_id', $me)->orWhere('from_id', $me))->latest('resolved_at')->limit(20)->get()),
+        ]);
+    }
+
+    /** What another player has that can be traded (to pick what to ask for). */
+    public function tradeable(string $name): JsonResponse
+    {
+        $c = User::where('name', $name)->firstOrFail()->character ?? abort(404);
+        $rows = $c->inventory()->with('item')->get()->filter(fn ($r) => $r->quantity > $r->bound_quantity && $r->item->slot !== 8)->values();
+
+        return response()->json(['player' => $c->name(), 'items' => InventoryItemResource::collection($rows)]);
+    }
+
+    /** Make an offer. give/want: [{item_id, quantity}], plus give_silver/want_silver. */
+    public function store(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'to' => ['required', 'string', 'exists:users,name'],
+            'give' => ['array', 'max:'.config('game.trades.max_lines')],
+            'give.*.item_id' => ['required', 'integer', 'exists:items,id'],
+            'give.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
+            'want' => ['array', 'max:'.config('game.trades.max_lines')],
+            'want.*.item_id' => ['required', 'integer', 'exists:items,id'],
+            'want.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
+            'give_silver' => ['integer', 'min:0'],
+            'want_silver' => ['integer', 'min:0'],
+            'note' => ['nullable', 'string', 'max:200'],
+        ]);
+        $sum = function (array $lines) {
+            $out = [];
+            foreach ($lines as $l) {
+                $out[$l['item_id']] = ($out[$l['item_id']] ?? 0) + $l['quantity'];
+            }
+
+            return $out;
+        };
+        $offer = $this->trades->offer(
+            $this->character($request), User::where('name', $data['to'])->firstOrFail(),
+            $sum($data['give'] ?? []), (int) ($data['give_silver'] ?? 0), $sum($data['want'] ?? []), (int) ($data['want_silver'] ?? 0), $data['note'] ?? null,
+        );
+
+        return $this->result($request, ['offer' => new TradeOfferResource($offer->load('lines.item', 'from.user', 'to.user'))], status: 201);
+    }
+
+    public function accept(Request $request, TradeOffer $offer): JsonResponse
+    {
+        $o = $this->trades->accept($this->character($request), $offer);
+
+        return $this->result($request, ['offer' => new TradeOfferResource($o->load('lines.item', 'from.user', 'to.user'))]);
+    }
+
+    public function decline(Request $request, TradeOffer $offer): JsonResponse
+    {
+        $o = $this->trades->decline($this->character($request), $offer);
+
+        return $this->result($request, ['offer' => new TradeOfferResource($o->load('lines.item', 'from.user', 'to.user'))]);
+    }
+
+    public function cancel(Request $request, TradeOffer $offer): JsonResponse
+    {
+        $o = $this->trades->cancel($this->character($request), $offer);
+
+        return $this->result($request, ['offer' => new TradeOfferResource($o->load('lines.item', 'from.user', 'to.user'))]);
+    }
+}

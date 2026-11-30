@@ -28,6 +28,7 @@ class ItemResource extends JsonResource
             'effect_lines' => $this->effectLines(),
             'description' => $this->description,
             'crate_tier' => $this->crate_tier,
+            'sell_value' => $this->sellValue(),
             'source' => $this->source,
         ];
     }

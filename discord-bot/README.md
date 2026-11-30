@@ -28,6 +28,11 @@ same button, or confirms who you are playing as.
 | `/raid` | World boss and live raid events, with **Strike** buttons |
 | `/auctions [search] [sort]`, `/buyout id`, `/bid id amount` | Auction house |
 | `/chat message`, `/whisper player message` | World chat and whispers |
+| `/sell item [quantity]` | Sell items to the merchant for silver |
+| `/trade player [give] [give_quantity] [give_silver] [want] [want_quantity] [want_silver] [note]` | Offer another player a direct trade (held in escrow for 24 hours) |
+| `/trades` | Offers waiting for you (Accept / Decline) and ones you sent (Withdraw) |
+| `/exchange` | The gold exchange: last price, the order book and your orders (Cancel buttons) |
+| `/gold side quantity price` | Buy or sell gold for silver on the exchange |
 
 Everything except PvP results is private to the person who ran the command.
 
