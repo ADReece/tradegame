@@ -1,0 +1,55 @@
+// Runs the real command handlers against a running tradeGame API.
+//   TG_API=http://127.0.0.1:8000 TG_BOT_TOKEN=... TG_LINKED_DISCORD_ID=... npx vitest run
+import { describe, expect, it } from 'vitest'
+import { createApi } from './api.js'
+import { byName, runButton } from './commands.js'
+import { safely } from './respond.js'
+
+const base = process.env.TG_API
+const token = process.env.TG_BOT_TOKEN
+const linked = process.env.TG_LINKED_DISCORD_ID
+const run = (name: string, opts = {}, discordId = linked!) => safely(() => byName.get(name)!.run({ discordId, api: createApi(base!, token!) }, opts))
+const complete = (name: string, value: string) => byName.get(name)!.autocomplete!({ discordId: linked!, api: createApi(base!, token!) }, { name: 'x', value }, {})
+
+describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
+  it('profile shows the linked character', async () => {
+    const r = await run('profile')
+    expect(r.embeds?.[0].toJSON().title).toMatch(/^v2hero · level \d+$/)
+  })
+  it('unlinked users get the link button', async () => {
+    const r = await run('profile', {}, '999999999999999999')
+    expect(r.content).toContain('not linked')
+    expect(r.components).toHaveLength(1)
+  })
+  it('hunts and offers Hunt again', async () => {
+    const r = await run('hunt')
+    const embed = r.embeds?.[0].toJSON()
+    expect(embed?.title).toMatch(/^(Victory|Defeat|It escaped): /)
+    expect(r.components?.[0].toJSON().components[0]).toMatchObject({ custom_id: 'hunt' })
+  })
+  it('opens a starter crate via autocomplete', async () => {
+    const crates = await complete('open', 'hunter')
+    expect(crates[0].name).toMatch(/^Hunter's Cache ×\d/)
+    const r = await run('open', { crate: crates[0].value })
+    expect(r.embeds?.[0].toJSON().title).toMatch(/^📦 You got /)
+  })
+  it('lists inventory with bound markers and the shop', async () => {
+    expect((await run('inventory')).embeds?.[0].toJSON().description).toContain('🔒')
+    expect((await run('shop')).embeds?.[0].toJSON().fields?.[0].name).toBe('Gold shop')
+  })
+  it('raid status with strike buttons, and striking works', async () => {
+    const r = await run('raid')
+    const btn = r.components?.[0].toJSON().components[0] as { custom_id: string }
+    expect(btn.custom_id).toMatch(/^strike:\d+$/)
+    const s = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, btn.custom_id))
+    expect(s.embeds?.length ?? 0).toBeGreaterThan(0)
+  })
+  it('chat and whisper', async () => {
+    expect((await run('chat', { message: 'hello from discord' })).content).toBe('Sent to world chat.')
+    expect((await run('whisper', { player: 'v2rival', message: 'gg' })).content).toBe('Whispered **v2rival**: gg')
+  })
+  it('game rule errors come back as warnings', async () => {
+    const r = await run('attack', { player: 'v2hero' })
+    expect(r.content).toBe('⚠️ You cannot attack yourself.')
+  })
+})
