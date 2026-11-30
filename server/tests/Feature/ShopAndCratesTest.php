@@ -2,8 +2,12 @@
 
 namespace Tests\Feature;
 
+use App\Events\ChatMessagePosted;
+use App\Models\ChatMessage;
+use App\Models\GoldOrder;
 use App\Models\Item;
 use App\Services\Game\ShopService;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class ShopAndCratesTest extends TestCase
@@ -66,7 +70,7 @@ class ShopAndCratesTest extends TestCase
     {
         config(['game.stripe.webhook_secret' => 'whsec_test', 'game.stripe.secret_key' => 'sk_test']);
         $c = $this->player();
-        $order = \App\Models\GoldOrder::create(['user_id' => $c->user_id, 'package' => 'pouch', 'gold' => 500, 'amount' => 499, 'currency' => 'gbp']);
+        $order = GoldOrder::create(['user_id' => $c->user_id, 'package' => 'pouch', 'gold' => 500, 'amount' => 499, 'currency' => 'gbp']);
         $payload = json_encode(['type' => 'checkout.session.completed', 'data' => ['object' => ['id' => 'cs_1', 'payment_status' => 'paid', 'metadata' => ['order_id' => (string) $order->id]]]]);
         $sig = fn ($p) => 't='.time().',v1='.hash_hmac('sha256', time().'.'.$p, 'whsec_test');
 
@@ -109,5 +113,34 @@ class ShopAndCratesTest extends TestCase
         $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('crate_hunter')])->assertUnprocessable()->assertJsonPath('message', 'Starter pack items are bound to you and cannot be sold or traded.');
         $this->give($c, 'crate_hunter');
         $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('crate_hunter')])->assertOk()->assertJsonPath('sold.silver_earned', 100);
+    }
+
+    public function test_legendary_pulls_are_announced_in_chat_with_the_item_linked(): void
+    {
+        Event::fake([ChatMessagePosted::class]);
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1], 'Lucky');
+        $crate = $this->give($c, 'crate_hunter');
+        $this->give($c, 'key_cache');
+        $won = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk()->json('item');
+
+        $m = $this->getJson('/api/v1/chat')->assertOk()->json('messages');
+        $news = collect($m)->firstWhere('item.id', $won['id']);
+        $this->assertNotNull($news);
+        $this->assertTrue($news['system']);
+        $this->assertFalse($news['whisper']);
+        $this->assertSame('Lucky', $news['about']);
+        $this->assertStringContainsString("Lucky pulled a {$won['rarity_name']} {$won['name']} from a ", $news['text']);
+        $this->assertSame($won['rarity_name'], $news['item']['rarity_name']);
+        Event::assertDispatched(ChatMessagePosted::class, fn ($e) => $e->broadcastWith()['item']['id'] === $won['id']);
+    }
+
+    public function test_ordinary_pulls_are_not_announced(): void
+    {
+        config(['game.announce_crate_rarity' => 7]); // nothing reaches it
+        $c = $this->player([], 'Meh');
+        $crate = $this->give($c, 'crate_hunter');
+        $this->give($c, 'key_cache');
+        $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
+        $this->assertSame(0, ChatMessage::whereNotNull('item_id')->count());
     }
 }

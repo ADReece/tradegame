@@ -141,6 +141,9 @@ export interface ChatMessage {
   whisper: boolean
   text: string
   sent_at: string
+  /** Announcements can link an item and a player; their names in text become clickable. */
+  item?: Item | null
+  about?: string | null
 }
 
 export interface TradeLine { item: Item; quantity: number }

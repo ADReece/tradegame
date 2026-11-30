@@ -5,6 +5,7 @@ namespace App\Services\Game;
 use App\Events\ChatMessagePosted;
 use App\Game\GameException;
 use App\Models\ChatMessage;
+use App\Models\Item;
 use App\Models\User;
 use Illuminate\Support\Collection;
 
@@ -63,10 +64,13 @@ class ChatService
         return $msg->load('sender', 'recipient');
     }
 
-    /** An announcement from the game itself, in world chat. */
-    public function system(string $text): ChatMessage
+    /**
+     * An announcement from the game itself, in world chat. It can link an
+     * item and a player, whose names in $text become clickable.
+     */
+    public function system(string $text, ?Item $item = null, ?User $about = null): ChatMessage
     {
-        $msg = ChatMessage::create(['sender_id' => null, 'recipient_id' => null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length'))]);
+        $msg = ChatMessage::create(['sender_id' => null, 'recipient_id' => null, 'item_id' => $item?->id, 'about_user_id' => $about?->id, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length'))]);
         event(new ChatMessagePosted($msg));
 
         return $msg;
@@ -84,7 +88,7 @@ class ChatService
     /** Messages $user can see newer than $after (oldest first); latest page when $after is 0. */
     public function visibleTo(User $user, int $after = 0, ?string $only = null): Collection
     {
-        $q = ChatMessage::with('sender', 'recipient')->where('id', '>', $after);
+        $q = ChatMessage::with('sender', 'recipient', 'item', 'about')->where('id', '>', $after);
         if ($only === 'whispers') {
             $q->whereNotNull('recipient_id')->where(fn ($w) => $w->where('recipient_id', $user->id)->orWhere('sender_id', $user->id));
         } else {

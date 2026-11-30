@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bar, crateEmbed, esc, logText, itemLine } from './render.js'
+import { bar, crateEmbed, esc, logText, itemLine, linkedItemEmbed } from './render.js'
 import { formatChat } from './relay.js'
 import { attackedMessage } from './alerts.js'
 import { safely } from './respond.js'
@@ -73,5 +73,19 @@ describe('attack alerts', () => {
     const m = attackedMessage({ ...a, revenge_until: null, outcome: 'won', rating_change: 12 })
     expect(m.components).toEqual([])
     expect(m.embeds[0].toJSON().description).toContain('beat them off')
+  })
+})
+
+describe('loot announcements', () => {
+  const item = { name: 'Ember Drake', rarity: 5, rarity_name: 'Legendary', slot_name: 'Pet', atk: 12, def: 0, hp: 40, effect_lines: ['+5% crit'], description: null }
+  it('bolds the linked item in the relayed line', () => {
+    expect(formatChat({ from: null, system: true, whisper: false, text: '✨ Bob pulled a Legendary Ember Drake from a Hunter\'s Cache!', item })).toBe('📣 ✨ Bob pulled a Legendary **Ember Drake** from a Hunter\'s Cache!')
+  })
+  it('shows the item card in its rarity colour', () => {
+    const e = linkedItemEmbed(item).toJSON()
+    expect(e.title).toBe('Ember Drake')
+    expect(e.color).toBe(0xff9f1c)
+    expect(e.description).toContain('🗡️ +12 atk · ❤️ +40 HP')
+    expect(e.description).toContain('+5% crit')
   })
 })

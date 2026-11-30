@@ -212,3 +212,10 @@ export function attackedEmbed(a: any): EmbedBuilder {
   if (a.revenge_until) e.addFields({ name: 'Revenge', value: `Counter-attack before <t:${Math.floor(Date.parse(a.revenge_until) / 1000)}:t> for +${a.revenge_atk_pct}% attack, and they lose their defending bonus.` })
   return e
 }
+
+/** The item a chat announcement links to: its card, in its rarity colour. */
+export function linkedItemEmbed(item: any): EmbedBuilder {
+  const stats = [item.atk ? `🗡️ +${item.atk} atk` : '', item.def ? `🛡️ +${item.def} def` : '', item.hp ? `❤️ +${item.hp} HP` : ''].filter(Boolean).join(' · ')
+  const lines = [`${item.rarity_name} ${item.slot_name}`, stats, ...(item.effect_lines ?? []), item.description ? `*${esc(item.description)}*` : ''].filter(Boolean)
+  return new EmbedBuilder().setTitle(item.name).setColor(RARITY_COLOURS[item.rarity] ?? 0x8a93a6).setDescription(lines.join('\n').slice(0, 4000))
+}

@@ -17,6 +17,7 @@ class CrateService
         private readonly Balance $balance,
         private readonly CharacterService $characters,
         private readonly InventoryService $inventory,
+        private readonly ChatService $chat,
     ) {}
 
     public function pool(int $tier, ?int $rarity = null): Collection
@@ -52,7 +53,7 @@ class CrateService
         $keyId = Item::idByKey('key_cache');
         $quantity = max(1, min(self::MAX_OPEN, $quantity));
 
-        return $this->characters->locked($c, function (Character $c) use ($crate, $tier, $keyId, $quantity) {
+        $result = $this->characters->locked($c, function (Character $c) use ($crate, $tier, $keyId, $quantity) {
             $crates = $c->quantityOf($crate->id);
             $keys = $c->quantityOf($keyId);
             if ($crates < 1) {
@@ -62,7 +63,7 @@ class CrateService
                 throw new GameException('You need a Cache Key to open a crate. Keys are sold in the shop for gold.');
             }
             if ($quantity > min($crates, $keys)) {
-                throw new GameException("You can open at most ".min($crates, $keys)." (you have $crates ".($crates === 1 ? 'crate' : 'crates')." and $keys ".($keys === 1 ? 'key' : 'keys').').');
+                throw new GameException('You can open at most '.min($crates, $keys)." (you have $crates ".($crates === 1 ? 'crate' : 'crates')." and $keys ".($keys === 1 ? 'key' : 'keys').').');
             }
 
             $prizes = [];
@@ -103,6 +104,25 @@ class CrateService
                 'crates_left' => $crates - $quantity, 'keys_left' => $keys - $quantity,
             ];
         });
+        $this->announce($c, $crate, $result['items']);
+
+        return $result;
+    }
+
+    /** Legendary and better pulls are announced in world chat, linking the item. */
+    private function announce(Character $c, Item $crate, array $prizes): void
+    {
+        $c->loadMissing('user');
+        foreach (collect($prizes)->where('rarity', '>=', config('game.announce_crate_rarity'))->sortByDesc('rarity')->take(3) as $item) {
+            $rarity = $item->rarityEnum()->label();
+            $mark = $item->rarity >= 6 ? '🌟' : '✨';
+            $this->chat->system("{$mark} {$c->name()} pulled {$this->article($rarity)} {$rarity} {$item->name} from {$this->article($crate->name)} {$crate->name}!", $item, $c->user);
+        }
+    }
+
+    private function article(string $word): string
+    {
+        return in_array(strtolower($word[0]), ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a';
     }
 
     public function forgePool(): Collection

@@ -5,12 +5,14 @@ import { rarityClass, statLabel } from '../format'
 import { useSession } from '../stores/session'
 import type { Item } from '../api/types'
 
-const props = defineProps<{ item: Item }>()
+// floating: the tooltip is fixed to the window, for scrolling boxes like chat that would clip it.
+const props = defineProps<{ item: Item; floating?: boolean }>()
 const session = useSession()
 const el = ref<HTMLElement>()
 const open = ref(false)
 const flip = ref(false)
 const left = ref(false)
+const tipStyle = ref<Record<string, string>>({})
 
 const meets = computed(() => {
   const c = session.character
@@ -24,6 +26,11 @@ function place() {
   if (!r) return
   flip.value = r.top < 220
   left.value = r.left + 260 > window.innerWidth
+  if (props.floating) {
+    // Above the name when there's room, otherwise below; kept inside the window.
+    const x = Math.max(8, Math.min(r.left, window.innerWidth - 258)) + 'px'
+    tipStyle.value = r.top > 240 ? { position: 'fixed', left: x, right: 'auto', top: 'auto', bottom: window.innerHeight - r.top + 6 + 'px' } : { position: 'fixed', left: x, right: 'auto', top: r.bottom + 6 + 'px', bottom: 'auto' }
+  }
 }
 function toggle() {
   place()
@@ -34,7 +41,7 @@ function toggle() {
 <template>
   <span ref="el" :class="['item', rarityClass(item.rarity), { open }]" tabindex="0" @mouseenter="place" @focus="place" @click.stop="toggle" @blur="open = false">
     <span class="item-name">{{ item.name }}</span>
-    <span :class="['tip', { flip, left }]" role="tooltip">
+    <span :class="['tip', { flip: flip && !floating, left: left && !floating }]" :style="floating ? tipStyle : undefined" role="tooltip">
       <div :class="['tip-head', rarityClass(item.rarity)]">{{ item.name }}</div>
       <div class="tip-sub">{{ item.rarity ? item.rarity_name + ' · ' : '' }}{{ item.slot_name }}</div>
       <div v-if="item.atk || item.def || item.hp" class="tip-stats">
