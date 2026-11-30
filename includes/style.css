@@ -250,7 +250,7 @@ table.data th, table.data td { padding: 9px 10px; text-align: left; border-botto
 table.data th { color: var(--muted); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; }
 table.data tr:hover td { background: rgba(255,255,255,.02); }
 table.data td.num, table.data th.num { text-align: right; font-variant-numeric: tabular-nums; }
-tr.me td { background: rgba(255,159,28,.08) !important; }
+tr.my-row td { background: rgba(255,159,28,.08) !important; }
 
 /* Stats blocks --------------------------------------------------------- */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
