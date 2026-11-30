@@ -17,10 +17,10 @@ Schedule::call(function (CharacterService $characters) {
 })->everyMinute()->name('game:regen')->withoutOverlapping();
 
 Schedule::call(fn (AuctionService $auctions) => $auctions->settle())->everyMinute()->name('game:auctions')->withoutOverlapping();
+// Raid events, and the world boss respawning an hour after it falls.
 Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('game:raid-events')->withoutOverlapping();
 Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->name('game:trades')->withoutOverlapping();
 
-// Hourly: bots act, a world boss exists, old chat is pruned.
+// Hourly: bots act, old chat is pruned.
 Schedule::call(fn (BotService $bots) => $bots->act())->hourly()->name('game:bots')->withoutOverlapping();
-Schedule::call(fn (RaidService $raids) => $raids->world())->hourly()->name('game:world-boss');
 Schedule::call(fn (ChatService $chat) => $chat->prune())->hourly()->name('game:chat-prune');
