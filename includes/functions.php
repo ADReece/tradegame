@@ -781,7 +781,7 @@ function auctions_open(?int $sellerPid = null): array
 // ===========================================================================
 function raid_current(): ?array
 {
-    $r = db_row("SELECT * FROM raids WHERE status = 'active' ORDER BY id DESC LIMIT 1");
+    $r = db_row("SELECT * FROM raids WHERE kind = 'world' AND status = 'active' ORDER BY id DESC LIMIT 1");
     if ($r) {
         if (strtotime($r['ends_at']) < time()) {
             db_exec("UPDATE raids SET status = 'expired' WHERE id = ?", [(int)$r['id']]);
@@ -789,14 +789,14 @@ function raid_current(): ?array
         }
         return $r;
     }
-    $last = db_row('SELECT * FROM raids ORDER BY id DESC LIMIT 1');
+    $last = db_row("SELECT * FROM raids WHERE kind = 'world' ORDER BY id DESC LIMIT 1");
     if ($last && $last['status'] !== 'active' && strtotime($last['ended_at'] ?? $last['ends_at']) + 3600 > time()) {
         return null; // cooldown between bosses
     }
     return raid_spawn();
 }
 
-/** Spawns a boss sized to the active player base. */
+/** Spawns a world boss sized to the active player base. */
 function raid_spawn(): ?array
 {
     $avg = (int)db_val('SELECT COALESCE(ROUND(AVG(level)),10) FROM players WHERE is_bot = 0 AND last_seen > ?', [time() - 86400 * 14]);
@@ -806,8 +806,142 @@ function raid_spawn(): ?array
     if (!$boss) return null;
     $active = max(5, (int)db_val('SELECT COUNT(*) FROM players WHERE is_bot = 0 AND last_seen > ?', [time() - 86400 * 7]));
     $hp = (int)$boss['hp'] * max(3, min(40, $active));
-    db_exec("INSERT INTO raids (boss_eid, max_hp, hp, started_at, ends_at, status) VALUES (?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 3 DAY), 'active')", [(int)$boss['eid'], $hp, $hp]);
+    db_exec("INSERT INTO raids (kind, boss_eid, max_hp, hp, started_at, ends_at, status) VALUES ('world', ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 3 DAY), 'active')", [(int)$boss['eid'], $hp, $hp]);
     return db_row('SELECT * FROM raids WHERE id = ?', [db_insert_id()]);
+}
+
+// ---------------------------------------------------------------------------
+// Scheduled raid events (RAID_EVENTS in balance.php)
+// ---------------------------------------------------------------------------
+
+/**
+ * Event slots overlapping [$from, $to] (unix timestamps), soonest first.
+ * Each slot: ['kind', 'start', 'end'] with start/end as unix timestamps.
+ */
+function raid_event_slots(int $from, int $to): array
+{
+    $tz = new DateTimeZone(RAID_EVENT_TZ);
+    $slots = [];
+    $day = (new DateTimeImmutable('@' . ($from - 86400)))->setTimezone($tz)->setTime(0, 0);
+    $lastDay = (new DateTimeImmutable('@' . $to))->setTimezone($tz)->setTime(0, 0);
+    for (; $day <= $lastDay; $day = $day->modify('+1 day')) {
+        $dow = (int)$day->format('N');
+        foreach (RAID_EVENTS as $kind => $ev) {
+            if ($ev['days'] !== null && !in_array($dow, $ev['days'], true)) continue;
+            foreach ($ev['times'] as $hm) {
+                [$h, $m] = array_map('intval', explode(':', $hm));
+                $start = $day->setTime($h, $m)->getTimestamp();
+                $end = $start + $ev['minutes'] * 60;
+                if ($end > $from && $start <= $to) {
+                    $slots[] = ['kind' => $kind, 'start' => $start, 'end' => $end];
+                }
+            }
+        }
+    }
+    usort($slots, fn($a, $b) => $a['start'] <=> $b['start']);
+    return $slots;
+}
+
+/** The next event slot that has not started yet. */
+function raid_event_next(): ?array
+{
+    $now = time();
+    foreach (raid_event_slots($now, $now + 86400 * 8) as $s) {
+        if ($s['start'] > $now) return $s;
+    }
+    return null;
+}
+
+/** Spawns any event whose slot is running now and expires finished ones. Safe to call often. */
+function raid_events_tick(): void
+{
+    db_exec("UPDATE raids SET status = 'expired', ended_at = ends_at WHERE kind <> 'world' AND status = 'active' AND ends_at < NOW()");
+    $now = time();
+    foreach (raid_event_slots($now, $now) as $s) {
+        if ($s['start'] <= $now && $now < $s['end']) {
+            raid_event_spawn($s['kind'], $s['start'], $s['end']);
+        }
+    }
+}
+
+/** Active event raids, soonest-ending first. */
+function raid_events_active(): array
+{
+    static $memo = null;
+    if ($memo === null) {
+        raid_events_tick();
+        $memo = db_all("SELECT * FROM raids WHERE kind <> 'world' AND status = 'active' AND ends_at > NOW() ORDER BY ends_at ASC");
+    }
+    return $memo;
+}
+
+/** Most recent event raid that has finished (slain or escaped). */
+function raid_event_last(): ?array
+{
+    return db_row("SELECT * FROM raids WHERE kind <> 'world' AND status <> 'active' ORDER BY scheduled_for DESC LIMIT 1");
+}
+
+/** Creates the boss for one event slot, once. Returns the raid row. */
+function raid_event_spawn(string $kind, int $start, int $end): ?array
+{
+    $slot = gmdate('Y-m-d H:i:s', $start);
+    $existing = db_row('SELECT * FROM raids WHERE kind = ? AND scheduled_for = ?', [$kind, $slot]);
+    if ($existing) return $existing;
+    $ev = RAID_EVENTS[$kind];
+
+    // Size the fight to the people who actually play: recent humans, else anyone.
+    $raiders = db_all('SELECT pid, level FROM players WHERE is_bot = 0 AND last_seen > ? ORDER BY last_seen DESC LIMIT 25', [time() - 86400 * 7]);
+    if (!$raiders) {
+        $raiders = db_all('SELECT pid, level FROM players ORDER BY level DESC LIMIT 25');
+    }
+    $avg = $raiders ? (int)round(array_sum(array_column($raiders, 'level')) / count($raiders)) : 10;
+    $target = max(5, $avg + $ev['level_up']);
+    $boss = db_row('SELECT * FROM enemies WHERE is_boss = 1 AND level <= ? ORDER BY level DESC, RAND() LIMIT 1', [$target])
+        ?: db_row('SELECT * FROM enemies WHERE is_boss = 1 ORDER BY level ASC LIMIT 1');
+    if (!$boss) return null;
+    $boss = enemy_get((int)$boss['eid']);
+
+    $strike = raid_estimate_strike($boss, array_map('intval', array_column($raiders, 'pid')));
+    // Sized purely from expected damage, so it takes about $ev['raiders'] typical players.
+    $hp = max(500, (int)round($strike * $ev['strikes'] * $ev['raiders']));
+
+    db_exec(
+        "INSERT IGNORE INTO raids (kind, scheduled_for, boss_eid, max_hp, hp, started_at, ends_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
+        [$kind, $slot, (int)$boss['eid'], $hp, $hp, $slot, gmdate('Y-m-d H:i:s', $end)]
+    );
+    return db_row('SELECT * FROM raids WHERE kind = ? AND scheduled_for = ?', [$kind, $slot]);
+}
+
+/** Average damage of one raid strike (three blows at 150%) by these players against $boss. */
+function raid_estimate_strike(array $boss, array $pids): float
+{
+    $samples = [];
+    foreach (array_slice($pids, 0, 25) as $pid) {
+        $p = player_get($pid);
+        if (!$p) continue;
+        $sum = 0;
+        for ($i = 0; $i < 30; $i++) {
+            [$d] = roll_damage($p, $boss, 1.5);
+            $sum += $d;
+        }
+        $samples[] = 3 * $sum / 30;
+    }
+    if (!$samples) return 3 * max(1, (int)$boss['level']) * 2;
+    sort($samples);
+    // Median: one over-geared player shouldn't make the boss unkillable for everyone else.
+    $n = count($samples);
+    return $n % 2 ? $samples[intdiv($n, 2)] : ($samples[$n / 2 - 1] + $samples[$n / 2]) / 2;
+}
+
+function raid_label(array $raid): string
+{
+    return RAID_EVENTS[$raid['kind']]['label'] ?? 'World boss';
+}
+
+/** A timestamp formatted in the raid event time zone, e.g. "Sat 21:00". */
+function raid_event_time(int $ts, string $format = 'D H:i'): string
+{
+    return (new DateTimeImmutable('@' . $ts))->setTimezone(new DateTimeZone(RAID_EVENT_TZ))->format($format);
 }
 
 function raid_leaderboard(int $raidId, int $limit = 10): array
@@ -815,11 +949,17 @@ function raid_leaderboard(int $raidId, int $limit = 10): array
     return db_all('SELECT rd.*, p.name FROM raid_damage rd JOIN players p ON p.pid = rd.pid WHERE rd.raid_id = ? ORDER BY rd.dmg DESC LIMIT ?', [$raidId, $limit]);
 }
 
-function raid_attack(int $pid): ?string
+/** Strikes a raid boss. With no $raidId, strikes the world boss. */
+function raid_attack(int $pid, ?int $raidId = null): ?string
 {
-    $raid = raid_current();
+    if ($raidId === null) {
+        $raid = raid_current();
+    } else {
+        raid_events_tick();
+        $raid = db_row("SELECT * FROM raids WHERE id = ? AND status = 'active' AND ends_at > NOW()", [$raidId]);
+    }
     if (!$raid) {
-        log_line('No boss is roaming right now. Check back soon.', 'warning');
+        log_line($raidId === null ? 'No boss is roaming right now. Check back soon.' : 'That raid is over.', 'warning');
         return null;
     }
     $p = player_get($pid);
@@ -853,34 +993,38 @@ function raid_attack(int $pid): ?string
     return 'ok';
 }
 
-/** Distributes rewards once the boss is dead. */
+/** Distributes rewards once the boss is dead. Event raids pay more (RAID_EVENTS[...]['rewards']). */
 function raid_finish(int $raidId): void
 {
     $n = db_exec("UPDATE raids SET status = 'slain', ended_at = NOW() WHERE id = ? AND status = 'active'", [$raidId]);
     if ($n === 0) return;
     $raid = db_row('SELECT * FROM raids WHERE id = ?', [$raidId]);
     $boss = enemy_get((int)$raid['boss_eid']);
+    $mult = (float)(RAID_EVENTS[$raid['kind']]['rewards'] ?? 1);
+    $weekly = $raid['kind'] === 'weekly';
     $rows = db_all('SELECT * FROM raid_damage WHERE raid_id = ? ORDER BY dmg DESC', [$raidId]);
     $totalDmg = max(1, array_sum(array_column($rows, 'dmg')));
-    $pot = 400 * $boss['level'] * count($rows);
+    $pot = 400 * $boss['level'] * count($rows) * $mult;
     $rank = 0;
     foreach ($rows as $row) {
         $rank++;
         $pid = (int)$row['pid'];
-        $share = (int)round($pot * (int)$row['dmg'] / $totalDmg) + 100 * $boss['level'];
+        $share = (int)round($pot * (int)$row['dmg'] / $totalDmg + 100 * $boss['level'] * $mult);
         change_silver($pid, $share, false);
-        $xp = (int)round(enemy_xp($boss) * (int)$row['dmg'] / $totalDmg) + 20 * $boss['level'];
+        $xp = (int)round((enemy_xp($boss) * (int)$row['dmg'] / $totalDmg + 20 * $boss['level']) * $mult);
         db_exec('UPDATE players SET exp = exp + ? WHERE pid = ?', [$xp, $pid]);
         if ($rank === 1) {
-            give_item($pid, item_id_by_key('crate_gilded'), 1, false);
-            give_item($pid, item_id_by_key('key_cache'), 2, false);
+            give_item($pid, item_id_by_key('crate_gilded'), $weekly ? 2 : 1, false);
+            give_item($pid, item_id_by_key('key_cache'), $weekly ? 3 : 2, false);
         } elseif ($rank <= 3) {
-            give_item($pid, item_id_by_key('crate_void'), 1, false);
-            give_item($pid, item_id_by_key('key_cache'), 1, false);
+            give_item($pid, item_id_by_key($weekly ? 'crate_gilded' : 'crate_void'), 1, false);
+            give_item($pid, item_id_by_key('key_cache'), $weekly ? 2 : 1, false);
         } elseif ($rank <= 10) {
             give_item($pid, item_id_by_key('crate_void'), 1, false);
+            if ($weekly) give_item($pid, item_id_by_key('key_cache'), 1, false);
         } else {
             give_item($pid, item_id_by_key(CRATE_TIERS[crate_tier_for_level($boss['level'])]['key']), 1, false);
+            if ($weekly) give_item($pid, item_id_by_key('key_cache'), 1, false);
         }
     }
     log_line('<b>The ' . enemy_tag($boss) . ' has been slain!</b> Rewards have been handed out to every raider.', 'win');

@@ -19,7 +19,7 @@ if ($me) {
 <title><?= e($title) ?> · tradeGame</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&display=swap">
-<link rel="stylesheet" href="includes/style.css?v=<?= e(APP_VERSION) ?>">
+<link rel="stylesheet" href="includes/style.css?v=<?= e(asset_version('includes/style.css')) ?>">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -75,8 +75,8 @@ if ($me) {
 </header>
 <?php if ($me): ?>
 <nav class="sidenav" id="sidenav">
-  <?php foreach (nav_items() as [$href, $label, $ico]): ?>
-  <a href="<?= e($href) ?>" class="<?= $current === $href ? 'active' : '' ?>"><?= icon($ico) ?><span><?= e($label) ?></span></a>
+  <?php $raidLive = (bool)raid_events_active(); foreach (nav_items() as [$href, $label, $ico]): ?>
+  <a href="<?= e($href) ?>" class="<?= $current === $href ? 'active' : '' ?>"><?= icon($ico) ?><span><?= e($label) ?></span><?php if ($href === 'raid.php' && $raidLive): ?><span class="live-pill">Live</span><?php endif; ?></a>
   <?php endforeach; ?>
   <a href="logout.php" class="logout">Log out</a>
 </nav>

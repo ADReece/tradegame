@@ -10,6 +10,6 @@
 <?php endif; ?>
 <footer class="foot">tradeGame v<?= e(APP_VERSION) ?></footer>
 </div>
-<script src="includes/app.js?v=<?= e(APP_VERSION) ?>"></script>
+<script src="includes/app.js?v=<?= e(asset_version('includes/app.js')) ?>"></script>
 </body>
 </html>

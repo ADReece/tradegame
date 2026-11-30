@@ -90,8 +90,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 1.2em 0; }
 .sidenav a.active { background: linear-gradient(90deg, rgba(255,159,28,.18), transparent); color: var(--accent); }
 .sidenav a.active .ico { color: var(--accent); }
 .sidenav .logout { margin-top: auto; color: var(--muted); }
-.with-nav .content { margin-left: var(--nav-w); }
-.content { padding: 22px 24px 90px; max-width: 1100px; width: 100%; flex: 1; }
+/* width: 100% plus the nav margin overflowed by --nav-w; take the nav out of the width. */
+.with-nav .content { margin-left: var(--nav-w); width: calc(100% - var(--nav-w)); }
+.content { padding: 22px 24px 90px; max-width: 1100px; width: 100%; min-width: 0; flex: 1; }
 .foot { color: var(--muted); font-size: .8em; text-align: center; padding: 16px; }
 .with-nav .foot { margin-left: var(--nav-w); }
 .tabbar { display: none; }
@@ -337,3 +338,15 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
   .enemy-card { flex-direction: column; text-align: center; }
   .enemy-card .sigil.lg { margin: 0 auto; }
 }
+
+/* Raid events */
+.live-pill { margin-left: auto; font-size: .66rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; padding: 2px 7px; border-radius: 999px; background: var(--danger, #e5484d); color: #fff; animation: live-pulse 1.6s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .live-pill { animation: none; } }
+.raid-schedule { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
+.raid-next { text-align: right; }
+.raid-event { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.raid-weekly { border-color: color-mix(in srgb, #a970ff 55%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, #a970ff 25%, transparent); }
+.raid-card h3 { font-size: .95rem; margin: 0 0 8px; }
+@media (max-width: 560px) { .raid-next { text-align: left; } }
+
