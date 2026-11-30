@@ -22,7 +22,8 @@ RUN composer install --no-dev --no-interaction --no-scripts --prefer-dist --opti
 FROM serversideup/php:8.3-fpm-nginx-alpine
 USER root
 RUN install-php-extensions pcntl
-COPY deploy/v2/docker/nginx.conf /etc/nginx/server-opts.d/zz-tradegame.conf
+COPY --chown=www-data:www-data deploy/v2/docker/nginx.conf /etc/nginx/server-opts.d/zz-tradegame.conf
+COPY --chmod=755 deploy/v2/docker/50-reverb-proxy-host.sh /etc/entrypoint.d/50-reverb-proxy-host.sh
 COPY --chown=www-data:www-data server/ /var/www/html
 COPY --chown=www-data:www-data --from=vendor /app/vendor /var/www/html/vendor
 # The SPA lives alongside Laravel's public files; nginx serves app.html for client routes.

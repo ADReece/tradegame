@@ -42,6 +42,8 @@ docker build -f deploy/v2/Dockerfile --build-arg VITE_REVERB_APP_KEY=<key> -t tr
 docker build -t tradegame-bot:v2 discord-bot
 ```
 
+> **Shared Docker networks (Coolify):** short names like `web` and `reverb` can resolve to *another* app's containers on Coolify's shared network. Set `REVERB_INTERNAL_HOST` and `TRADEGAME_INTERNAL_API_URL` to the unique container names (e.g. `reverb-<uuid>`, `http://web-<uuid>:8080`).
+
 `deploy/v2/docker-compose.yml` runs the same image four ways: **web**
 (nginx + PHP-FPM, runs migrations on start), **scheduler**, **queue** and
 **reverb**, plus an optional **bot** (`--profile discord`). Point Coolify's
