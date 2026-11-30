@@ -40,24 +40,24 @@ page_start('Shop');
 ?>
 <div class="card-head"><h1>Shop</h1><span class="row"><span class="pill"><?= icon('gold') ?> <?= number_format($me['gold']) ?></span><span class="pill"><?= icon('silver') ?> <?= number_format($me['silver']) ?></span></span></div>
 <div class="tabs">
-  <a href="shop.php?tab=gold" class="<?= $tab === 'gold' ? 'active' : '' ?>"><?= icon('key') ?> Keys and caches</a>
+  <a href="shop.php?tab=gold" class="<?= $tab === 'gold' ? 'active' : '' ?>"><?= icon('key') ?> Gold shop</a>
   <a href="shop.php?tab=merchant" class="<?= $tab === 'merchant' ? 'active' : '' ?>"><?= icon('potion') ?> Merchant</a>
   <a href="shop.php?tab=buy" class="<?= $tab === 'buy' ? 'active' : '' ?>"><?= icon('gold') ?> Buy gold</a>
 </div>
 
 <?php if ($tab === 'gold'): ?>
-<p class="muted">Spend gold on Cache Keys and the shop-only Gilded Cache, which has the best odds of any crate. Gold comes from the daily reward, raids, or the Buy gold tab.</p>
+<p class="muted">Spend gold on Cache Keys, the shop-only Gilded Cache (the best odds of any crate) and energy potions. Gold comes from the daily reward, raids, or the Buy gold tab.</p>
 <div class="grid">
   <?php foreach (GOLD_PRICES as $key => $bundles): $it = item_by_key($key); if (!$it) continue; foreach ($bundles as $qty => $cost): ?>
   <div class="card item-card <?= rarity_class($it['rarity']) ?>">
-    <div class="item-card-top"><?= item_art($it) ?><div class="item-card-title"><?= item_tag($it) ?> <span class="qty">×<?= $qty ?></span><div class="muted small"><?= e($it['description'] ?? '') ?></div></div></div>
+    <div class="item-card-top"><?= item_art($it) ?><div class="item-card-title"><?= item_tag($it) ?> <span class="qty">×<?= $qty ?></span><div class="muted small"><?= !empty($it['effects']['energy']) ? 'Restores ' . (int)$it['effects']['energy'] . ' energy. ' : '' ?><?= e($it['description'] ?? '') ?></div></div></div>
     <div class="item-card-actions"><form method="post"><?= csrf_field() ?><input type="hidden" name="gold_item" value="<?= e($key) ?>"><input type="hidden" name="qty" value="<?= $qty ?>"><button class="btn btn-sm" <?= $me['gold'] >= $cost ? '' : 'disabled' ?>><?= icon('gold') ?> <?= number_format($cost) ?></button></form><?php if ($qty > 1): ?><span class="small muted" style="align-self:center">save <?= (int)round(100 - $cost / ($bundles[1] * $qty) * 100) ?>%</span><?php endif; ?></div>
   </div>
   <?php endforeach; endforeach; ?>
 </div>
 
 <?php elseif ($tab === 'merchant'): ?>
-<p class="muted">The merchant sells potions for silver. Potions are also found while hunting.</p>
+<p class="muted">The merchant sells health potions for silver. Energy potions are sold for gold in the <a href="shop.php?tab=gold">Gold shop</a>. Both are also found while hunting.</p>
 <div class="grid">
   <?php foreach (merchant_stock() as $s): $it = item_by_key($s['key']); if (!$it) continue; ?>
   <div class="card item-card <?= rarity_class($it['rarity']) ?>">

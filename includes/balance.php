@@ -77,6 +77,9 @@ const EFFECT_KEYS = [
     'crate_pct'    => '+%d%% crate drop chance',
 ];
 
+/** Effects that only consumables use (applied once when drunk, never summed as gear). */
+const CONSUME_EFFECT_KEYS = ['hp_pct', 'hp', 'energy', 'gold'];
+
 // ---------------------------------------------------------------------------
 // Experience
 // ---------------------------------------------------------------------------
@@ -287,6 +290,9 @@ const FORGE_COST = [5 => 1200, 6 => 3500];
 const GOLD_PRICES = [
     'key_cache' => [1 => 150, 5 => 650, 12 => 1400],
     'crate_gilded' => [1 => 300, 3 => 800],
+    // Energy potions are gold-only (the merchant no longer sells them for silver).
+    'potion_energy' => [1 => 10, 5 => 45],
+    'potion_energy_greater' => [1 => 25, 5 => 110],
 ];
 
 /** Gold packages sold for real money (price in minor units, e.g. pence). */
