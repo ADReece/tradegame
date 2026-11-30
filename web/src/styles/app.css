@@ -100,3 +100,5 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .profile-gear .gear-row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
 .profile-actions { margin-top: 12px; flex-wrap: wrap; }
 @media (max-width: 480px) { .profile-stats { grid-template-columns: repeat(2, 1fr); } }
+
+.vs-combat td { padding-top: 3px; padding-bottom: 3px; }

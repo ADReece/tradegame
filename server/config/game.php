@@ -13,7 +13,26 @@ return [
 
     'level_cap' => 150,
     'max_rounds' => 30,
-    'pvp_max_rounds' => 15,
+    'pvp_max_rounds' => 50,
+
+    /*
+    | PvP blows. Each swing first rolls to hit (better when you out-level the
+    | target), then the target may dodge, parry (both: no damage) or block
+    | (half damage). Those three scale with the target's defence against the
+    | attacker's attack: r = def / (def + atk), 0.5 when they are equal, so
+    | chance = base + scale * r. Dodge bonuses from gear add on top.
+    */
+    'pvp_combat' => [
+        'hit_base' => 0.88,
+        'hit_per_level' => 0.02,
+        'hit_min' => 0.65,
+        'hit_max' => 0.97,
+        'dodge' => [0.04, 0.12],
+        'parry' => [0.03, 0.10],
+        'block' => [0.06, 0.20],
+        'block_reduction' => 0.5,
+        'variance' => [80, 120],
+    ],
 
     'energy' => [
         'search' => 2,

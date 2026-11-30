@@ -6,6 +6,7 @@ use App\Game\Balance;
 use App\Game\BattleLog;
 use App\Game\Combatant;
 use App\Game\GameException;
+use App\Game\Hit;
 use App\Models\AttackLog;
 use App\Models\Character;
 
@@ -63,24 +64,61 @@ class PvpService
         $aTaken = $dTaken = $round = 0;
         while ($me->hp > 0 && $them->hp > 0 && $round < config('game.pvp_max_rounds')) {
             $round++;
-            $hit = $this->balance->rollDamage($me, $them);
+            $hit = $this->balance->rollPvpAttack($me, $them);
             $them->hp -= $hit->damage;
             $dTaken += $hit->damage;
-            $data = ['round' => $round, 'damage' => $hit->damage, 'crit' => $hit->crit];
+            $data = ['round' => $round, 'damage' => $hit->damage, 'crit' => $hit->crit, 'result' => $hit->result];
             if ($them->hp <= 0) {
-                $log?->add('player_hit', "You hit for {$hit->damage}".($hit->crit ? ' (critical!)' : '').". {$them->name} goes down.", $data);
+                $log?->add('player_hit', self::yourSwing($hit, $them->name)." {$them->name} goes down.", $data);
                 break;
             }
-            $back = $this->balance->rollDamage($them, $me);
+            $back = $this->balance->rollPvpAttack($them, $me);
             $me->hp -= $back->damage;
             $aTaken += $back->damage;
-            $log?->add('round', "You hit for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'. '
-                .($back->dodged ? "{$them->name} swings and you dodge." : "{$them->name} hits you for {$back->damage}."),
-                $data + ['taken' => $back->damage, 'dodged' => $back->dodged, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $them->hp)]);
+            $log?->add('round', self::yourSwing($hit, $them->name).' '.self::theirSwing($back, $them->name),
+                $data + ['taken' => $back->damage, 'their_result' => $back->result, 'dodged' => $back->dodged, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $them->hp)]);
         }
         $outcome = $them->hp <= 0 ? 'win' : ($me->hp <= 0 ? 'loss' : 'draw');
 
         return ['outcome' => $outcome, 'rounds' => $round, 'attacker_taken' => $aTaken, 'defender_taken' => $dTaken];
+    }
+
+    private static function yourSwing(Hit $h, string $them): string
+    {
+        $crit = $h->crit ? ' critical' : '';
+
+        return match ($h->result) {
+            'miss' => 'You swing and miss.',
+            'dodge' => "{$them} dodges your attack.",
+            'parry' => "{$them} parries your blow.",
+            'block' => "{$them} blocks your{$crit} strike, taking only {$h->damage}.",
+            default => "You hit for {$h->damage}".($h->crit ? ' (critical!)' : '').'.',
+        };
+    }
+
+    private static function theirSwing(Hit $h, string $them): string
+    {
+        $crit = $h->crit ? ' critical' : '';
+
+        return match ($h->result) {
+            'miss' => "{$them} swings and misses.",
+            'dodge' => "You dodge {$them}'s attack.",
+            'parry' => "You parry {$them}'s blow.",
+            'block' => "You block {$them}'s{$crit} strike, taking only {$h->damage}.",
+            default => "{$them} hits you for {$h->damage}".($h->crit ? ' (critical!)' : '').'.',
+        };
+    }
+
+    /**
+     * Each side's chance to land a swing, and to dodge, parry or block the
+     * other's, as whole percentages.
+     */
+    private static function chances(Combatant $me, Combatant $them): array
+    {
+        $pct = fn (float $v) => (int) round($v * 100);
+        $side = fn (Combatant $self, Combatant $other) => ['hit' => $pct(Balance::pvpHitChance($self, $other))] + array_map($pct, Balance::pvpAvoidance($other, $self));
+
+        return ['you' => $side($me, $them), 'them' => $side($them, $me)];
     }
 
     /** Silver and rating at stake either way. */
@@ -115,6 +153,7 @@ class PvpService
             'defender' => $d,
             'defender_fighting_def' => $this->defenderCombatant($d)->def,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::PREVIEW_SIMULATIONS, 1), 'simulations' => self::PREVIEW_SIMULATIONS],
+            'combat' => self::chances($me, $this->defenderCombatant($d)),
             'stakes' => $this->stakes($a, $d, $me->effect('pillage_pct')),
             'energy_cost' => config('game.energy.pvp'),
             'can_attack' => $this->cannotAttack($a, $d) === null,

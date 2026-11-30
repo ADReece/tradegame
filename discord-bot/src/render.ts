@@ -125,6 +125,7 @@ export function previewEmbed(p: any): EmbedBuilder {
     .addFields(
       { name: 'You', value: side(y, t, y.def, p.them_fighting_def).slice(0, 1024), inline: true },
       { name: `${esc(t.name)}${t.is_bot ? ' 🤖' : ''}`, value: side(t, y, p.them_fighting_def, y.def).slice(0, 1024), inline: true },
+      ...(p.combat ? [{ name: 'Combat (you / them)', value: (['hit', 'dodge', 'parry', 'block'] as const).map((k) => `${k[0].toUpperCase() + k.slice(1)}${k === 'hit' ? ' chance' : ''}: ${p.combat.you[k]}% / ${p.combat.them[k]}%`).join('\n'), inline: false }] : []),
       { name: 'Stakes', value: `Win: 🪙 +${n(p.stakes.win.silver)} · +${p.stakes.win.rating} rating\nLose: 🪙 ${n(p.stakes.loss.silver)} · ${p.stakes.loss.rating} rating`, inline: false },
     )
     .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.` : p.reason })

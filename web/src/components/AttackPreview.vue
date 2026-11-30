@@ -9,7 +9,8 @@ import { n } from '../format'
 import type { GearSlot, Item } from '../api/types'
 
 interface Fighter { name: string; level: number; rating: number; is_bot: boolean; hp: number; max_hp: number; atk: number; def: number; base: { atk: number; def: number; max_hp: number }; gear: Record<GearSlot, Item | null>; effect_lines: string[]; shielded: boolean }
-interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null }
+interface Chances { hit: number; dodge: number; parry: number; block: number }
+interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; combat: { you: Chances; them: Chances }; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null }
 
 const props = defineProps<{ name: string; busy?: boolean }>()
 const emit = defineEmits<{ attack: []; close: [] }>()
@@ -38,6 +39,17 @@ const rows = computed(() => {
     { label: 'Rating', icon: 'rating', a: you.rating, b: them.rating },
   ]
 })
+// Chance to land a swing, then to avoid or soften the other side's.
+const combatRows = computed(() => {
+  const c = p.value?.combat
+  if (!c) return []
+  return ([
+    ['hit', 'Hit chance', 'Chance each swing connects. Better when you out-level them.'],
+    ['dodge', 'Dodge', 'Chance to sidestep a swing that would land. Grows with your defence against their attack.'],
+    ['parry', 'Parry', 'Chance to turn a blow aside completely. Grows with your defence against their attack.'],
+    ['block', 'Block', 'Chance to take a blow on your guard for half damage. Grows with your defence against their attack.'],
+  ] as const).map(([key, label, help]) => ({ key, label, help, a: c.you[key], b: c.them[key] }))
+})
 const verdict = computed(() => {
   const w = p.value?.odds.win ?? 0
   return w >= 75 ? ['Strong favourite', 'good'] : w >= 50 ? ['Slight favourite', 'good'] : w >= 25 ? ['Risky', 'warn'] : ['Long shot', 'bad']
@@ -65,6 +77,11 @@ const verdict = computed(() => {
             <td><ItemTag v-if="p.you.gear[s]" :item="p.you.gear[s]!" /><span v-else class="muted">—</span></td>
             <td class="vs-label muted small">{{ s[0].toUpperCase() + s.slice(1) }}</td>
             <td><ItemTag v-if="p.them.gear[s]" :item="p.them.gear[s]!" /><span v-else class="muted">—</span></td>
+          </tr>
+          <tr v-for="c in combatRows" :key="c.key" class="vs-combat" :title="c.help">
+            <td :class="['num', { better: c.a > c.b }]">{{ c.a }}%</td>
+            <td class="vs-label muted small">{{ c.label }}</td>
+            <td :class="['num', { better: c.b > c.a }]">{{ c.b }}%</td>
           </tr>
           <tr v-if="p.you.effect_lines.length || p.them.effect_lines.length" class="vs-gear">
             <td class="small">{{ p.you.effect_lines.join(' · ') || '—' }}</td><td class="vs-label muted small">Bonuses</td><td class="small">{{ p.them.effect_lines.join(' · ') || '—' }}</td>
