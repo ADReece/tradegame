@@ -124,3 +124,37 @@ export function raidEmbed(raid: any): EmbedBuilder {
       ...(top ? [{ name: 'Leaderboard', value: top, inline: false }] : []),
     )
 }
+
+const side = (s: { items: { item: any; quantity: number }[]; silver: number }) =>
+  [...s.items.map((l) => itemLine(l.item, l.quantity)), s.silver ? `🪙 **${n(s.silver)}** silver` : ''].filter(Boolean).join('\n') || '_Nothing_'
+
+/** A trade offer, from the viewer's side. */
+export function tradeEmbed(o: any): EmbedBuilder {
+  const pending = o.status === 'pending'
+  const e = new EmbedBuilder()
+    .setTitle(`Trade #${o.id} · ${o.incoming ? `from ${esc(o.from)}` : `to ${esc(o.to)}`}`)
+    .setColor(pending ? 0xf4c542 : o.status === 'accepted' ? 0x3ddc84 : 0x8a93a6)
+    .addFields(
+      { name: o.incoming ? 'You get' : 'You give', value: side(o.give).slice(0, 1024), inline: true },
+      { name: o.incoming ? 'You give' : 'You get', value: side(o.want).slice(0, 1024), inline: true },
+    )
+    .setFooter({ text: pending ? 'Expires' : o.status[0].toUpperCase() + o.status.slice(1) })
+  if (pending) e.setTimestamp(new Date(o.expires_at))
+  if (o.note) e.setDescription(`“${esc(o.note)}”`)
+  return e
+}
+
+/** The gold exchange: stats, the top of the book and your open orders. */
+export function exchangeEmbed(b: any): EmbedBuilder {
+  const lvl = (l: any) => `🪙 ${n(l.price)} · 🟡 ${n(l.gold)}`
+  return new EmbedBuilder()
+    .setTitle('Gold exchange')
+    .setColor(0xf4c542)
+    .setDescription(`Last price **${b.last_price ? n(b.last_price) : '—'}** silver per gold · 24h volume ${n(b.volume_24h)} gold${b.low_24h ? ` · range ${n(b.low_24h)}–${n(b.high_24h)}` : ''}`)
+    .addFields(
+      { name: 'Selling (asks)', value: b.asks.slice(0, 5).map(lvl).join('\n') || '_None_', inline: true },
+      { name: 'Buying (bids)', value: b.bids.slice(0, 5).map(lvl).join('\n') || '_None_', inline: true },
+      { name: 'Your open orders', value: b.my_orders.slice(0, 10).map((o: any) => `${o.side === 'buy' ? 'Buy' : 'Sell'} 🟡 ${n(o.remaining)}/${n(o.quantity)} @ 🪙 ${n(o.price)}`).join('\n') || '_None_' },
+    )
+    .setFooter({ text: `Trade with /gold. Sellers pay a ${Math.round(b.fee_pct * 100)}% fee.` })
+}

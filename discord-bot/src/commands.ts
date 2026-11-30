@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, esc, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed } from './render.js'
+import { characterEmbed, crateEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -53,6 +53,16 @@ const strike = async (ctx: Ctx, raidId: number): Promise<Reply> => {
   return {
     embeds: [fightEmbed({ outcome: done ? 'win' : 'draw', log: r.log }, `${n(r.damage)} damage to ${r.raid.boss.name}`), raidEmbed(r.raid)],
     components: done ? [] : [row(button(`strike:${raidId}`, 'Strike again', ButtonStyle.Danger))],
+    ephemeral: true,
+  }
+}
+
+const exchange = async (ctx: Ctx): Promise<Reply> => {
+  const b = await ctx.api.call(ctx.discordId, 'GET', '/exchange')
+  const mine = b.my_orders.slice(0, 5)
+  return {
+    embeds: [exchangeEmbed(b)],
+    components: mine.map((o: any) => row(button(`order:cancel:${o.id}`, `Cancel ${o.side} ${o.remaining} @ ${o.price}`.slice(0, 80), ButtonStyle.Secondary))),
     ephemeral: true,
   }
 }
@@ -241,6 +251,83 @@ export const commands: Command[] = [
     },
   },
   {
+    data: new SlashCommandBuilder().setName('sell').setDescription('Sell items to the merchant for silver')
+      .addStringOption((o) => o.setName('item').setDescription('Item from your bags').setRequired(true).setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('How many (default 1)').setMinValue(1).setMaxValue(999)),
+    autocomplete: async (ctx, f) => filterItems(await inventory(ctx), f.value, (i) => i.sell_value != null)
+      .filter((r) => r.tradeable > 0)
+      .map(({ item, tradeable }) => choice(`${item.name} ×${tradeable} · ${item.sell_value} silver each`, String(item.id))),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/merchant/sell', { item_id: Number(o.item), quantity: o.quantity ?? 1 })
+      return ok(`Sold **${esc(r.sold.item.name)}** ×${r.sold.quantity} for 🪙 ${n(r.sold.silver_earned)}. You have 🪙 ${n(r.character.silver)} silver.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('trade').setDescription('Offer another player a direct trade (they have 24 hours to accept)')
+      .addStringOption((o) => o.setName('player').setDescription('Who to trade with').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('give').setDescription('An item you give').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('give_quantity').setDescription('How many you give (default 1)').setMinValue(1))
+      .addIntegerOption((o) => o.setName('give_silver').setDescription('Silver you give').setMinValue(0))
+      .addStringOption((o) => o.setName('want').setDescription('An item of theirs you want').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('want_quantity').setDescription('How many you want (default 1)').setMinValue(1))
+      .addIntegerOption((o) => o.setName('want_silver').setDescription('Silver you want').setMinValue(0))
+      .addStringOption((o) => o.setName('note').setDescription('A message with the offer').setMaxLength(200)),
+    autocomplete: async (ctx, f, o) => {
+      const typed = f.value.toLowerCase()
+      if (f.name === 'player') {
+        const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+        return r.players.filter((p: any) => !p.is_me && !p.is_bot && p.name.toLowerCase().includes(typed)).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level}`, p.name))
+      }
+      const rows: any[] = f.name === 'give'
+        ? await inventory(ctx)
+        : o.player ? (await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(String(o.player))}/tradeable`)).items : []
+      return filterItems(rows, typed, (i) => i.slot !== 8)
+        .filter((r: any) => r.tradeable > 0)
+        .map(({ item, tradeable }: any) => choice(`${item.name} ×${tradeable}`, String(item.id)))
+    },
+    run: async (ctx, o) => {
+      const line = (id: unknown, q: unknown) => (id ? [{ item_id: Number(id), quantity: Number(q ?? 1) }] : [])
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/trades', {
+        to: o.player, give: line(o.give, o.give_quantity), want: line(o.want, o.want_quantity),
+        give_silver: o.give_silver ?? 0, want_silver: o.want_silver ?? 0, note: o.note ?? null,
+      })
+      return { content: `Offer sent to **${esc(r.offer.to)}**. Your side is held until they answer (24 hours).`, embeds: [tradeEmbed(r.offer)], components: [row(button(`trade:cancel:${r.offer.id}`, 'Withdraw', ButtonStyle.Secondary))], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('trades').setDescription('Trade offers waiting for you and ones you have sent'),
+    run: async (ctx) => {
+      const t = await ctx.api.call(ctx.discordId, 'GET', '/trades')
+      if (!t.incoming.length && !t.outgoing.length) return ok('No open trade offers. Make one with /trade.')
+      const shown = [...t.incoming, ...t.outgoing].slice(0, 5) // Discord allows 5 rows of buttons
+      return {
+        embeds: shown.map(tradeEmbed),
+        components: shown.map((o: any) => o.incoming
+          ? row(button(`trade:accept:${o.id}`, `Accept #${o.id}`, ButtonStyle.Success), button(`trade:decline:${o.id}`, `Decline #${o.id}`, ButtonStyle.Secondary))
+          : row(button(`trade:cancel:${o.id}`, `Withdraw #${o.id}`, ButtonStyle.Secondary))),
+        ephemeral: true,
+      }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('exchange').setDescription('The gold exchange: prices, the order book and your orders'),
+    run: async (ctx) => exchange(ctx),
+  },
+  {
+    data: new SlashCommandBuilder().setName('gold').setDescription('Buy or sell gold for silver on the exchange')
+      .addStringOption((o) => o.setName('side').setDescription('Buy or sell gold').setRequired(true).addChoices({ name: 'Buy gold', value: 'buy' }, { name: 'Sell gold', value: 'sell' }))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('How much gold').setRequired(true).setMinValue(1))
+      .addIntegerOption((o) => o.setName('price').setDescription('Silver per gold').setRequired(true).setMinValue(1)),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/exchange/orders', { side: o.side, quantity: o.quantity, price: o.price })
+      const verb = o.side === 'buy' ? 'Bought' : 'Sold'
+      const msg = r.filled_now
+        ? `${verb} 🟡 ${n(r.filled_now)} gold.${r.order.remaining ? ` ${n(r.order.remaining)} more is waiting in the book at ${n(r.order.price)}.` : ''}`
+        : `Order placed: ${o.side} 🟡 ${n(r.order.quantity)} gold at 🪙 ${n(r.order.price)} each. It waits in the book until matched; cancel it from /exchange.`
+      return ok(`${msg} You have 🟡 ${n(r.character.gold)} gold and 🪙 ${n(r.character.silver)} silver.`)
+    },
+  },
+  {
     data: new SlashCommandBuilder().setName('chat').setDescription('Say something in world chat')
       .addStringOption((o) => o.setName('message').setDescription('Your message').setRequired(true).setMaxLength(300)),
     run: async (ctx, o) => {
@@ -265,7 +352,7 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt", "strike:<raid id>" and "attack:<player name>". */
+/** Buttons: "hunt", "strike:<raid id>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
   const m = customId.match(/^strike:(\d+)$/)
@@ -274,6 +361,17 @@ export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (a) {
     const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(a[1])}/attack`)
     return { embeds: [fightEmbed(r, a[1])], ephemeral: false } // PvP results are public
+  }
+  const t = customId.match(/^trade:(accept|decline|cancel):(\d+)$/)
+  if (t) {
+    const r = await ctx.api.call(ctx.discordId, 'POST', `/trades/${t[2]}/${t[1]}`)
+    const done = { accept: 'Trade complete. Everything has swapped.', decline: 'Declined. Their side went back to them.', cancel: 'Offer withdrawn. Your side is back in your bags.' }[t[1] as 'accept' | 'decline' | 'cancel']
+    return { content: done, embeds: [tradeEmbed(r.offer)], components: [], ephemeral: true }
+  }
+  const c = customId.match(/^order:cancel:(\d+)$/)
+  if (c) {
+    await ctx.api.call(ctx.discordId, 'DELETE', `/exchange/orders/${c[1]}`)
+    return { ...(await exchange(ctx)), content: 'Order cancelled and refunded.' }
   }
   return ok('That button has expired.')
 }

@@ -57,3 +57,25 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .crate-odds summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 @media (max-width: 560px) { .skip-toggle { margin-left: 0; width: 100%; } }
 .crate-opener .card-head .row { flex-wrap: nowrap; }
+
+/* Trades */
+.trade-card .trade-head { margin-bottom: 8px; }
+.trade-swap { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: start; background: var(--panel-2); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.trade-swap .k { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+.trade-swap .arrow { align-self: center; color: var(--muted); font-size: 1.3rem; }
+.trade-side { display: flex; flex-direction: column; gap: 3px; }
+.pick-row { display: grid; grid-template-columns: 1fr auto 80px; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.pick-row input { width: 80px; }
+.st-accepted { color: var(--r2); } .st-declined, .st-cancelled, .st-expired { color: var(--muted); }
+
+/* Gold exchange */
+.ex-stats { margin-bottom: 14px; }
+.ex-book tr.ask, .ex-book tr.bid { cursor: pointer; }
+.ex-book tr.ask td:first-child { color: var(--danger); } .ex-book tr.bid td:first-child { color: var(--r2); }
+.ex-book .depth { width: 40%; }
+.ex-book .depth span { display: block; height: 8px; border-radius: 4px; }
+.ex-book tr.ask .depth span { background: color-mix(in srgb, var(--danger) 45%, transparent); margin-left: auto; }
+.ex-book tr.bid .depth span { background: color-mix(in srgb, var(--r2) 45%, transparent); }
+.ex-book tr.spread td { text-align: center; }
+.ex-side { margin-bottom: 10px; }
+@media (max-width: 560px) { .trade-swap { grid-template-columns: 1fr; } .trade-swap .arrow { display: none; } }

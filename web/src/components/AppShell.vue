@@ -17,13 +17,15 @@ const route = useRoute()
 const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
+const tradesWaiting = ref(0)
 
 // Playing the game at the top; shops, reference and account at the bottom.
 const nav = [
   ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
-  ['/auctions', 'Auctions', 'gavel'], ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
+  ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'], ['/exchange', 'Gold exchange', 'gold'],
+  ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
 ] as const
-const navBottom = [['/merchant', 'Merchant', 'potion'], ['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
+const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
 watch(() => route.fullPath, () => (navOpen.value = false))
@@ -31,9 +33,10 @@ watch(() => route.fullPath, () => (navOpen.value = false))
 async function checkRaids() {
   if (!session.signedIn) return
   try {
-    const r = await get<{ events: unknown[] }>('/raids')
+    const [r, t] = await Promise.all([get<{ events: unknown[] }>('/raids'), get<{ incoming: unknown[] }>('/trades')])
     raidLive.value = r.events.length > 0
-  } catch { /* the badge is a nicety */ }
+    tradesWaiting.value = t.incoming.length
+  } catch { /* the badges are a nicety */ }
 }
 let timer: number | undefined
 onMounted(() => {
@@ -74,7 +77,7 @@ async function logout() {
 
     <nav v-if="session.signedIn" id="sidenav" class="sidenav">
       <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: isActive(to) }">
-        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span>
+        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span>
       </RouterLink>
       <div class="nav-bottom">
         <RouterLink v-for="[to, label, ico] in navBottom" :key="to" :to="to" :class="{ active: isActive(to) }"><Icon :name="ico" /><span>{{ label }}</span></RouterLink>

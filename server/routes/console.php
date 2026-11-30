@@ -7,6 +7,7 @@ use App\Services\Game\BotService;
 use App\Services\Game\CharacterService;
 use App\Services\Game\ChatService;
 use App\Services\Game\RaidService;
+use App\Services\Game\TradeService;
 use Illuminate\Support\Facades\Schedule;
 
 // Every minute: regeneration for everyone, auctions, raid events.
@@ -17,6 +18,7 @@ Schedule::call(function (CharacterService $characters) {
 
 Schedule::call(fn (AuctionService $auctions) => $auctions->settle())->everyMinute()->name('game:auctions')->withoutOverlapping();
 Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('game:raid-events')->withoutOverlapping();
+Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->name('game:trades')->withoutOverlapping();
 
 // Hourly: bots act, a world boss exists, old chat is pruned.
 Schedule::call(fn (BotService $bots) => $bots->act())->hourly()->name('game:bots')->withoutOverlapping();

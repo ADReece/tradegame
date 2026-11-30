@@ -42,6 +42,15 @@ class ShopController extends Controller
         return $this->result($request, ['bought' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_spent' => $r['silver_spent']]]);
     }
 
+    /** Sell items to the merchant for silver (see each item's sell_value). */
+    public function sellToMerchant(Request $request): JsonResponse
+    {
+        $data = $request->validate(['item_id' => ['required', 'integer', 'exists:items,id'], 'quantity' => ['sometimes', 'integer', 'min:1', 'max:999']]);
+        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1));
+
+        return $this->result($request, ['sold' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_earned' => $r['silver_earned']]]);
+    }
+
     /** Start a Stripe Checkout for a gold package; returns the URL to open. */
     public function checkout(Request $request): JsonResponse
     {

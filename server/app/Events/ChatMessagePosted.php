@@ -22,7 +22,10 @@ class ChatMessagePosted implements ShouldBroadcast
             return [new Channel('chat.world')];
         }
 
-        return [new PrivateChannel('users.'.$this->message->recipient_id), new PrivateChannel('users.'.$this->message->sender_id)];
+        return array_values(array_filter([
+            new PrivateChannel('users.'.$this->message->recipient_id),
+            $this->message->sender_id ? new PrivateChannel('users.'.$this->message->sender_id) : null,
+        ]));
     }
 
     public function broadcastAs(): string

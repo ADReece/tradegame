@@ -93,4 +93,21 @@ class ShopAndCratesTest extends TestCase
         $this->assertDatabaseCount('crate_openings', 5);
         $this->postJson("/api/v1/crates/{$crate->id}/open", ['quantity' => 51])->assertJsonValidationErrors('quantity');
     }
+
+    public function test_selling_to_the_merchant(): void
+    {
+        $c = $this->player(['silver' => 0]);
+        $axe = $this->give($c, 'Iron Axe', 2); // common, level 5: (8 + 4*5) * 1 = 28 each
+        $res = $this->actingAsPlayer($c)->getJson('/api/v1/inventory')->json('items');
+        $this->assertSame(28, collect($res)->firstWhere('item.name', 'Iron Axe')['item']['sell_value']);
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => $axe->id, 'quantity' => 2])->assertOk()
+            ->assertJsonPath('sold.silver_earned', 56)->assertJsonPath('character.silver', 56);
+        $this->assertSame(0, $c->fresh()->quantityOf($axe->id));
+        // Potions at about half price; keys and bound starter crates are refused.
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('potion_hp'), 'quantity' => 1])->assertOk()->assertJsonPath('sold.silver_earned', 60);
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('key_cache')])->assertUnprocessable()->assertJsonPath('message', 'The merchant does not buy that.');
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('crate_hunter')])->assertUnprocessable()->assertJsonPath('message', 'Starter pack items are bound to you and cannot be sold or traded.');
+        $this->give($c, 'crate_hunter');
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('crate_hunter')])->assertOk()->assertJsonPath('sold.silver_earned', 100);
+    }
 }

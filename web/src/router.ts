@@ -18,6 +18,8 @@ export const router = createRouter({
     { path: '/crates', redirect: { path: '/inventory', query: { tab: 'crates' } } },
     { path: '/shop', component: page('ShopView'), meta: { auth: true } },
     { path: '/merchant', component: page('MerchantView'), meta: { auth: true } },
+    { path: '/trades', component: page('TradesView'), meta: { auth: true } },
+    { path: '/exchange', component: page('ExchangeView'), meta: { auth: true } },
     { path: '/auctions/:tab(sell|mine)?', component: page('AuctionsView'), meta: { auth: true } },
     { path: '/ranks', component: page('RanksView'), meta: { auth: true } },
     { path: '/raids', component: page('RaidsView'), meta: { auth: true } },

@@ -17,7 +17,7 @@ client.on(Events.InteractionCreate, async (i: Interaction) => {
   const ctx = { discordId: i.user.id, api }
   if (i.isAutocomplete()) {
     const cmd = byName.get(i.commandName)
-    const choices = cmd?.autocomplete ? await cmd.autocomplete(ctx, i.options.getFocused(true), {}).catch(() => []) : []
+    const choices = cmd?.autocomplete ? await cmd.autocomplete(ctx, i.options.getFocused(true), Object.fromEntries(i.options.data.map((o) => [o.name, o.value as Options[string]]))).catch(() => []) : []
     await i.respond(choices).catch(() => {})
     return
   }

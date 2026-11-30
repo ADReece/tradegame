@@ -70,4 +70,31 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
     if (btn) expect(btn.custom_id).toBe('attack:v2rival')
     else expect(embed?.footer?.text).toBeTruthy() // the reason they can't attack
   })
+  it('sells to the merchant, with autocomplete showing sell values', async () => {
+    const choices = await complete('sell', '')
+    if (!choices.length) return
+    expect(choices[0].name).toMatch(/silver each$/)
+    const r = await run('sell', { item: choices[0].value, quantity: 1 })
+    expect(r.content).toMatch(/^Sold \*\*.+\*\* ×1 for 🪙 [\d,]+\. You have/)
+  })
+  it('shows the gold exchange and places an order with a cancel button', async () => {
+    const r = await run('gold', { side: 'buy', quantity: 1, price: 1 })
+    expect(r.content).toMatch(/^Order placed: buy 🟡 1 gold at 🪙 1 each/)
+    const ex = await run('exchange')
+    expect(ex.embeds?.[0].toJSON().title).toBe('Gold exchange')
+    const cancel = ex.components!.map((c) => c.toJSON().components[0] as any).find((b) => / @ 1$/.test(b.label))
+    expect(cancel.custom_id).toMatch(/^order:cancel:\d+$/)
+    const done = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, cancel.custom_id))
+    expect(done.content).toBe('Order cancelled and refunded.')
+  })
+  it('offers a trade and withdraws it', async () => {
+    const r = await run('trade', { player: 'v2rival', want_silver: 1, note: 'bot test' })
+    expect(r.content).toMatch(/^Offer sent to \*\*v2rival\*\*/)
+    const id = (r.components![0].toJSON().components[0] as any).custom_id
+    expect(id).toMatch(/^trade:cancel:\d+$/)
+    const list = await run('trades')
+    expect(list.embeds!.some((e) => e.toJSON().description === '“bot test”')).toBe(true)
+    const done = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, id))
+    expect(done.content).toMatch(/^Offer withdrawn/)
+  })
 })

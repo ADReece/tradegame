@@ -79,6 +79,21 @@ class ShopService
         });
     }
 
+    /** Sell items to the merchant for silver. Bound starter items and keys are refused. */
+    public function sellToMerchant(Character $c, Item $item, int $qty): array
+    {
+        $each = $item->sellValue() ?? throw new GameException('The merchant does not buy that.');
+        $qty = max(1, min(999, $qty));
+
+        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $each) {
+            $this->inventory->take($c, $item->id, $qty, tradeable: true);
+            $c->silver += $each * $qty;
+            $c->save();
+
+            return ['item' => $item, 'quantity' => $qty, 'silver_earned' => $each * $qty];
+        });
+    }
+
     // ---------------------------------------------------------------------
     // Real-money gold via Stripe Checkout
     // ---------------------------------------------------------------------

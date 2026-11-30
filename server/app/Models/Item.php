@@ -78,6 +78,19 @@ class Item extends Model
         return $cache[$key] ??= (int) static::where('key', $key)->value('id');
     }
 
+    /** Silver the merchant pays for one of these, or null if the merchant won't buy it. */
+    public function sellValue(): ?int
+    {
+        $cfg = config('game.merchant_buys');
+
+        return match ($this->slotEnum()) {
+            \App\Enums\Slot::Key => null,
+            \App\Enums\Slot::Crate => $cfg['crates'][$this->crateTier() ?? 1] ?? null,
+            \App\Enums\Slot::Consumable => $cfg['consumables'][$this->key] ?? $cfg['consumable_default'],
+            default => (int) round(($cfg['base'] + $cfg['per_level'] * $this->level_req) * ($cfg['rarity_mult'][$this->rarity] ?? 1)),
+        };
+    }
+
     public function crateTier(): ?int
     {
         foreach (config('game.crate_tiers') as $tier => $def) {
