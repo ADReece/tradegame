@@ -43,13 +43,19 @@ $applied = array_column(db_all('SELECT name FROM migrations'), 'name');
 
 $files = glob(__DIR__ . '/[0-9]*_*.php');
 sort($files);
+// Each migration runs in its own scope so its top-level variables (e.g. a
+// `foreach (... as [$name, ...])`) cannot overwrite the runner's.
+$runMigration = static function (string $__file): void {
+    require $__file;
+};
+
 $ran = 0;
 foreach ($files as $file) {
     $name = basename($file, '.php');
     if (in_array($name, $applied, true)) continue;
     echo "Applying $name ... ";
     $start = microtime(true);
-    require $file;
+    $runMigration($file);
     db_exec('INSERT INTO migrations (name) VALUES (?)', [$name]);
     printf("done (%.1fs)\n", microtime(true) - $start);
     $ran++;
