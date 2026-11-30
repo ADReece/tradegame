@@ -184,14 +184,12 @@ function buy_with_gold(int $pid, string $key, int $qty): ?string
     return null;
 }
 
-/** Silver merchant stock: potions. */
+/** Silver merchant stock: health potions. Energy potions are sold for gold (GOLD_PRICES). */
 function merchant_stock(): array
 {
     return [
         ['key' => 'potion_hp', 'price' => 120],
-        ['key' => 'potion_energy', 'price' => 200],
         ['key' => 'potion_hp_greater', 'price' => 900],
-        ['key' => 'potion_energy_greater', 'price' => 1400],
     ];
 }
 

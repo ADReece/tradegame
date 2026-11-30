@@ -304,7 +304,7 @@ function item_hydrate(array $row): array
         $decoded = json_decode($row['effects'], true);
         if (is_array($decoded)) {
             foreach ($decoded as $k => $v) {
-                if (isset(EFFECT_KEYS[$k])) {
+                if (isset(EFFECT_KEYS[$k]) || in_array($k, CONSUME_EFFECT_KEYS, true)) {
                     $effects[$k] = (int)$v;
                 }
             }
