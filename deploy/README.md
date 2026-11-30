@@ -52,7 +52,8 @@ server {
     root /var/www/tradeGame;
     index index.php;
 
-    location ~ ^/(includes|migrations|bin|docs|deploy)/ { return 404; }
+    # Hide code and docs but still serve includes/style.css, app.js and imgs/.
+    location ~ ^/(includes|migrations|bin|docs|deploy)/.*\.(php|md|sh|sql)$ { return 404; }
     location = /tradeGame.sql { return 404; }
     location ~ /\. { deny all; }
 
