@@ -219,7 +219,15 @@ function nav_items(): array
         ['auctionHouse.php', 'Auctions', 'gavel'],
         ['training.php', 'Training', 'atk'],
         ['rankings.php', 'Blood Ranks', 'skull'],
-        ['raid.php', 'Raid', 'boss'],
+        ['raid.php', 'Raids', 'boss'],
         ['enemies.php', 'Bestiary', 'book'],
     ];
 }
+
+/** Cache-busting token for a static file: changes whenever the file does. */
+function asset_version(string $path): string
+{
+    $t = @filemtime(dirname(__DIR__) . '/' . $path);
+    return $t ? (string)$t : APP_VERSION;
+}
+

@@ -304,3 +304,31 @@ const GOLD_PACKAGES = [
 ];
 
 const DAILY_GOLD = 10;
+
+// ---------------------------------------------------------------------------
+// Scheduled raid events
+// ---------------------------------------------------------------------------
+/** Raid event times are wall-clock times in this zone (follows BST). */
+const RAID_EVENT_TZ = 'Europe/London';
+
+/**
+ * kind => schedule and sizing.
+ *   times    wall-clock start times in RAID_EVENT_TZ
+ *   days     ISO weekdays (1 = Mon … 7 = Sun) it runs on; null = every day
+ *   minutes  how long the boss stays before it escapes
+ *   raiders  how many typical active players it should take to kill
+ *   strikes  strikes each of those players is expected to land in the window
+ *   level_up boss level above the active players' average level
+ *   rewards  multiplier on the silver/XP pot
+ */
+const RAID_EVENTS = [
+    'daily' => [
+        'label' => 'Daily raid', 'times' => ['12:00', '20:00'], 'days' => null,
+        'minutes' => 60, 'raiders' => 7.5, 'strikes' => 8, 'level_up' => 3, 'rewards' => 1.5,
+    ],
+    'weekly' => [
+        'label' => 'Weekly raid', 'times' => ['21:00'], 'days' => [6],
+        'minutes' => 120, 'raiders' => 12, 'strikes' => 12, 'level_up' => 10, 'rewards' => 4,
+    ],
+];
+

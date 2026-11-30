@@ -18,6 +18,9 @@ function db_connect(array $cfg): mysqli
     mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
     $link = new mysqli($cfg['host'], $cfg['user'], $cfg['pass'], $cfg['name'], (int)($cfg['port'] ?? 3306));
     $link->set_charset('utf8mb4');
+    // PHP runs in UTC (bootstrap.php); make NOW()/FROM_UNIXTIME agree with it
+    // whatever the server's system time zone is.
+    $link->query("SET time_zone = '+00:00'");
     $GLOBALS['db'] = $link;
     return $link;
 }
