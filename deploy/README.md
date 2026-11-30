@@ -22,14 +22,23 @@ GRANT ALL ON tradeGame.* TO 'tradegame'@'localhost'; FLUSH PRIVILEGES;"
 
 ```bash
 sudo mkdir -p /var/www && cd /var/www
-sudo git clone https://github.com/swooperior/tradegame.git tradeGame
+sudo git clone https://github.com/ADReece/tradegame.git tradeGame
 sudo chown -R www-data:www-data tradeGame
 cd tradeGame
 sudo -u www-data cp includes/config-example.php includes/config.php
 sudo -u www-data nano includes/config.php      # env=production, app_url, DB password, Stripe keys
-sudo -u www-data mysql -u tradegame -p tradeGame < tradeGame.sql   # only if you want the original data
 sudo -u www-data php migrations/migrate.php
 sudo -u www-data php bin/seed-bots.php 20 1 30  # optional
+```
+
+`migrate.php` builds the whole schema on an empty database, so a fresh install
+needs nothing else. To start from the original 2019 game data instead, import
+the dump *before* the first migration run (it drops and recreates the legacy
+tables, so never import it into a database that has already been migrated):
+
+```bash
+mysql -u tradegame -p tradeGame < tradeGame.sql
+sudo -u www-data php migrations/migrate.php
 ```
 
 ## 4. nginx
@@ -43,7 +52,8 @@ server {
     root /var/www/tradeGame;
     index index.php;
 
-    location ~ ^/(includes|migrations|bin|docs|deploy)/ { return 404; }
+    # Hide code and docs but still serve includes/style.css, app.js and imgs/.
+    location ~ ^/(includes|migrations|bin|docs|deploy)/.*\.(php|md|sh|sql)$ { return 404; }
     location = /tradeGame.sql { return 404; }
     location ~ /\. { deny all; }
 
