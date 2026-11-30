@@ -96,6 +96,20 @@ cd /var/www/tradeGame && sudo -u www-data bin/deploy.sh main
 reloads PHP-FPM. Pass a branch name to deploy something other than the current
 one.
 
+The reload needs root, and the script runs as `www-data`. Allow `www-data` to
+run exactly that one command without a password (adjust the PHP version to
+match `ls /run/php/`):
+
+```bash
+echo 'www-data ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.2-fpm.service' \
+  | sudo tee /etc/sudoers.d/tradegame-fpm-reload >/dev/null
+sudo chmod 440 /etc/sudoers.d/tradegame-fpm-reload
+sudo visudo -cf /etc/sudoers.d/tradegame-fpm-reload
+```
+
+Without the rule the deploy still completes, but it prints a warning and you
+need to run `sudo systemctl reload php8.2-fpm` yourself.
+
 ## HTTPS
 
 If the Pi is reachable from the internet, put it behind a Cloudflare Tunnel or
