@@ -32,11 +32,31 @@ class PlayerController extends Controller
         ]);
     }
 
-    public function show(string $name): JsonResponse
+    /**
+     * A player's profile: level, rank, stats, gear and bonuses, their PvP
+     * record, and whether you can attack them.
+     */
+    public function show(Request $request, string $name): JsonResponse
     {
-        $user = User::where('name', $name)->firstOrFail();
+        $c = User::where('name', $name)->firstOrFail()->character()->with('user', 'equipped.item')->firstOrFail();
+        $me = $this->character($request);
+        $fights = AttackLog::where(fn ($q) => $q->where('attacker_id', $c->id)->orWhere('defender_id', $c->id));
+        $total = (clone $fights)->count();
+        $wins = (clone $fights)->where('winner_id', $c->id)->count();
+        $draws = (clone $fights)->whereNull('winner_id')->count();
+        $why = $c->id === $me->id ? 'This is you.' : $this->pvp->cannotAttack($me, $c);
 
-        return response()->json(['player' => new PlayerResource($user->character()->with('user')->firstOrFail())]);
+        return response()->json(['player' => (new FighterResource($c))->resolve($request) + [
+            'id' => $c->id,
+            'is_me' => $c->id === $me->id,
+            'rank' => Character::where('rating', '>', $c->rating)->count() + 1,
+            'pvp' => ['wins' => $wins, 'losses' => $total - $wins - $draws, 'draws' => $draws],
+            'joined_at' => $c->created_at?->toIso8601String(),
+            'last_seen_at' => $c->last_seen_at?->toIso8601String(),
+            'shield_until' => $c->isShielded() ? $c->shield_until?->toIso8601String() : null,
+            'can_attack' => $why === null,
+            'reason' => $why,
+        ]]);
     }
 
     /**

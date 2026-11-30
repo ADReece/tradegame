@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
+import PlayerName from '../components/PlayerName.vue'
 import Icon from '../components/Icon.vue'
 import ItemArt from '../components/ItemArt.vue'
 import ItemTag from '../components/ItemTag.vue'
@@ -104,7 +105,7 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
           <div><div class="k">{{ a.has_bids ? 'Current bid' : 'Starting bid' }}</div><div class="v"><Icon name="silver" /> {{ n(a.current_bid ?? a.starting_bid) }}</div></div>
           <div><div class="k">Buyout</div><div class="v"><Icon name="silver" /> {{ n(a.buyout) }}</div></div>
         </div>
-        <div class="ah-meta small"><span class="muted">by {{ a.seller }}</span><span :class="new Date(a.ends_at).getTime() - Date.now() < 3600e3 ? 'ah-ending' : 'muted'">{{ timeUntil(a.ends_at) }} left</span></div>
+        <div class="ah-meta small"><span class="muted">by <PlayerName :name="a.seller" /></span><span :class="new Date(a.ends_at).getTime() - Date.now() < 3600e3 ? 'ah-ending' : 'muted'">{{ timeUntil(a.ends_at) }} left</span></div>
         <div class="ah-actions">
           <button v-if="a.is_mine" class="btn btn-ghost btn-sm" @click="tab = 'mine'">Manage</button>
           <template v-else>

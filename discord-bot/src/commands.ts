@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed, tradeEmbed } from './render.js'
+import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -206,6 +206,18 @@ export const commands: Command[] = [
       const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
       const lines = r.players.slice(0, 15).map((p: any, i: number) => `${i + 1}. ${p.is_me ? '**' : ''}${esc(p.name)}${p.is_me ? '**' : ''} · Lv ${p.level} · ${p.rating}${p.is_bot ? ' 🤖' : ''}${p.shielded ? ' 🛡️' : ''}${p.can_attack ? ' ⚔️' : ''}`)
       return { embeds: [new EmbedBuilder().setTitle('Blood Ranks').setColor(0xff4d5e).setDescription(lines.join('\n')).setFooter({ text: '⚔️ = you can attack them now: /attack' })], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('inspect').setDescription("See a player's profile: stats, gear and PvP record")
+      .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true).setAutocomplete(true)),
+    autocomplete: async (ctx, f) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+      return r.players.filter((p: any) => p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))
+    },
+    run: async (ctx, o) => {
+      const p = (await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(String(o.player))}`)).player
+      return { embeds: [profileEmbed(p)], ephemeral: true }
     },
   },
   {
