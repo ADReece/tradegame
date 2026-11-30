@@ -1,0 +1,14 @@
+[Unit]
+Description=tradeGame Discord bot
+After=network.target tradegame-reverb.service
+
+[Service]
+User=www-data
+WorkingDirectory=/var/www/tradegame-v2/discord-bot
+EnvironmentFile=/var/www/tradegame-v2/discord-bot/.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

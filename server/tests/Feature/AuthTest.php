@@ -65,4 +65,10 @@ class AuthTest extends TestCase
         $this->assertCount(10, $zones);
         $this->assertSame('Greenwood Fringe', $zones[0]['zone']);
     }
+
+    public function test_guests_get_json_401_without_an_accept_header_and_docs_are_public(): void
+    {
+        $this->get('/api/v1/me')->assertUnauthorized()->assertJsonPath('message', 'Unauthenticated.');
+        $this->get('/docs/api.json')->assertOk()->assertJsonPath('info.title', fn ($t) => is_string($t));
+    }
 }

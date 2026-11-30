@@ -11,6 +11,7 @@ use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
@@ -33,6 +34,9 @@ class AppServiceProvider extends ServiceProvider
         // The Discord bot shares one token for everyone, so limit per acting player, not per token.
         RateLimiter::for('game', fn (Request $r) => Limit::perMinute(120)->by(($r->user()?->id ?? $r->ip()).'|'.$r->header('X-Discord-User-Id')));
         RateLimiter::for('chat', fn (Request $r) => Limit::perMinute(30)->by($r->user()?->id ?? $r->ip()));
+
+        // API docs are public: anyone building a client (mobile, bots...) can read them.
+        Gate::define('viewApiDocs', fn ($user = null) => true);
 
         Scramble::configure()
             ->routes(fn ($route) => str_starts_with($route->uri, 'api/v1'))

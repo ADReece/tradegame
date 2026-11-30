@@ -14,8 +14,9 @@ export function realtime(): Echo<'reverb'> | null {
     broadcaster: 'reverb',
     key,
     wsHost: import.meta.env.VITE_REVERB_HOST || location.hostname,
-    wsPort: Number(import.meta.env.VITE_REVERB_PORT || 80),
-    wssPort: Number(import.meta.env.VITE_REVERB_PORT || 443),
+    // By default websockets go to the same host and port as the page (nginx proxies /app to Reverb).
+    wsPort: Number(import.meta.env.VITE_REVERB_PORT || location.port || 80),
+    wssPort: Number(import.meta.env.VITE_REVERB_PORT || location.port || 443),
     forceTLS: (import.meta.env.VITE_REVERB_SCHEME || location.protocol.replace(':', '')) === 'https',
     enabledTransports: ['ws', 'wss'],
     // Private channels are authorised by the API using the same session cookie.

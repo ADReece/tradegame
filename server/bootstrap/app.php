@@ -20,6 +20,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
         $middleware->trustProxies(at: '*');
+        // Guests hitting a web route go to the client's login page; API calls get a JSON 401.
+        $middleware->redirectGuestsTo('/login');
         $middleware->alias([
             'act-as-discord' => ActAsDiscordUser::class,
             'character' => EnsureCharacter::class,

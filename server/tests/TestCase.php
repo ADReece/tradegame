@@ -7,7 +7,6 @@ use App\Models\Item;
 use App\Models\User;
 use App\Services\Game\CharacterService;
 use App\Services\Game\InventoryService;
-use Database\Seeders\ContentSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use Laravel\Sanctum\Sanctum;
@@ -16,9 +15,7 @@ abstract class TestCase extends BaseTestCase
 {
     use RefreshDatabase;
 
-    protected bool $seed = true;
-
-    protected string $seeder = ContentSeeder::class;
+    // Content is loaded by a migration, so RefreshDatabase gives every test a full world.
 
     /** A player with a character (starter kit worn), optionally with stats overridden. */
     protected function player(array $stats = [], ?string $name = null): Character

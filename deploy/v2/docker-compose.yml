@@ -1,0 +1,82 @@
+# tradeGame v2 for Coolify (or plain docker compose). Needs a MariaDB/MySQL
+# database; set DB_* and the other variables in Coolify's environment.
+x-app: &app
+  image: tradegame:v2
+  restart: unless-stopped
+  environment: &env
+    APP_ENV: production
+    APP_DEBUG: "false"
+    APP_KEY: ${APP_KEY}
+    APP_URL: ${APP_URL}
+    GAME_CLIENT_URL: ${APP_URL}
+    # The public host (with port if not 80/443): browsers there get cookie auth.
+    SANCTUM_STATEFUL_DOMAINS: ${APP_HOST}
+    # SESSION_DOMAIN unset = host-only cookie, which is the safest choice.
+    SESSION_SECURE_COOKIE: "true"
+    SESSION_DRIVER: database
+    CACHE_STORE: database
+    QUEUE_CONNECTION: database
+    LOG_CHANNEL: stderr
+    DB_CONNECTION: mysql
+    DB_HOST: ${DB_HOST}
+    DB_PORT: ${DB_PORT:-3306}
+    DB_DATABASE: ${DB_DATABASE}
+    DB_USERNAME: ${DB_USERNAME}
+    DB_PASSWORD: ${DB_PASSWORD}
+    BROADCAST_CONNECTION: reverb
+    REVERB_APP_ID: ${REVERB_APP_ID}
+    REVERB_APP_KEY: ${REVERB_APP_KEY}
+    REVERB_APP_SECRET: ${REVERB_APP_SECRET}
+    REVERB_HOST: reverb
+    REVERB_PORT: 8080
+    REVERB_SCHEME: http
+    DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID:-}
+    DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET:-}
+    DISCORD_REDIRECT_URI: ${APP_URL}/auth/discord/callback
+    STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+    STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+
+services:
+  web:
+    <<: *app
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/up"]
+      interval: 30s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  scheduler:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "schedule:work"]
+    environment: { <<: *env, AUTORUN_ENABLED: "false" }
+    healthcheck: { disable: true }
+
+  queue:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "queue:work", "--sleep=1", "--tries=3", "--max-time=3600"]
+    environment: { <<: *env, AUTORUN_ENABLED: "false" }
+    healthcheck: { disable: true }
+
+  reverb:
+    <<: *app
+    command: ["php", "/var/www/html/artisan", "reverb:start", "--host=0.0.0.0", "--port=8080"]
+    environment: { <<: *env, AUTORUN_ENABLED: "false" }
+    expose: ["8080"]
+    healthcheck: { disable: true }
+
+  bot:
+    image: tradegame-bot:v2
+    restart: unless-stopped
+    profiles: ["discord"]   # enable once DISCORD_TOKEN is set: docker compose --profile discord up -d
+    environment:
+      DISCORD_TOKEN: ${DISCORD_TOKEN:-}
+      DISCORD_APP_ID: ${DISCORD_CLIENT_ID:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      TRADEGAME_API_URL: http://web:8080
+      TRADEGAME_API_TOKEN: ${TRADEGAME_API_TOKEN:-}
+      DISCORD_RELAY_CHANNEL_ID: ${DISCORD_RELAY_CHANNEL_ID:-}
+      REVERB_APP_KEY: ${REVERB_APP_KEY}
+      REVERB_HOST: reverb
+      REVERB_PORT: 8080

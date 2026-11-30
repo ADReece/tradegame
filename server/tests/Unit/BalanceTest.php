@@ -9,8 +9,6 @@ use Tests\TestCase;
 
 class BalanceTest extends TestCase
 {
-    protected bool $seed = false;
-
     private function fixed(int $int, float $float = 0.5): Rng
     {
         return new class($int, $float) implements Rng
