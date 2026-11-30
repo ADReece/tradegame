@@ -69,4 +69,23 @@ class PvpTest extends TestCase
             ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'That player is too far above your level.');
         $this->getJson('/api/v1/players/Nobody/preview')->assertNotFound();
     }
+
+    public function test_evenly_matched_low_level_fights_rarely_draw_and_preview_shows_chances(): void
+    {
+        // The old 15-round limit drew most of these: ~120 HP against ~6 damage a hit.
+        $a = $this->player(['level' => 3, 'atk' => 5, 'def' => 5, 'max_hp' => 120, 'hp' => 120], 'Lowa');
+        $this->player(['level' => 3, 'atk' => 5, 'def' => 5, 'max_hp' => 120, 'hp' => 120], 'Lowb');
+        $p = $this->actingAsPlayer($a)->getJson('/api/v1/players/Lowb/preview')->assertOk()
+            ->assertJsonStructure(['combat' => ['you' => ['hit', 'dodge', 'parry', 'block'], 'them' => ['hit', 'dodge', 'parry', 'block']]]);
+        $this->assertLessThanOrEqual(5, $p->json('odds.draw'));
+        $this->assertSame(88, $p->json('combat.you.hit'));
+        $this->assertSame($p->json('combat.you.hit'), $p->json('combat.them.hit'));
+
+        // A well-armoured defender avoids more of your swings than you do of theirs.
+        $this->player(['level' => 3, 'atk' => 5, 'def' => 40, 'max_hp' => 120, 'hp' => 120], 'Lowtank');
+        $t = $this->getJson('/api/v1/players/Lowtank/preview')->json('combat');
+        foreach (['dodge', 'parry', 'block'] as $k) {
+            $this->assertGreaterThan($t['you'][$k], $t['them'][$k], $k);
+        }
+    }
 }

@@ -77,7 +77,8 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
     const embed = r.embeds?.[0].toJSON()
     expect(embed?.title).toBe('Attack v2rival?')
     expect(embed?.description).toMatch(/% win · \d+% loss · \d+% draw/)
-    expect(embed?.fields?.map((f) => f.name)).toEqual(['You', 'v2rival', 'Stakes'])
+    expect(embed?.fields?.map((f) => f.name)).toEqual(['You', 'v2rival', 'Combat (you / them)', 'Stakes'])
+    expect(embed?.fields?.[2].value).toMatch(/^Hit chance: \d+% \/ \d+%\nDodge: \d+% \/ \d+%\nParry: \d+% \/ \d+%\nBlock: \d+% \/ \d+%$/)
     const btn = r.components?.[0]?.toJSON().components[0] as { custom_id?: string } | undefined
     if (btn) expect(btn.custom_id).toBe('attack:v2rival')
     else expect(embed?.footer?.text).toBeTruthy() // the reason they can't attack

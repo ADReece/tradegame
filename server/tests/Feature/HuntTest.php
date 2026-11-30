@@ -46,8 +46,11 @@ class HuntTest extends TestCase
 
     public function test_odds_reflect_current_health(): void
     {
+        // Face the weakest creature, so health is what decides the fight.
+        $weakest = Enemy::where('is_boss', false)->orderBy('level')->orderBy('rarity')->first();
         $c = $this->player(['level' => 3, 'atk' => 1, 'def' => 1]);
-        $full = $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->json('encounter.odds');
+        $c->forceFill(['hunt_enemy_id' => $weakest->id])->save();
+        $full = $this->actingAsPlayer($c)->getJson('/api/v1/hunt')->json('encounter.odds');
         $c->refresh()->forceFill(['hp' => 1])->save();
         $hurt = $this->getJson('/api/v1/hunt')->json('encounter.odds');
         $this->assertGreaterThan($full['loss'], $hurt['loss']);

@@ -42,7 +42,63 @@ final class Balance
         ];
     }
 
-    /** One blow from $att to $def. */
+    /** Chance (0..1) that a PvP swing from $att connects with $def. */
+    public static function pvpHitChance(Combatant $att, Combatant $def): float
+    {
+        $c = config('game.pvp_combat');
+
+        return max($c['hit_min'], min($c['hit_max'], $c['hit_base'] + $c['hit_per_level'] * ($att->level - $def->level)));
+    }
+
+    /**
+     * Chances (0..1) that $def dodges, parries or blocks a swing that would
+     * otherwise land, scaling with their defence against $att's attack.
+     *
+     * @return array{dodge:float, parry:float, block:float}
+     */
+    public static function pvpAvoidance(Combatant $att, Combatant $def): array
+    {
+        $c = config('game.pvp_combat');
+        $r = $def->def / max(1, $def->def + $att->atk);
+
+        return [
+            'dodge' => min(0.5, $c['dodge'][0] + $c['dodge'][1] * $r + $def->effect('dodge_pct') / 100),
+            'parry' => $c['parry'][0] + $c['parry'][1] * $r,
+            'block' => $c['block'][0] + $c['block'][1] * $r,
+        ];
+    }
+
+    /** One PvP swing from $att at $def: miss, dodge, parry, block or a clean hit. */
+    public function rollPvpAttack(Combatant $att, Combatant $def): Hit
+    {
+        $c = config('game.pvp_combat');
+        if ($this->rng->float() >= self::pvpHitChance($att, $def)) {
+            return new Hit(0, result: 'miss');
+        }
+        $avoid = self::pvpAvoidance($att, $def);
+        $x = $this->rng->float();
+        if ($x < $avoid['dodge']) {
+            return new Hit(0, dodged: true, result: 'dodge');
+        }
+        if ($x < $avoid['dodge'] + $avoid['parry']) {
+            return new Hit(0, result: 'parry');
+        }
+        $blocked = $x < $avoid['dodge'] + $avoid['parry'] + $avoid['block'];
+
+        $dmg = $att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $att->level - $def->def * 0.35;
+        $crit = false;
+        if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
+            $dmg *= 1.6;
+            $crit = true;
+        }
+        if ($blocked) {
+            $dmg *= 1 - $c['block_reduction'];
+        }
+
+        return new Hit((int) max(1, round($dmg)), $crit, result: $blocked ? 'block' : 'hit');
+    }
+
+    /** One blow from $att to $def (hunting and raids). */
     public function rollDamage(Combatant $att, Combatant $def, float $mult = 1.0): Hit
     {
         if ($def->effect('dodge_pct') > 0 && $this->rng->int(1, 100) <= min(50, $def->effect('dodge_pct'))) {

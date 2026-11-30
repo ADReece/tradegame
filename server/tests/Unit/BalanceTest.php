@@ -32,6 +32,66 @@ class BalanceTest extends TestCase
         };
     }
 
+    /** Returns the given floats in order (then repeats the last); ints come from $int. */
+    private function seq(array $floats, int $int = 100): Rng
+    {
+        return new class($floats, $int) implements Rng
+        {
+            public function __construct(private array $f, private int $i) {}
+
+            public function int(int $min, int $max): int
+            {
+                return max($min, min($max, $this->i));
+            }
+
+            public function float(): float
+            {
+                return count($this->f) > 1 ? array_shift($this->f) : $this->f[0];
+            }
+
+            public function pick(array $items): mixed
+            {
+                return array_values($items)[0];
+            }
+        };
+    }
+
+    public function test_pvp_swings_can_miss_be_dodged_parried_or_blocked(): void
+    {
+        $a = new Combatant('a', 10, 20, 20, 100, 100);
+        $d = new Combatant('d', 10, 20, 20, 100, 100); // equal: r = 0.5
+        // Equal levels: 88% to hit. Equal stats: dodge 10%, parry 8%, block 16%.
+        $this->assertEqualsWithDelta(0.88, Balance::pvpHitChance($a, $d), 1e-9);
+        $this->assertEqualsWithDelta(['dodge' => 0.10, 'parry' => 0.08, 'block' => 0.16], Balance::pvpAvoidance($a, $d), 1e-9);
+
+        $this->assertSame('miss', (new Balance($this->seq([0.95])))->rollPvpAttack($a, $d)->result);
+        $dodge = (new Balance($this->seq([0.1, 0.05])))->rollPvpAttack($a, $d);
+        $this->assertSame(['dodge', 0, true], [$dodge->result, $dodge->damage, $dodge->dodged]);
+        $this->assertSame('parry', (new Balance($this->seq([0.1, 0.12])))->rollPvpAttack($a, $d)->result);
+        // 20 * 100% + 10 - 20 * 0.35 = 23; blocked = 11.5 -> 12
+        $block = (new Balance($this->seq([0.1, 0.2])))->rollPvpAttack($a, $d);
+        $this->assertSame(['block', 12], [$block->result, $block->damage]);
+        $hit = (new Balance($this->seq([0.1, 0.9])))->rollPvpAttack($a, $d);
+        $this->assertSame(['hit', 23], [$hit->result, $hit->damage]);
+    }
+
+    public function test_pvp_avoidance_scales_with_defence_and_hit_chance_with_level(): void
+    {
+        $att = new Combatant('a', 10, 20, 5, 100, 100);
+        $soft = Balance::pvpAvoidance($att, new Combatant('soft', 10, 5, 5, 100, 100));
+        $tank = Balance::pvpAvoidance($att, new Combatant('tank', 10, 5, 80, 100, 100));
+        foreach (['dodge', 'parry', 'block'] as $k) {
+            $this->assertGreaterThan($soft[$k], $tank[$k], $k);
+        }
+        $this->assertGreaterThan(
+            Balance::pvpHitChance(new Combatant('low', 5, 1, 1, 1, 1), new Combatant('d', 10, 1, 1, 1, 1)),
+            Balance::pvpHitChance(new Combatant('high', 15, 1, 1, 1, 1), new Combatant('d', 10, 1, 1, 1, 1)),
+        );
+        $this->assertSame(0.65, Balance::pvpHitChance(new Combatant('a', 1, 1, 1, 1, 1), new Combatant('d', 60, 1, 1, 1, 1)));
+        $this->assertSame(0.97, Balance::pvpHitChance(new Combatant('a', 60, 1, 1, 1, 1), new Combatant('d', 1, 1, 1, 1, 1)));
+        $this->assertSame(0.5, Balance::pvpAvoidance($att, new Combatant('d', 1, 1, 1, 1, 1, ['dodge_pct' => 90]))['dodge']);
+    }
+
     public function test_xp_curve_matches_the_original_game(): void
     {
         $this->assertSame(50, Balance::xpForLevel(1));

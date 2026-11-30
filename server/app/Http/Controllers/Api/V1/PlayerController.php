@@ -74,6 +74,8 @@ class PlayerController extends Controller
             // Defenders fight from prepared ground: this is their defence in the fight.
             'them_fighting_def' => $p['defender_fighting_def'],
             'odds' => $p['odds'],
+            // Each side's chance to land a swing and to dodge, parry or block the other's.
+            'combat' => $p['combat'],
             'stakes' => $p['stakes'],
             'energy_cost' => $p['energy_cost'],
             'can_attack' => $p['can_attack'],
