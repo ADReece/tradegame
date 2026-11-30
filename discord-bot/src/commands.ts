@@ -1,0 +1,271 @@
+// Slash commands, autocomplete and buttons. Every handler is a plain function
+// of (context, options) so it can be tested without a Discord connection.
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
+import type { GameApi } from './api.js'
+import { characterEmbed, esc, fightEmbed, huntEmbed, itemLine, n, raidEmbed } from './render.js'
+
+export interface Reply {
+  content?: string
+  embeds?: EmbedBuilder[]
+  components?: ActionRowBuilder<ButtonBuilder>[]
+  /** Only the person who ran the command sees it. */
+  ephemeral?: boolean
+}
+
+export interface Ctx {
+  discordId: string
+  api: GameApi
+}
+
+export type Options = Record<string, string | number | boolean | undefined>
+type Handler = (ctx: Ctx, o: Options) => Promise<Reply>
+type Autocomplete = (ctx: Ctx, focused: { name: string; value: string }, o: Options) => Promise<{ name: string; value: string }[]>
+
+interface Command {
+  data: { name: string; toJSON(): unknown }
+  run: Handler
+  autocomplete?: Autocomplete
+}
+
+const row = (...buttons: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>().addComponents(...buttons)
+const button = (id: string, label: string, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style)
+const ok = (content: string, embeds: EmbedBuilder[] = []): Reply => ({ content, embeds, ephemeral: true })
+const choice = (name: string, value: string) => ({ name: name.slice(0, 100), value: value.slice(0, 100) })
+const SLOTS = ['weapon', 'shield', 'armour', 'pet', 'trinket'] as const
+
+async function inventory(ctx: Ctx) {
+  return (await ctx.api.call<{ items: { quantity: number; bound: number; tradeable: number; item: any }[] }>(ctx.discordId, 'GET', '/inventory')).items
+}
+
+const filterItems = <T extends { item: any }>(items: T[], typed: string, pred: (i: any) => boolean): T[] =>
+  items.filter(({ item }) => pred(item) && item.name.toLowerCase().includes(typed.toLowerCase())).slice(0, 25)
+
+// ---------------------------------------------------------------------------
+
+const hunt: Handler = async (ctx) => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt')
+  return { embeds: [huntEmbed(r)], components: [row(button('hunt', 'Hunt again'))], ephemeral: true }
+}
+
+const strike = async (ctx: Ctx, raidId: number): Promise<Reply> => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', `/raids/${raidId}/strike`)
+  const done = r.raid.status !== 'active'
+  return {
+    embeds: [fightEmbed({ outcome: done ? 'win' : 'draw', log: r.log }, `${n(r.damage)} damage to ${r.raid.boss.name}`), raidEmbed(r.raid)],
+    components: done ? [] : [row(button(`strike:${raidId}`, 'Strike again', ButtonStyle.Danger))],
+    ephemeral: true,
+  }
+}
+
+export const commands: Command[] = [
+  {
+    data: new SlashCommandBuilder().setName('link').setDescription('Link your Discord account to a tradeGame character'),
+    run: async (ctx) => {
+      try {
+        const me = await ctx.api.call(ctx.discordId, 'GET', '/character')
+        return ok(`You are playing as **${esc(me.character.name)}**. Try /hunt or /profile.`)
+      } catch (e: any) {
+        if (e.linkUrl) return { content: 'Log in with Discord on the website once to link (or create) your character:', components: [row(new ButtonBuilder().setLabel('Link my account').setStyle(ButtonStyle.Link).setURL(e.linkUrl))], ephemeral: true }
+        throw e
+      }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('profile').setDescription('Your character: health, energy, stats and gear'),
+    run: async (ctx) => ({ embeds: [characterEmbed((await ctx.api.call(ctx.discordId, 'GET', '/character')).character)], ephemeral: true }),
+  },
+  {
+    data: new SlashCommandBuilder().setName('hunt').setDescription('Search the wilds and fight whatever you find'),
+    run: hunt,
+  },
+  {
+    data: new SlashCommandBuilder().setName('daily').setDescription('Claim your daily gold and silver'),
+    run: async (ctx) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/character/daily')
+      return ok(`Daily reward: 🟡 **${r.reward.gold}** gold and 🪙 **${n(r.reward.silver)}** silver.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('inventory').setDescription('What is in your bags')
+      .addStringOption((o) => o.setName('filter').setDescription('Show only…').addChoices({ name: 'Gear', value: 'gear' }, { name: 'Potions', value: 'potions' }, { name: 'Crates and keys', value: 'crates' })),
+    run: async (ctx, o) => {
+      const items = (await inventory(ctx)).filter(({ item }) =>
+        !o.filter || (o.filter === 'gear' && item.use_action === 'Wear') || (o.filter === 'potions' && item.use_action === 'Consume') || (o.filter === 'crates' && [7, 8].includes(item.slot)))
+      if (!items.length) return ok('Nothing here. Go /hunt.')
+      const lines = items.slice(0, 30).map(({ item, quantity, bound }) => itemLine(item, quantity, bound ? ` · 🔒 ${bound === quantity ? 'bound' : bound + ' bound'}` : ''))
+      return { embeds: [new EmbedBuilder().setTitle('Inventory').setColor(0xff9f1c).setDescription(lines.join('\n').slice(0, 4000)).setFooter({ text: items.length > 30 ? `${items.length - 30} more not shown` : 'Use /use to equip or drink, /open for crates' })], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('use').setDescription('Equip gear or drink a potion')
+      .addStringOption((o) => o.setName('item').setDescription('Item from your bags').setRequired(true).setAutocomplete(true)),
+    autocomplete: async (ctx, f) => filterItems(await inventory(ctx), f.value, (i) => ['Wear', 'Consume'].includes(i.use_action)).map(({ item }) => choice(`${item.name} (${item.slot_name})`, String(item.id))),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/inventory/${Number(o.item)}/use`)
+      return ok(r.log.map((e: any) => e.message).join('\n') + `\n❤️ ${n(r.character.hp)}/${n(r.character.max_hp)} · ⚡ ${r.character.energy}/${r.character.max_energy}`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('unequip').setDescription('Take off a piece of gear')
+      .addStringOption((o) => o.setName('slot').setDescription('Gear slot').setRequired(true).addChoices(...SLOTS.map((s) => ({ name: s, value: s })))),
+    run: async (ctx, o) => {
+      await ctx.api.call(ctx.discordId, 'POST', '/gear/unequip', { slot: o.slot })
+      return ok(`Unequipped your ${o.slot}. It is back in your bags.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('salvage').setDescription('Break gear, pets or trinkets into dust')
+      .addStringOption((o) => o.setName('item').setDescription('Item to salvage').setRequired(true).setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('How many (default 1)').setMinValue(1)),
+    autocomplete: async (ctx, f) => filterItems(await inventory(ctx), f.value, (i) => [1, 2, 3, 4, 6].includes(i.slot)).map(({ item, quantity }) => choice(`${item.name} ×${quantity}`, String(item.id))),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/inventory/${Number(o.item)}/salvage`, { quantity: o.quantity ?? 1 })
+      return ok(`Salvaged into ✦ **${r.dust}** dust (you have ${n(r.character.dust)}).`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('train').setDescription('Train a stat with the Sensei for silver')
+      .addStringOption((o) => o.setName('stat').setDescription('Stat').setRequired(true).addChoices({ name: 'Attack', value: 'atk' }, { name: 'Defence', value: 'def' }, { name: 'Max HP', value: 'max_hp' }, { name: 'Max Energy', value: 'max_energy' })),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/training', { stat: o.stat })
+      const next = r.options.find((x: any) => x.stat === o.stat)
+      return ok(`Trained to **${n(r.trained.value)}** for 🪙 ${n(r.trained.cost)}.` + (next.maxed ? ' That stat is at its cap for your level.' : ` Next: 🪙 ${n(next.cost)}.`))
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('shop').setDescription('What the shop and merchant sell'),
+    run: async (ctx) => {
+      const s = await ctx.api.call(ctx.discordId, 'GET', '/shop')
+      const gold = s.gold.map((g: any) => `${itemLine(g.item, g.quantity)} · 🟡 **${n(g.price)}**${g.saving_pct ? ` (save ${g.saving_pct}%)` : ''}`)
+      const silver = s.merchant.map((m: any) => `${itemLine(m.item)} · 🪙 **${n(m.price)}** each`)
+      return { embeds: [new EmbedBuilder().setTitle('Shop').setColor(0xf4c542).addFields({ name: 'Gold shop', value: gold.join('\n').slice(0, 1024) }, { name: 'Merchant (silver)', value: silver.join('\n').slice(0, 1024) }).setFooter({ text: 'Buy with /buy' })], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('buy').setDescription('Buy from the gold shop or the merchant')
+      .addStringOption((o) => o.setName('item').setDescription('What to buy').setRequired(true).setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('Merchant items only (default 1)').setMinValue(1).setMaxValue(50)),
+    autocomplete: async (ctx, f) => {
+      const s = await ctx.api.call(ctx.discordId, 'GET', '/shop')
+      const all = [
+        ...s.gold.map((g: any) => choice(`${g.item.name} ×${g.quantity} · ${g.price} gold`, `gold:${g.item.key}:${g.quantity}`)),
+        ...s.merchant.map((m: any) => choice(`${m.item.name} · ${m.price} silver each`, `silver:${m.item.key}`)),
+      ]
+      return all.filter((c) => c.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25)
+    },
+    run: async (ctx, o) => {
+      const [currency, key, bundle] = String(o.item).split(':')
+      const r = currency === 'gold'
+        ? await ctx.api.call(ctx.discordId, 'POST', '/shop/gold', { key, quantity: Number(bundle) })
+        : await ctx.api.call(ctx.discordId, 'POST', '/shop/silver', { key, quantity: o.quantity ?? 1 })
+      return ok(`Bought **${esc(r.bought.item.name)}** ×${r.bought.quantity}. You have 🟡 ${n(r.character.gold)} gold and 🪙 ${n(r.character.silver)} silver.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('open').setDescription('Open a crate with a Cache Key')
+      .addStringOption((o) => o.setName('crate').setDescription('Crate').setRequired(true).setAutocomplete(true)),
+    autocomplete: async (ctx, f) => filterItems(await inventory(ctx), f.value, (i) => i.slot === 7).map(({ item, quantity }) => choice(`${item.name} ×${quantity}`, String(item.id))),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/crates/${Number(o.crate)}/open`)
+      const it = r.item
+      return {
+        embeds: [new EmbedBuilder().setTitle(`📦 You got ${it.name}!`).setColor([0x8a93a6, 0xb8c0cc, 0x3ddc84, 0x3b9eff, 0xa970ff, 0xff9f1c, 0xff3b5c][it.rarity]).setDescription(`${it.rarity_name} ${it.slot_name}\n${it.effect_lines.join('\n')}`).setFooter({ text: `Pity ${r.pity}/${r.pity_max}` })],
+        ephemeral: true,
+      }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('ranks').setDescription('The Blood Ranks: top players by rating'),
+    run: async (ctx) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+      const lines = r.players.slice(0, 15).map((p: any, i: number) => `${i + 1}. ${p.is_me ? '**' : ''}${esc(p.name)}${p.is_me ? '**' : ''} · Lv ${p.level} · ${p.rating}${p.is_bot ? ' 🤖' : ''}${p.shielded ? ' 🛡️' : ''}${p.can_attack ? ' ⚔️' : ''}`)
+      return { embeds: [new EmbedBuilder().setTitle('Blood Ranks').setColor(0xff4d5e).setDescription(lines.join('\n')).setFooter({ text: '⚔️ = you can attack them now: /attack' })], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('attack').setDescription('Attack another player (30 energy)')
+      .addStringOption((o) => o.setName('player').setDescription('Player within 5 levels').setRequired(true).setAutocomplete(true)),
+    autocomplete: async (ctx, f) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+      return r.players.filter((p: any) => p.can_attack && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))
+    },
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(String(o.player))}/attack`)
+      return { embeds: [fightEmbed(r, String(o.player))], ephemeral: false }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('raid').setDescription('Raid bosses: the world boss and live events'),
+    run: async (ctx) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/raids')
+      const raids = [...r.events, ...(r.world ? [r.world] : [])]
+      const next = r.next ? `Next: **${r.next.label}** <t:${Math.floor(Date.parse(r.next.starts_at) / 1000)}:R>` : ''
+      if (!raids.length) return ok(`No boss is around right now. ${next}`)
+      return {
+        content: next,
+        embeds: raids.map(raidEmbed),
+        components: [row(...raids.slice(0, 5).map((x: any) => button(`strike:${x.id}`, `Strike ${x.kind === 'world' ? 'world boss' : x.label.toLowerCase()}`, ButtonStyle.Danger)))],
+        ephemeral: true,
+      }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('auctions').setDescription('Search the auction house')
+      .addStringOption((o) => o.setName('search').setDescription('Item name contains…'))
+      .addStringOption((o) => o.setName('sort').setDescription('Order').addChoices({ name: 'Ending soonest', value: 'ending' }, { name: 'Cheapest buyout', value: 'price_asc' }, { name: 'Newest', value: 'newest' }, { name: 'Rarity', value: 'rarity' })),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/auctions', undefined, { q: o.search as string | undefined, sort: (o.sort as string) ?? 'ending', per_page: 10 })
+      if (!r.data.length) return ok('Nothing matches.')
+      const lines = r.data.map((a: any) => `\`#${a.id}\` ${itemLine(a.item, a.quantity)}\n  bid 🪙 ${n(a.current_bid ?? a.starting_bid)} · buyout 🪙 **${n(a.buyout)}** · ends <t:${Math.floor(Date.parse(a.ends_at) / 1000)}:R>${a.is_mine ? ' · yours' : ''}`)
+      return { embeds: [new EmbedBuilder().setTitle(`Auction House · ${r.meta.total} listings`).setColor(0x3b9eff).setDescription(lines.join('\n').slice(0, 4000)).setFooter({ text: '/buyout id or /bid id amount' })], ephemeral: true }
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('buyout').setDescription('Buy an auction outright')
+      .addIntegerOption((o) => o.setName('id').setDescription('Auction number from /auctions').setRequired(true)),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/auctions/${Number(o.id)}/buyout`)
+      return ok(`Bought **${esc(r.auction.item.name)}** for 🪙 ${n(r.auction.buyout)}. It is in your bags.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('bid').setDescription('Bid on an auction')
+      .addIntegerOption((o) => o.setName('id').setDescription('Auction number from /auctions').setRequired(true))
+      .addIntegerOption((o) => o.setName('amount').setDescription('Silver').setRequired(true).setMinValue(1)),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/auctions/${Number(o.id)}/bid`, { amount: o.amount })
+      return ok(`You are the high bidder on **${esc(r.auction.item.name)}** at 🪙 ${n(r.auction.current_bid)}. If you are outbid, your silver comes back.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('chat').setDescription('Say something in world chat')
+      .addStringOption((o) => o.setName('message').setDescription('Your message').setRequired(true).setMaxLength(300)),
+    run: async (ctx, o) => {
+      await ctx.api.call(ctx.discordId, 'POST', '/chat', { text: o.message })
+      return ok('Sent to world chat.')
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('whisper').setDescription('Send a private message to a player')
+      .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('message').setDescription('Your message').setRequired(true).setMaxLength(300)),
+    autocomplete: async (ctx, f) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+      return r.players.filter((p: any) => !p.is_me && !p.is_bot && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(p.name, p.name))
+    },
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/chat', { text: o.message, to: o.player })
+      return ok(`Whispered **${esc(r.message.to)}**: ${esc(r.message.text)}`)
+    },
+  },
+]
+
+export const byName = new Map(commands.map((c) => [c.data.name, c]))
+
+/** Buttons: "hunt" and "strike:<raid id>". */
+export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
+  if (customId === 'hunt') return hunt(ctx, {})
+  const m = customId.match(/^strike:(\d+)$/)
+  if (m) return strike(ctx, Number(m[1]))
+  return ok('That button has expired.')
+}

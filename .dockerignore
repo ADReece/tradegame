@@ -1,0 +1,16 @@
+# Keep local state, secrets and build output out of images.
+.git
+**/node_modules
+**/.env
+**/.env.*
+!**/.env.example
+server/vendor
+server/bootstrap/cache/*.php
+server/storage/logs/*
+server/storage/framework/sessions/*
+server/storage/framework/views/*
+server/storage/framework/cache/*
+server/database/*.sqlite
+web/dist
+discord-bot/dist
+tradeGame.sql

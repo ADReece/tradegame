@@ -1,0 +1,168 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Game balance
+|--------------------------------------------------------------------------
+| Every number that shapes progression. The curves are tuned so a player in
+| gear of their own level wins about three in four fights against a common
+| enemy of their level, at level 5 and at level 100 alike.
+*/
+
+return [
+
+    'level_cap' => 150,
+    'max_rounds' => 30,
+    'pvp_max_rounds' => 15,
+
+    'energy' => [
+        'search' => 2,
+        'hunt_win' => 5,
+        'hunt_loss' => 8,
+        'pvp' => 30,
+        'raid' => 25,
+    ],
+
+    'regen' => [
+        'hp_pct_per_minute' => 10,
+        'energy_per_minute' => 3,
+        'max_minutes' => 1440,
+    ],
+
+    'pvp' => [
+        'level_range' => 5,
+        'shield_seconds' => 3600,
+        'pillage_pct' => 0.15,
+        'min_hp_pct' => 20,
+        'defender_def_bonus' => 1.2,
+    ],
+
+    'auction' => [
+        'fee_pct' => 0.05,
+        'durations' => [6, 12, 24, 48],
+    ],
+
+    'daily' => [
+        'gold' => 10,
+        'silver_per_level' => 40,
+        'silver_base' => 60,
+    ],
+
+    /* Multiplier on an enemy's hp, attack and rewards by rarity. */
+    'enemy_rarity_mult' => [1 => 1.0, 2 => 1.2, 3 => 1.4, 4 => 1.8, 5 => 2.6, 6 => 4.0],
+
+    /* Gear effects (summed across equipped items) and their descriptions. */
+    'effects' => [
+        'silver_pct' => '+%d%% silver from hunts',
+        'xp_pct' => '+%d%% experience',
+        'loot_pct' => '+%d%% loot chance',
+        'crit_pct' => '%d%% critical hit chance',
+        'dodge_pct' => '%d%% chance to dodge',
+        'lifesteal_pct' => 'Heal %d%% of damage dealt',
+        'energy_regen' => '+%d energy every regen tick',
+        'hp_regen_pct' => '+%d%% HP every regen tick',
+        'pvp_def_pct' => '+%d%% defence when defending',
+        'pillage_pct' => '+%d%% silver stolen in Blood Ranks',
+        'hunt_energy' => '-%d energy per hunt',
+        'crate_pct' => '+%d%% crate drop chance',
+    ],
+
+    /* Effects only consumables use: applied once when used, never summed as gear. */
+    'consume_effects' => ['hp_pct', 'hp', 'energy', 'gold'],
+
+    'train' => [
+        'atk' => ['label' => 'Attack', 'step' => 1],
+        'def' => ['label' => 'Defence', 'step' => 1],
+        'max_hp' => ['label' => 'Max HP', 'step' => 10],
+        'max_energy' => ['label' => 'Max Energy', 'step' => 5],
+    ],
+
+    'starter_kit' => [
+        'bronze_sword' => 1,
+        'bronze_shield' => 1,
+        'bronze_armour' => 1,
+        'potion_hp' => 3,
+        'key_cache' => 2,
+        'crate_hunter' => 2,
+    ],
+    /* Starter items that are bound to the character: usable, but never sold on the auction house. */
+    'starter_bound' => ['key_cache', 'crate_hunter'],
+
+    /* Crates: guaranteed Legendary+ after this many openings without one. */
+    'pity_threshold' => 40,
+
+    /* Odds (%) for Uncommon..Mythic per crate tier. */
+    'crate_tiers' => [
+        1 => ['key' => 'crate_hunter', 'odds' => [2 => 70.0, 3 => 22.0, 4 => 6.0, 5 => 1.6, 6 => 0.4]],
+        2 => ['key' => 'crate_warlord', 'odds' => [2 => 60.0, 3 => 27.0, 4 => 9.0, 5 => 3.0, 6 => 1.0]],
+        3 => ['key' => 'crate_void', 'odds' => [2 => 50.0, 3 => 30.0, 4 => 13.0, 5 => 5.0, 6 => 2.0]],
+        4 => ['key' => 'crate_gilded', 'odds' => [2 => 40.0, 3 => 32.0, 4 => 18.0, 5 => 7.5, 6 => 2.5]],
+    ],
+
+    'salvage_dust' => [1 => 2, 2 => 5, 3 => 15, 4 => 50, 5 => 200, 6 => 600],
+    'forge_cost' => [5 => 1200, 6 => 3500],
+
+    /* Gold shop: item key => [bundle size => gold]. Energy potions are gold-only. */
+    'gold_prices' => [
+        'key_cache' => [1 => 150, 5 => 650, 12 => 1400],
+        'crate_gilded' => [1 => 300, 3 => 800],
+        'potion_energy' => [1 => 10, 5 => 45],
+        'potion_energy_greater' => [1 => 25, 5 => 110],
+    ],
+
+    /* Silver merchant: item key => price each. */
+    'merchant' => [
+        'potion_hp' => 120,
+        'potion_hp_greater' => 900,
+    ],
+    'merchant_max_qty' => 50,
+
+    /* Real-money gold packages (price in minor units). */
+    'gold_packages' => [
+        'pouch' => ['gold' => 500, 'price' => 499, 'label' => 'Pouch of Gold'],
+        'chest' => ['gold' => 1200, 'price' => 999, 'label' => 'Chest of Gold', 'bonus' => '+20%'],
+        'hoard' => ['gold' => 2800, 'price' => 1999, 'label' => "Dragon's Hoard", 'bonus' => '+40%'],
+        'vault' => ['gold' => 7500, 'price' => 4999, 'label' => 'Royal Vault', 'bonus' => '+50%'],
+    ],
+
+    'stripe' => [
+        'secret_key' => env('STRIPE_SECRET_KEY'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
+        'currency' => env('STRIPE_CURRENCY', 'gbp'),
+    ],
+
+    /*
+    | Raids. The world boss is always around (3-day window, respawns an hour
+    | after it dies). Scheduled events run at wall-clock times in 'timezone'.
+    |   raiders  typical active players it should take to kill
+    |   strikes  strikes each of them is expected to land in the window
+    |   level_up boss level above the active players' average
+    |   rewards  multiplier on the silver/XP pot
+    */
+    'raids' => [
+        'timezone' => 'Europe/London',
+        'world' => ['days' => 3, 'cooldown_minutes' => 60],
+        'events' => [
+            'daily' => [
+                'label' => 'Daily raid', 'times' => ['12:00', '20:00'], 'days' => null,
+                'minutes' => 60, 'raiders' => 7.5, 'strikes' => 8, 'level_up' => 3, 'rewards' => 1.5,
+            ],
+            'weekly' => [
+                'label' => 'Weekly raid', 'times' => ['21:00'], 'days' => [6],
+                'minutes' => 120, 'raiders' => 12, 'strikes' => 12, 'level_up' => 10, 'rewards' => 4,
+            ],
+        ],
+    ],
+
+    'chat' => [
+        'max_length' => 300,
+        'history' => 60,
+        'rate_max' => 5,
+        'rate_window' => 10,
+        'keep_days_world' => 7,
+        'keep_days_whisper' => 30,
+    ],
+
+    /* Public URL of the web client (redirect target after Discord login, payment pages). */
+    'client_url' => env('GAME_CLIENT_URL', env('APP_URL')),
+];

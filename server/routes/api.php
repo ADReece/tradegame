@@ -1,0 +1,62 @@
+<?php
+
+use App\Http\Controllers\Api\V1;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->name('api.v1.')->group(function () {
+    // Public
+    Route::get('game', [V1\GameInfoController::class, 'info'])->name('game');
+    Route::get('bestiary', [V1\GameInfoController::class, 'bestiary'])->name('bestiary');
+    Route::post('webhooks/stripe', V1\StripeWebhookController::class)->name('webhooks.stripe');
+
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('auth/register', [V1\AuthController::class, 'register'])->name('auth.register');
+        Route::post('auth/login', [V1\AuthController::class, 'login'])->name('auth.login');
+    });
+
+    // Signed in (session cookie, bearer token, or the Discord bot acting for a linked player)
+    Route::middleware(['auth:sanctum', 'act-as-discord', 'character', 'throttle:game'])->group(function () {
+        Route::post('auth/logout', [V1\AuthController::class, 'logout'])->name('auth.logout');
+        Route::get('me', [V1\AuthController::class, 'me'])->name('me');
+
+        Route::get('character', [V1\CharacterController::class, 'show'])->name('character');
+        Route::post('character/daily', [V1\CharacterController::class, 'daily'])->name('character.daily');
+        Route::get('training', [V1\CharacterController::class, 'training'])->name('training');
+        Route::post('training', [V1\CharacterController::class, 'train'])->name('training.train');
+
+        Route::get('inventory', [V1\InventoryController::class, 'index'])->name('inventory');
+        Route::post('inventory/{item}/use', [V1\InventoryController::class, 'use'])->name('inventory.use');
+        Route::post('inventory/{item}/salvage', [V1\InventoryController::class, 'salvage'])->name('inventory.salvage');
+        Route::post('gear/unequip', [V1\InventoryController::class, 'unequip'])->name('gear.unequip');
+
+        Route::post('hunt', [V1\HuntController::class, 'store'])->name('hunt');
+
+        Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
+        Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');
+        Route::post('players/{name}/attack', [V1\PlayerController::class, 'attack'])->name('players.attack');
+        Route::get('attacks', [V1\PlayerController::class, 'attackLog'])->name('attacks');
+
+        Route::get('shop', [V1\ShopController::class, 'index'])->name('shop');
+        Route::post('shop/gold', [V1\ShopController::class, 'buyGold'])->name('shop.gold');
+        Route::post('shop/silver', [V1\ShopController::class, 'buySilver'])->name('shop.silver');
+        Route::post('shop/checkout', [V1\ShopController::class, 'checkout'])->name('shop.checkout');
+
+        Route::get('crates', [V1\CrateController::class, 'index'])->name('crates');
+        Route::post('crates/{item}/open', [V1\CrateController::class, 'open'])->name('crates.open');
+        Route::post('forge/{item}', [V1\CrateController::class, 'forge'])->name('forge');
+
+        Route::get('auctions', [V1\AuctionController::class, 'index'])->name('auctions');
+        Route::get('auctions/mine', [V1\AuctionController::class, 'mine'])->name('auctions.mine');
+        Route::post('auctions', [V1\AuctionController::class, 'store'])->name('auctions.store');
+        Route::get('auctions/{auction}', [V1\AuctionController::class, 'show'])->name('auctions.show');
+        Route::post('auctions/{auction}/bid', [V1\AuctionController::class, 'bid'])->name('auctions.bid');
+        Route::post('auctions/{auction}/buyout', [V1\AuctionController::class, 'buyout'])->name('auctions.buyout');
+        Route::delete('auctions/{auction}', [V1\AuctionController::class, 'cancel'])->name('auctions.cancel');
+
+        Route::get('raids', [V1\RaidController::class, 'index'])->name('raids');
+        Route::post('raids/{raid}/strike', [V1\RaidController::class, 'strike'])->name('raids.strike');
+
+        Route::get('chat', [V1\ChatController::class, 'index'])->name('chat');
+        Route::post('chat', [V1\ChatController::class, 'store'])->middleware('throttle:chat')->name('chat.send');
+    });
+});

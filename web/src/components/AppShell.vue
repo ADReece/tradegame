@@ -1,0 +1,97 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import Icon from './Icon.vue'
+import Sigil from './Sigil.vue'
+import StatBar from './StatBar.vue'
+import ChatDock from './ChatDock.vue'
+import { useSession } from '../stores/session'
+import { useFlash } from '../stores/flash'
+import { get } from '../api/client'
+import { realtime } from '../realtime'
+import { n } from '../format'
+
+const session = useSession()
+const flash = useFlash()
+const route = useRoute()
+const router = useRouter()
+const navOpen = ref(false)
+const raidLive = ref(false)
+
+const nav = [
+  ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
+  ['/crates', 'Crates', 'crate'], ['/shop', 'Shop', 'gold'], ['/auctions', 'Auctions', 'gavel'], ['/training', 'Training', 'atk'],
+  ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'], ['/bestiary', 'Bestiary', 'book'],
+] as const
+
+watch(() => route.fullPath, () => (navOpen.value = false))
+
+async function checkRaids() {
+  if (!session.signedIn) return
+  try {
+    const r = await get<{ events: unknown[] }>('/raids')
+    raidLive.value = r.events.length > 0
+  } catch { /* the badge is a nicety */ }
+}
+let timer: number | undefined
+onMounted(() => {
+  checkRaids()
+  timer = window.setInterval(checkRaids, 60000)
+  realtime()?.channel('raids').listen('.raid.updated', checkRaids)
+  // Regeneration happens server-side every minute; refresh the bars to match.
+  window.setInterval(() => session.signedIn && !document.hidden && session.refresh().catch(() => {}), 60000)
+})
+onUnmounted(() => clearInterval(timer))
+
+async function logout() {
+  await session.logout()
+  router.push('/login')
+}
+</script>
+
+<template>
+  <div :class="['app', { 'with-nav': session.signedIn, 'nav-open': navOpen }]">
+    <header class="topbar">
+      <RouterLink class="brand" to="/">trade<span>Game</span></RouterLink>
+      <div v-if="session.character" class="me">
+        <RouterLink class="me-name" to="/character"><Sigil :name="session.character.name" /> <span>{{ session.character.name }}</span> <span class="lvl">Lv {{ session.character.level }}</span></RouterLink>
+        <div class="me-bars">
+          <StatBar :cur="session.character.hp" :max="session.character.max_hp" kind="hp" label="Health" />
+          <StatBar :cur="session.character.energy" :max="session.character.max_energy" kind="energy" label="Energy" />
+          <StatBar :cur="session.character.exp" :max="Math.max(1, session.character.exp_to_next)" kind="xp" label="Experience" />
+        </div>
+        <div class="wallet">
+          <span title="Silver"><Icon name="silver" /> {{ n(session.character.silver) }}</span>
+          <span title="Gold"><Icon name="gold" /> {{ n(session.character.gold) }}</span>
+          <span title="Dust"><Icon name="dust" /> {{ n(session.character.dust) }}</span>
+        </div>
+      </div>
+      <button v-if="session.signedIn" class="nav-toggle" type="button" aria-label="Menu" @click="navOpen = !navOpen"><Icon name="menu" /></button>
+      <nav v-else class="guest-links"><RouterLink to="/login" class="btn btn-ghost">Log in</RouterLink> <RouterLink to="/register" class="btn">Create account</RouterLink></nav>
+    </header>
+
+    <nav v-if="session.signedIn" id="sidenav" class="sidenav">
+      <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: route.path === to || (to !== '/' && route.path.startsWith(to)) }">
+        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span>
+      </RouterLink>
+      <RouterLink to="/settings">⚙<span>Settings</span></RouterLink>
+      <a class="logout" href="#" @click.prevent="logout">Log out</a>
+    </nav>
+    <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
+
+    <main class="content">
+      <div v-for="f in flash.items" :key="f.id" :class="['flash', 'flash-' + f.kind]" role="status" @click="flash.dismiss(f.id)">{{ f.text }}</div>
+      <RouterView />
+    </main>
+
+    <nav v-if="session.signedIn" class="tabbar">
+      <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span></RouterLink>
+      <RouterLink to="/inventory"><Icon name="bag" /><span>Items</span></RouterLink>
+      <RouterLink to="/crates"><Icon name="crate" /><span>Crates</span></RouterLink>
+      <RouterLink to="/ranks"><Icon name="skull" /><span>PvP</span></RouterLink>
+      <button type="button" @click="navOpen = !navOpen"><Icon name="menu" /><span>More</span></button>
+    </nav>
+    <footer class="foot">tradeGame v2</footer>
+    <ChatDock v-if="session.signedIn" />
+  </div>
+</template>

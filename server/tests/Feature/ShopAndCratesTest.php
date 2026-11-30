@@ -1,0 +1,78 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Item;
+use App\Services\Game\ShopService;
+use Tests\TestCase;
+
+class ShopAndCratesTest extends TestCase
+{
+    public function test_energy_potions_are_gold_only(): void
+    {
+        $c = $this->player(['gold' => 100, 'silver' => 10000]);
+        $this->actingAsPlayer($c)->postJson('/api/v1/shop/gold', ['key' => 'potion_energy', 'quantity' => 5])->assertOk()->assertJsonPath('character.gold', 55);
+        $this->postJson('/api/v1/shop/silver', ['key' => 'potion_energy', 'quantity' => 1])->assertUnprocessable()->assertJsonPath('message', 'The merchant does not sell that.');
+        $this->postJson('/api/v1/shop/silver', ['key' => 'potion_hp', 'quantity' => 2])->assertOk()->assertJsonPath('character.silver', 10000 - 240);
+        $this->postJson('/api/v1/shop/gold', ['key' => 'key_cache', 'quantity' => 7])->assertUnprocessable();
+        $this->postJson('/api/v1/shop/gold', ['key' => 'key_cache', 'quantity' => 12])->assertUnprocessable()->assertJsonPath('message', 'You need 1,400 gold for that.');
+        $shop = $this->getJson('/api/v1/shop')->assertOk();
+        $this->assertNotContains('potion_energy', collect($shop->json('merchant'))->pluck('item.key')->all());
+        $this->assertFalse($shop->json('payments_enabled'));
+    }
+
+    public function test_opening_a_crate_needs_a_key_and_awards_from_its_pool(): void
+    {
+        $c = $this->player();
+        $c->inventory()->whereIn('item_id', [Item::idByKey('key_cache'), Item::idByKey('crate_hunter')])->delete(); // start without the starter pack's crates and keys
+        $crate = $this->give($c, 'crate_hunter', 2);
+        $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Cache Key'));
+        $this->give($c, 'key_cache');
+        $res = $this->postJson("/api/v1/crates/{$crate->id}/open")->assertOk()->assertJsonCount(60, 'reel')->assertJsonPath('index', 52);
+        $won = Item::find($res->json('item.id'));
+        $this->assertSame('crate', $won->source);
+        $this->assertLessThanOrEqual(1, $won->crate_tier);
+        $this->assertSame($res->json('item.id'), $res->json('reel.52.id'));
+        $this->assertSame(1, $c->fresh()->quantityOf($won->id) >= 1 ? 1 : 0);
+        $this->assertSame(1, $c->fresh()->quantityOf($crate->id));
+        $this->assertSame(0, $c->fresh()->quantityOf(Item::idByKey('key_cache')));
+        $this->assertDatabaseCount('crate_openings', 1);
+    }
+
+    public function test_pity_forces_legendary_and_resets(): void
+    {
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1]);
+        $crate = $this->give($c, 'crate_hunter');
+        $this->give($c, 'key_cache');
+        $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
+        $this->assertGreaterThanOrEqual(5, $res->json('item.rarity'));
+        $this->assertSame(0, $res->json('pity'));
+    }
+
+    public function test_non_crates_cannot_be_opened_and_forge_costs_dust(): void
+    {
+        $c = $this->player(['dust' => 1500]);
+        $sword = Item::byKey('bronze_sword');
+        $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$sword->id}/open")->assertUnprocessable();
+        $legend = Item::where('source', 'crate')->where('rarity', 5)->first();
+        $this->postJson("/api/v1/forge/{$legend->id}")->assertOk()->assertJsonPath('character.dust', 300);
+        $this->postJson("/api/v1/forge/{$legend->id}")->assertUnprocessable();
+        $this->getJson('/api/v1/crates')->assertOk()->assertJsonCount(4, 'tiers')->assertJsonPath('tiers.0.odds.6', 0.4);
+    }
+
+    public function test_stripe_webhook_credits_gold_exactly_once(): void
+    {
+        config(['game.stripe.webhook_secret' => 'whsec_test', 'game.stripe.secret_key' => 'sk_test']);
+        $c = $this->player();
+        $order = \App\Models\GoldOrder::create(['user_id' => $c->user_id, 'package' => 'pouch', 'gold' => 500, 'amount' => 499, 'currency' => 'gbp']);
+        $payload = json_encode(['type' => 'checkout.session.completed', 'data' => ['object' => ['id' => 'cs_1', 'payment_status' => 'paid', 'metadata' => ['order_id' => (string) $order->id]]]]);
+        $sig = fn ($p) => 't='.time().',v1='.hash_hmac('sha256', time().'.'.$p, 'whsec_test');
+
+        $this->call('POST', '/api/v1/webhooks/stripe', [], [], [], ['HTTP_STRIPE_SIGNATURE' => 't=1,v1=bad', 'CONTENT_TYPE' => 'application/json'], $payload)->assertStatus(400);
+        $this->call('POST', '/api/v1/webhooks/stripe', [], [], [], ['HTTP_STRIPE_SIGNATURE' => $sig($payload), 'CONTENT_TYPE' => 'application/json'], $payload)->assertOk();
+        $this->call('POST', '/api/v1/webhooks/stripe', [], [], [], ['HTTP_STRIPE_SIGNATURE' => $sig($payload), 'CONTENT_TYPE' => 'application/json'], $payload)->assertOk();
+        $this->assertSame(500, (int) $c->fresh()->gold);
+        $this->assertSame('paid', $order->fresh()->status);
+        $this->assertTrue(ShopService::verifyStripeSignature($payload, $sig($payload), 'whsec_test'));
+    }
+}

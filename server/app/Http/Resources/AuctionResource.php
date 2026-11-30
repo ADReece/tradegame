@@ -1,0 +1,32 @@
+<?php
+
+namespace App\Http\Resources;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/** @mixin \App\Models\Auction */
+class AuctionResource extends JsonResource
+{
+    public function toArray(Request $request): array
+    {
+        $me = $request->user()?->character?->id;
+
+        return [
+            'id' => $this->id,
+            'item' => new ItemResource($this->item),
+            'quantity' => $this->quantity,
+            'seller' => $this->seller?->name(),
+            'starting_bid' => (int) $this->starting_bid,
+            'current_bid' => $this->current_bid === null ? null : (int) $this->current_bid,
+            'minimum_bid' => $this->minimumBid(),
+            'buyout' => (int) $this->buyout,
+            'has_bids' => $this->high_bidder_id !== null,
+            'is_mine' => $me !== null && $this->seller_id === $me,
+            'is_winning' => $me !== null && $this->high_bidder_id === $me,
+            'status' => $this->status,
+            'ends_at' => $this->ends_at->toIso8601String(),
+            'created_at' => $this->created_at?->toIso8601String(),
+        ];
+    }
+}

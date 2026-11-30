@@ -1,0 +1,24 @@
+<?php
+
+use App\Models\Character;
+use App\Models\Raid;
+use App\Services\Game\AuctionService;
+use App\Services\Game\BotService;
+use App\Services\Game\CharacterService;
+use App\Services\Game\ChatService;
+use App\Services\Game\RaidService;
+use Illuminate\Support\Facades\Schedule;
+
+// Every minute: regeneration for everyone, auctions, raid events.
+Schedule::call(function (CharacterService $characters) {
+    Character::where('regen_at', '<', now()->subMinute())->pluck('id')
+        ->each(fn ($id) => $characters->locked($id, fn ($c) => $characters->regen($c)));
+})->everyMinute()->name('game:regen')->withoutOverlapping();
+
+Schedule::call(fn (AuctionService $auctions) => $auctions->settle())->everyMinute()->name('game:auctions')->withoutOverlapping();
+Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('game:raid-events')->withoutOverlapping();
+
+// Hourly: bots act, a world boss exists, old chat is pruned.
+Schedule::call(fn (BotService $bots) => $bots->act())->hourly()->name('game:bots')->withoutOverlapping();
+Schedule::call(fn (RaidService $raids) => $raids->world())->hourly()->name('game:world-boss');
+Schedule::call(fn (ChatService $chat) => $chat->prune())->hourly()->name('game:chat-prune');
