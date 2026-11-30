@@ -31,7 +31,7 @@ page_start('World raid');
   <div class="card"><h2>Your contribution</h2><?php if ($mine): ?><div class="v" style="font-size:1.6rem;font-weight:800"><?= number_format((int)$mine['dmg']) ?> <small class="muted" style="font-size:.6em">damage in <?= (int)$mine['hits'] ?> strikes</small></div><?php else: ?><p class="muted">You have not struck this boss yet.</p><?php endif; ?></div>
   <div class="card"><h2>Leaderboard</h2>
     <?php if (!$board): ?><p class="muted">Nobody has struck yet.</p><?php else: ?>
-    <table class="data"><?php foreach ($board as $i => $b): ?><tr class="<?= (int)$b['pid'] === $pid ? 'me' : '' ?>"><td class="muted"><?= $i + 1 ?></td><td><?= e($b['name']) ?></td><td class="num"><?= number_format((int)$b['dmg']) ?></td></tr><?php endforeach; ?></table>
+    <table class="data"><?php foreach ($board as $i => $b): ?><tr class="<?= (int)$b['pid'] === $pid ? 'my-row' : '' ?>"><td class="muted"><?= $i + 1 ?></td><td><?= e($b['name']) ?></td><td class="num"><?= number_format((int)$b['dmg']) ?></td></tr><?php endforeach; ?></table>
     <?php endif; ?>
   </div>
 </div>

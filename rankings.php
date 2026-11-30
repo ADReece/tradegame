@@ -11,7 +11,7 @@ page_start('Blood Ranks');
 <table class="data">
   <tr><th>#</th><th>Player</th><th class="num">Rating</th><th class="num">Level</th><th class="num">Def</th><th class="num">Silver</th><th></th></tr>
   <?php foreach ($rows as $i => $r): $sh = $r['shield_expires'] !== null && (int)$r['shield_expires'] > time(); $inRange = abs((int)$r['level'] - $me['level']) <= PVP_LEVEL_RANGE; ?>
-  <tr class="<?= (int)$r['pid'] === $me['pid'] ? 'me' : '' ?>">
+  <tr class="<?= (int)$r['pid'] === $me['pid'] ? 'my-row' : '' ?>">
     <td class="muted"><?= $i + 1 ?></td>
     <td><a href="player.php?pid=<?= (int)$r['pid'] ?>"><?= sigil($r['name']) ?> <?= e($r['name']) ?></a> <?= $sh ? '<span class="shielded" title="Shielded">' . icon('def') . '</span>' : '' ?></td>
     <td class="num"><?= number_format((int)$r['rating']) ?></td>
