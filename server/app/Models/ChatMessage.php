@@ -21,6 +21,18 @@ class ChatMessage extends Model
         return $this->belongsTo(User::class, 'recipient_id');
     }
 
+    /** An item the message links to, shown with its stats on hover. */
+    public function item(): BelongsTo
+    {
+        return $this->belongsTo(Item::class);
+    }
+
+    /** The player an announcement is about, shown as a clickable name. */
+    public function about(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'about_user_id');
+    }
+
     public function isWhisper(): bool
     {
         return $this->recipient_id !== null;

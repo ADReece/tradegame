@@ -196,6 +196,9 @@ return [
         ],
     ],
 
+    /* Crate pulls of this rarity or better (5 = Legendary) are announced in world chat. */
+    'announce_crate_rarity' => 5,
+
     /* Gold <-> silver exchange between players (an order book). */
     'exchange' => [
         'fee_pct' => 0.02,           // taken from the silver the seller receives

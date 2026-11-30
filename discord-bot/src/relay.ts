@@ -1,13 +1,16 @@
 // Optional: mirror world chat and raid news into a Discord channel, using the
 // game's public websocket channels (no login needed for public channels).
 import * as PusherModule from 'pusher-js'
-import type { Client, TextChannel } from 'discord.js'
+import type { Client, EmbedBuilder, TextChannel } from 'discord.js'
 import { config } from './config.js'
-import { esc } from './render.js'
+import { esc, linkedItemEmbed } from './render.js'
 
-export function formatChat(m: { from: string | null; system: boolean; whisper: boolean; text: string }): string | null {
+export function formatChat(m: { from: string | null; system: boolean; whisper: boolean; text: string; item?: { name: string } | null }): string | null {
   if (m.whisper) return null // never relay private messages
-  return m.system ? `📣 ${esc(m.text)}` : `**${esc(m.from ?? '?')}**: ${esc(m.text)}`
+  if (!m.system) return `**${esc(m.from ?? '?')}**: ${esc(m.text)}`
+  // A linked item is bolded in the line; its card follows as an embed.
+  const text = esc(m.text)
+  return `📣 ${m.item ? text.replace(esc(m.item.name), `**${esc(m.item.name)}**`) : text}`
 }
 
 export function startRelay(client: Client) {
@@ -22,13 +25,14 @@ export function startRelay(client: Client) {
     enabledTransports: ['ws', 'wss'],
     cluster: '',
   })
-  const send = async (text: string) => {
+  const send = async (text: string, embeds: EmbedBuilder[] = []) => {
     const channel = (await client.channels.fetch(config.relayChannelId!).catch(() => null)) as TextChannel | null
-    await channel?.send({ content: text.slice(0, 1900), allowedMentions: { parse: [] } }).catch((e) => console.error('relay:', e.message))
+    if (!channel) console.error(`relay: cannot see channel ${config.relayChannelId}`)
+    await channel?.send({ content: text.slice(0, 1900), embeds, allowedMentions: { parse: [] } }).catch((e) => console.error('relay:', e.message))
   }
   pusher.subscribe('chat.world').bind('chat.message', (m: any) => {
     const line = formatChat(m)
-    if (line) void send(line)
+    if (line) void send(line, m.item ? [linkedItemEmbed(m.item)] : [])
   })
   console.log(`Relaying world chat to channel ${config.relayChannelId}`)
 }

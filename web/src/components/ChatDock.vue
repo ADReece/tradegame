@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePlayers } from '../stores/players'
 import Icon from './Icon.vue'
+import ItemTag from './ItemTag.vue'
 import { ApiError, get, post } from '../api/client'
 import { realtime } from '../realtime'
 import { useSession } from '../stores/session'
@@ -31,6 +32,21 @@ function localStore(k: string, v?: string): string | null {
 const visible = computed(() => (filter.value === 'whisper' ? messages.value.filter((m) => m.whisper) : messages.value))
 const unread = computed(() => messages.value.filter((m) => m.id > seen.value && m.from !== session.user?.name))
 const unreadWhispers = computed(() => unread.value.some((m) => m.whisper))
+// An announcement's text split around the linked player and item names.
+type Part = { kind: 'text' | 'player' | 'item'; text: string }
+function parts(m: ChatMessage): Part[] {
+  let out: Part[] = [{ kind: 'text', text: m.text }]
+  const link = (name: string | null | undefined, kind: Part['kind']) => {
+    if (!name) return
+    out = out.flatMap((p) => {
+      const i = p.kind === 'text' ? p.text.indexOf(name) : -1
+      return i < 0 ? [p] : [{ kind: 'text', text: p.text.slice(0, i) }, { kind, text: name }, { kind: 'text', text: p.text.slice(i + name.length) }]
+    })
+  }
+  link(m.item?.name, 'item')
+  link(m.about, 'player')
+  return out.filter((p) => p.text !== '')
+}
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 function add(list: ChatMessage[]) {
@@ -150,7 +166,8 @@ onUnmounted(() => {
       <ol ref="log" class="chat-log" aria-live="polite">
         <li v-for="m in visible" :key="m.id" :class="['chat-msg', { 'is-system': m.system, 'is-whisper': m.whisper, 'is-mine': m.from === session.user?.name }]">
           <time>{{ hhmm(m.sent_at) }}</time>
-          <template v-if="m.system"> {{ m.text }}</template>
+          <template v-if="m.system && (m.item || m.about)">{{ ' ' }}<template v-for="(p, i) in parts(m)" :key="i"><ItemTag v-if="p.kind === 'item' && m.item" :item="m.item" floating /><button v-else-if="p.kind === 'player'" type="button" class="chat-name" @click.stop="players.openMenu(p.text, $event)">{{ p.text }}</button><template v-else>{{ p.text }}</template></template></template>
+          <template v-else-if="m.system"> {{ m.text }}</template>
           <template v-else-if="m.whisper">
             <span class="chat-dir">{{ m.from === session.user?.name ? ' To ' : ' From ' }}</span>
             <button type="button" class="chat-name" @click.stop="players.openMenu((m.from === session.user?.name ? m.to : m.from)!, $event)">{{ m.from === session.user?.name ? m.to : m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
