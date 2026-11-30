@@ -24,6 +24,7 @@ class ShopAndCratesTest extends TestCase
     public function test_opening_a_crate_needs_a_key_and_awards_from_its_pool(): void
     {
         $c = $this->player();
+        $c->inventory()->whereIn('item_id', [Item::idByKey('key_cache'), Item::idByKey('crate_hunter')])->delete(); // start without the starter pack's crates and keys
         $crate = $this->give($c, 'crate_hunter', 2);
         $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Cache Key'));
         $this->give($c, 'key_cache');

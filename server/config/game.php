@@ -82,6 +82,8 @@ return [
         'bronze_shield' => 1,
         'bronze_armour' => 1,
         'potion_hp' => 3,
+        'key_cache' => 2,
+        'crate_hunter' => 2,
     ],
 
     /* Crates: guaranteed Legendary+ after this many openings without one. */
