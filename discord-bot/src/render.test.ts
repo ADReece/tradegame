@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bar, esc, logText, itemLine } from './render.js'
+import { bar, crateEmbed, esc, logText, itemLine } from './render.js'
 import { formatChat } from './relay.js'
 import { safely } from './respond.js'
 import { GameError } from './api.js'
@@ -22,6 +22,20 @@ describe('render', () => {
   })
   it('describes items', () => {
     expect(itemLine({ name: 'Iron Sword', slot: 1, rarity: 1, rarity_name: 'Common', slot_name: 'Weapon', atk: 6, def: 1, hp: 0 }, 2)).toBe('🗡️ **Iron Sword** ×2 · Common Weapon · +6 atk, +1 def')
+  })
+})
+
+describe('crates', () => {
+  const pet = { id: 1, name: 'Sunfire Fox', rarity: 5, rarity_name: 'Legendary', slot: 4, slot_name: 'Pet', atk: 5, def: 5, hp: 40, effect_lines: ['+15% silver from hunts'] }
+  const pin = { id: 2, name: 'Cracked Mirror', rarity: 2, rarity_name: 'Uncommon', slot: 6, slot_name: 'Trinket', atk: 0, def: 0, hp: 0, effect_lines: [] }
+  it('lists every prize, grouped and rarest first', () => {
+    const e = crateEmbed({ item: pet, items: [pin, pet, pin], pity: 0, pity_max: 40, crates_left: 2, keys_left: 1 }).toJSON()
+    expect(e.title).toBe('📦 Opened 3: best was Sunfire Fox!')
+    expect(e.fields?.[0].value.split('\n')).toEqual(['🐾 **Sunfire Fox** · Legendary Pet · +5 atk, +5 def, +40 hp', '💍 **Cracked Mirror** ×2 · Uncommon Trinket'])
+    expect(e.footer?.text).toBe('Pity 0/40 · 2 crates and 1 keys left')
+  })
+  it('a single crate has no list', () => {
+    expect(crateEmbed({ item: pin, items: [pin], pity: 3, pity_max: 40 }).toJSON().fields).toBeUndefined()
   })
 })
 

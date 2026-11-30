@@ -38,36 +38,55 @@ class CrateService
         return $out;
     }
 
-    public function open(Character $c, Item $crate): array
+    /** Most crates that can be opened in one go. */
+    public const MAX_OPEN = 50;
+
+    /**
+     * Opens $quantity crates of one kind, one after another (pity updates
+     * between each). Returns every prize, the best one, and a reel that
+     * lands on the best prize for clients to animate.
+     */
+    public function open(Character $c, Item $crate, int $quantity = 1): array
     {
         $tier = $crate->crateTier() ?? throw new GameException('That is not a crate.');
         $keyId = Item::idByKey('key_cache');
+        $quantity = max(1, min(self::MAX_OPEN, $quantity));
 
-        return $this->characters->locked($c, function (Character $c) use ($crate, $tier, $keyId) {
-            if (! $this->inventory->has($c, $crate->id)) {
+        return $this->characters->locked($c, function (Character $c) use ($crate, $tier, $keyId, $quantity) {
+            $crates = $c->quantityOf($crate->id);
+            $keys = $c->quantityOf($keyId);
+            if ($crates < 1) {
                 throw new GameException('You do not have that crate.');
             }
-            if (! $this->inventory->has($c, $keyId)) {
+            if ($keys < 1) {
                 throw new GameException('You need a Cache Key to open a crate. Keys are sold in the shop for gold.');
             }
-            $rarity = $this->balance->rollCrateRarity($tier, $c->crate_pity);
-            $pool = collect();
-            for ($r = $rarity; $r >= 2 && $pool->isEmpty(); $r--) {
-                $pool = $this->pool($tier, $r);
+            if ($quantity > min($crates, $keys)) {
+                throw new GameException("You can open at most ".min($crates, $keys)." (you have $crates ".($crates === 1 ? 'crate' : 'crates')." and $keys ".($keys === 1 ? 'key' : 'keys').').');
             }
-            if ($pool->isEmpty()) {
-                throw new GameException('The crate is empty. Tell the game master.');
-            }
-            $won = $this->balance->rng()->pick($pool->all());
 
-            $this->inventory->take($c, $crate->id);
-            $this->inventory->take($c, $keyId);
-            $this->inventory->give($c, $won->id);
-            $c->crate_pity = $won->rarity >= 5 ? 0 : $c->crate_pity + 1;
+            $prizes = [];
+            for ($n = 0; $n < $quantity; $n++) {
+                $rarity = $this->balance->rollCrateRarity($tier, $c->crate_pity);
+                $pool = collect();
+                for ($r = $rarity; $r >= 2 && $pool->isEmpty(); $r--) {
+                    $pool = $this->pool($tier, $r);
+                }
+                if ($pool->isEmpty()) {
+                    throw new GameException('The crate is empty. Tell the game master.');
+                }
+                $won = $this->balance->rng()->pick($pool->all());
+                $this->inventory->take($c, $crate->id);
+                $this->inventory->take($c, $keyId);
+                $this->inventory->give($c, $won->id);
+                $c->crate_pity = $won->rarity >= 5 ? 0 : $c->crate_pity + 1;
+                CrateOpening::create(['character_id' => $c->id, 'crate_item_id' => $crate->id, 'item_id' => $won->id, 'rarity' => $won->rarity]);
+                $prizes[] = $won;
+            }
             $c->save();
-            CrateOpening::create(['character_id' => $c->id, 'crate_item_id' => $crate->id, 'item_id' => $won->id, 'rarity' => $won->rarity]);
 
-            // A reel for clients to animate: filler weighted like real odds, the prize at a fixed index.
+            // The reel lands on the best prize: filler weighted like the real odds.
+            $best = collect($prizes)->sortByDesc('rarity')->first();
             $all = $this->pool($tier);
             $reel = [];
             for ($i = 0; $i < 60; $i++) {
@@ -76,9 +95,13 @@ class CrateService
                 $reel[] = $this->balance->rng()->pick(($candidates->isEmpty() ? $all : $candidates)->all());
             }
             $index = 52;
-            $reel[$index] = $won;
+            $reel[$index] = $best;
 
-            return ['item' => $won, 'reel' => $reel, 'index' => $index, 'pity' => $c->crate_pity, 'pity_max' => config('game.pity_threshold')];
+            return [
+                'item' => $best, 'items' => $prizes, 'reel' => $reel, 'index' => $index,
+                'pity' => $c->crate_pity, 'pity_max' => config('game.pity_threshold'),
+                'crates_left' => $crates - $quantity, 'keys_left' => $keys - $quantity,
+            ];
         });
     }
 

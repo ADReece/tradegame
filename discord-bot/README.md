@@ -22,8 +22,8 @@ same button, or confirms who you are playing as.
 | `/use item` | Equip gear or drink a potion (autocomplete) |
 | `/unequip slot`, `/salvage item [quantity]` | Manage gear, turn it into dust |
 | `/train stat` | Train with the Sensei |
-| `/shop`, `/buy item [quantity]` | Gold shop and merchant (autocomplete) |
-| `/open crate` | Open a crate with a Cache Key |
+| `/shop`, `/buy item [quantity]` | Gold shop (keys, energy potions) and merchant (health potions). Crates aren't sold. |
+| `/open crate [quantity]` | Open up to 50 crates at once (one Cache Key each); best prize first, then everything you got |
 | `/ranks`, `/attack player` | Blood Ranks; attack results are posted publicly |
 | `/raid` | World boss and live raid events, with **Strike** buttons |
 | `/auctions [search] [sort]`, `/buyout id`, `/bid id amount` | Auction house |

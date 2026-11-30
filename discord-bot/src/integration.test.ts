@@ -29,12 +29,11 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
   })
   // The live tests share one account, so later runs may have used up its crates, keys and energy.
   it('opens a crate via autocomplete (or explains why not)', async () => {
-    const crates = await complete('open', 'hunter')
+    const crates = await complete('open', '')
     if (!crates.length) return
-    expect(crates[0].name).toMatch(/^Hunter's Cache ×\d/)
-    const r = await run('open', { crate: crates[0].value })
-    if (r.embeds?.length) expect(r.embeds[0].toJSON().title).toMatch(/^📦 You got /)
-    else expect(r.content).toMatch(/^⚠️ .*Cache Key/)
+    const r = await run('open', { crate: crates[0].value, quantity: 2 })
+    if (r.embeds?.length) expect(r.embeds[0].toJSON().title).toMatch(/^📦 Opened 2: best was /)
+    else expect(r.content).toMatch(/^⚠️ .*(Cache Key|at most)/)
   })
   it('lists inventory with bound markers and the shop', async () => {
     expect((await run('inventory')).embeds?.[0].toJSON().title).toBe('Inventory')

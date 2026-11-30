@@ -34,17 +34,24 @@ class CrateController extends Controller
         ]);
     }
 
-    /** Open a crate with a Cache Key. Returns the prize and a reel to animate. */
+    /**
+     * Open crates with Cache Keys (one key per crate). ?quantity= opens up to
+     * 50 at once. Returns every prize, the best one, and a reel that lands on it.
+     */
     public function open(Request $request, Item $item): JsonResponse
     {
-        $r = $this->crates->open($this->character($request), $item);
+        $data = $request->validate(['quantity' => ['sometimes', 'integer', 'min:1', 'max:'.CrateService::MAX_OPEN]]);
+        $r = $this->crates->open($this->character($request), $item, (int) ($data['quantity'] ?? 1));
 
         return $this->result($request, [
             'item' => new ItemResource($r['item']),
+            'items' => ItemResource::collection($r['items']),
             'reel' => ItemResource::collection($r['reel']),
             'index' => $r['index'],
             'pity' => $r['pity'],
             'pity_max' => $r['pity_max'],
+            'crates_left' => $r['crates_left'],
+            'keys_left' => $r['keys_left'],
         ]);
     }
 

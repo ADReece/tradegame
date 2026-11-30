@@ -35,3 +35,25 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .o-win { background: var(--r2); } .o-draw { background: #8a93a6; } .o-loss { background: var(--danger); }
 .v-good { color: var(--r2); } .v-warn { color: var(--accent); } .v-bad { color: var(--danger); }
 .stakes { display: grid; gap: 4px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }
+
+/* Side menu: shops, reference and account sit together at the bottom. */
+.nav-bottom { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: 10px; border-top: 1px solid var(--line); }
+.nav-bottom .logout { margin-top: 4px; }
+.nav-glyph { width: 1.15em; text-align: center; color: var(--muted); }
+
+/* Crate opener */
+.crate-opener { width: min(760px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; border-top: 3px solid var(--rc); }
+.crate-opener h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+.crate-opener .reel { margin: 10px 0; }
+.crate-counts { gap: 14px; }
+.crate-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.skip-toggle { margin-left: auto; }
+.icon-btn { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; cursor: pointer; font-size: 1rem; }
+.icon-btn:hover { border-color: var(--accent); }
+.prize-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; margin-top: 10px; }
+.prize { display: flex; align-items: center; gap: 8px; background: #0b0d12; border: 1px solid var(--line); border-left: 3px solid var(--rc); border-radius: 8px; padding: 6px 8px; font-size: .88rem; }
+.prize .art { width: 28px; height: 28px; }
+.crate-odds { margin-top: 14px; }
+.crate-odds summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+@media (max-width: 560px) { .skip-toggle { margin-left: 0; width: 100%; } }
+.crate-opener .card-head .row { flex-wrap: nowrap; }

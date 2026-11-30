@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, esc, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed } from './render.js'
+import { characterEmbed, crateEmbed, esc, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -162,16 +162,13 @@ export const commands: Command[] = [
     },
   },
   {
-    data: new SlashCommandBuilder().setName('open').setDescription('Open a crate with a Cache Key')
-      .addStringOption((o) => o.setName('crate').setDescription('Crate').setRequired(true).setAutocomplete(true)),
+    data: new SlashCommandBuilder().setName('open').setDescription('Open crates with Cache Keys (one key each)')
+      .addStringOption((o) => o.setName('crate').setDescription('Crate').setRequired(true).setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('How many to open (default 1, up to 50)').setMinValue(1).setMaxValue(50)),
     autocomplete: async (ctx, f) => filterItems(await inventory(ctx), f.value, (i) => i.slot === 7).map(({ item, quantity }) => choice(`${item.name} ×${quantity}`, String(item.id))),
     run: async (ctx, o) => {
-      const r = await ctx.api.call(ctx.discordId, 'POST', `/crates/${Number(o.crate)}/open`)
-      const it = r.item
-      return {
-        embeds: [new EmbedBuilder().setTitle(`📦 You got ${it.name}!`).setColor([0x8a93a6, 0xb8c0cc, 0x3ddc84, 0x3b9eff, 0xa970ff, 0xff9f1c, 0xff3b5c][it.rarity]).setDescription(`${it.rarity_name} ${it.slot_name}\n${it.effect_lines.join('\n')}`).setFooter({ text: `Pity ${r.pity}/${r.pity_max}` })],
-        ephemeral: true,
-      }
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/crates/${Number(o.crate)}/open`, { quantity: o.quantity ?? 1 })
+      return { embeds: [crateEmbed(r)], ephemeral: true }
     },
   },
   {

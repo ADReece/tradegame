@@ -67,7 +67,7 @@ class ContentSeeder extends Seeder
         $item(['name' => "Hunter's Cache", 'key' => 'crate_hunter', 'rarity' => 2, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Dropped by creatures below level 25. Pets and trinkets inside.', 'source' => 'none']);
         $item(['name' => "Warlord's Cache", 'key' => 'crate_warlord', 'rarity' => 3, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Dropped by creatures of level 25 to 59. Better odds, more exclusives.', 'source' => 'none']);
         $item(['name' => 'Voidbound Cache', 'key' => 'crate_void', 'rarity' => 4, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Dropped by creatures of level 60 and above, and by raids.', 'source' => 'none']);
-        $item(['name' => 'Gilded Cache', 'key' => 'crate_gilded', 'rarity' => 5, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Sold in the shop and won by top raiders. The best odds of any crate.', 'source' => 'none']);
+        $item(['name' => 'Gilded Cache', 'key' => 'crate_gilded', 'rarity' => 5, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Won by top raiders. The best odds of any crate.', 'source' => 'none']);
 
         // ===========================================================================
         // Gear: 13 tiers, generated from the balance curves
