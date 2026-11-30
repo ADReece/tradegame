@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bar, crateEmbed, esc, logText, itemLine } from './render.js'
 import { formatChat } from './relay.js'
+import { attackedMessage } from './alerts.js'
 import { safely } from './respond.js'
 import { GameError } from './api.js'
 
@@ -55,5 +56,22 @@ describe('errors', () => {
   it('offers a link button when the Discord account is not linked', async () => {
     const r = await safely(async () => { throw new GameError(403, 'not linked', 'https://game.example/login?discord=1') })
     expect(r.components?.[0].toJSON().components[0]).toMatchObject({ url: 'https://game.example/login?discord=1' })
+  })
+})
+
+describe('attack alerts', () => {
+  const a = { id: 1, attacker: 'Bully', attacker_level: 10, outcome: 'lost', silver: 150, rating_change: -12, was_revenge: false, revenge_until: new Date(Date.now() + 600_000).toISOString(), revenge_atk_pct: 10 }
+  it('DMs the result with counter-attack buttons while revenge is open', () => {
+    const m = attackedMessage(a)
+    const e = m.embeds[0].toJSON()
+    expect(e.title).toBe('⚔️ Bully attacked you')
+    expect(e.description).toContain('-150')
+    expect(e.fields?.[0].name).toBe('Revenge')
+    expect(m.components[0].toJSON().components.map((b: any) => b.custom_id)).toEqual(['attack:Bully', 'preview:Bully'])
+  })
+  it('has no buttons once revenge is gone', () => {
+    const m = attackedMessage({ ...a, revenge_until: null, outcome: 'won', rating_change: 12 })
+    expect(m.components).toEqual([])
+    expect(m.embeds[0].toJSON().description).toContain('beat them off')
   })
 })

@@ -8,7 +8,7 @@ import { usePlayers } from '../stores/players'
 import { timeAgo, timeUntil } from '../format'
 import type { Player } from '../api/types'
 
-interface Attack { id: number; attacker: string; defender: string; you_attacked: boolean; outcome: 'won' | 'lost' | 'draw'; silver: number; rating_change: number; at: string }
+interface Attack { id: number; attacker: string; defender: string; you_attacked: boolean; outcome: 'won' | 'lost' | 'draw'; silver: number; rating_change: number; at: string; was_revenge: boolean; revenge_until: string | null }
 const players = usePlayers()
 const tab = ref<'ranks' | 'log'>('ranks')
 const list = ref<Player[]>([])
@@ -43,12 +43,13 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
     <p v-if="!attacks.length" class="muted">No fights yet.</p>
     <table v-else class="data">
       <tr v-for="a in attacks" :key="a.id">
-        <td v-if="a.you_attacked">You attacked <PlayerName :name="a.defender" /></td>
-        <td v-else><PlayerName :name="a.attacker" /> attacked you</td>
+        <td v-if="a.you_attacked">You {{ a.was_revenge ? 'took revenge on' : 'attacked' }} <PlayerName :name="a.defender" /></td>
+        <td v-else><PlayerName :name="a.attacker" /> {{ a.was_revenge ? 'took revenge on you' : 'attacked you' }}</td>
         <td><b :class="{ win: a.outcome === 'won', loss: a.outcome === 'lost' }">{{ a.outcome }}</b></td>
         <td class="num"><Icon name="silver" /> {{ a.outcome === 'lost' ? '-' : '+' }}{{ a.silver }}</td>
         <td class="num">{{ a.rating_change > 0 ? '+' : '' }}{{ a.rating_change }}</td>
         <td class="muted small">{{ timeAgo(a.at) }}</td>
+        <td><button v-if="a.revenge_until && timeUntil(a.revenge_until) !== 'now'" class="btn btn-danger btn-sm" :title="'Revenge ends in ' + timeUntil(a.revenge_until)" @click="players.previewAttack(a.attacker)">Revenge</button></td>
       </tr>
     </table>
   </div>

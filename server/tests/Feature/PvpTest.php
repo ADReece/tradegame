@@ -2,6 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Events\PlayerAttacked;
+use App\Models\AttackLog;
+use App\Models\User;
+use App\Services\Game\CharacterService;
+use Illuminate\Broadcasting\BroadcastManager;
+use Illuminate\Support\Facades\Event;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class PvpTest extends TestCase
@@ -92,7 +99,7 @@ class PvpTest extends TestCase
     public function test_new_players_start_shielded_and_attacking_drops_your_shield(): void
     {
         $res = $this->postJson('/api/v1/auth/register', ['name' => 'Newbie', 'email' => 'newbie@example.test', 'password' => 'secret-pass-1', 'device_name' => 'cli'])->assertCreated();
-        $newbie = \App\Models\User::where('name', 'Newbie')->first()->character;
+        $newbie = User::where('name', 'Newbie')->first()->character;
         $this->assertTrue($newbie->isShielded());
         $this->assertEqualsWithDelta(48 * 3600, now()->diffInSeconds($newbie->shield_until), 60);
 
@@ -109,7 +116,78 @@ class PvpTest extends TestCase
 
     public function test_bots_do_not_get_a_new_player_shield(): void
     {
-        $bot = \App\Models\User::factory()->create(['is_bot' => true]);
-        $this->assertNull(app(\App\Services\Game\CharacterService::class)->createFor($bot)->shield_until);
+        $bot = User::factory()->create(['is_bot' => true]);
+        $this->assertNull(app(CharacterService::class)->createFor($bot)->shield_until);
+    }
+
+    public function test_defenders_are_notified_and_can_take_revenge_once(): void
+    {
+        Event::fake([PlayerAttacked::class]);
+        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 0], 'Bully');
+        $d = $this->player(['level' => 10, 'silver' => 1000, 'atk' => 100, 'def' => 50], 'Victim');
+        $this->actingAsPlayer($a)->postJson('/api/v1/players/Victim/attack')->assertOk()->assertJsonPath('outcome', 'win');
+
+        // A live alert and a system whisper in chat.
+        Event::assertDispatched(PlayerAttacked::class, function ($e) use ($d) {
+            $p = $e->broadcastWith();
+
+            return $e->log->defender_id === $d->id && $p['outcome'] === 'lost' && $p['revenge_until'] !== null && $p['attacker'] === 'Bully';
+        });
+        $this->assertDatabaseHas('chat_messages', ['recipient_id' => $d->user_id, 'sender_id' => null]);
+
+        // The victim lost, so they're shielded, but revenge works through shields both ways.
+        $this->assertTrue($d->fresh()->isShielded());
+        $this->actingAsPlayer($d->fresh())->getJson('/api/v1/revenge')->assertOk()->assertJsonCount(1, 'attacks')->assertJsonPath('attacks.0.attacker', 'Bully');
+        $this->getJson('/api/v1/attacks')->assertJsonPath('attacks.0.revenge_until', fn ($v) => $v !== null);
+        $p = $this->getJson('/api/v1/players/Bully/preview')->assertOk()->assertJsonPath('revenge.atk_pct', 10);
+        $this->assertNotNull($p->json('revenge.until'));
+        $this->assertSame($p->json('them.def'), $p->json('them_fighting_def')); // no +20% defending bonus
+        $this->assertSame((int) round($p->json('you.atk') * 1.1), $p->json('you_fighting_atk'));
+
+        // A third player sees Bully as a normal defender.
+        $other = $this->player(['level' => 10], 'Bystander');
+        $q = $this->actingAsPlayer($other)->getJson('/api/v1/players/Bully/preview')->assertJsonPath('revenge', null);
+        $this->assertSame((int) round($q->json('them.def') * 1.2), $q->json('them_fighting_def'));
+        $this->assertSame($q->json('you.atk'), $q->json('you_fighting_atk'));
+
+        $d->refresh()->update(['hp' => $d->max_hp]); // patched up after the beating
+        $res = $this->actingAsPlayer($d->fresh())->postJson('/api/v1/players/Bully/attack');
+        $log = $res->assertOk()->json('log');
+        $this->assertTrue(collect($log)->contains(fn ($e) => ($e['data']['revenge'] ?? false) === true));
+        $this->getJson('/api/v1/revenge')->assertJsonCount(0, 'attacks');
+        $this->getJson('/api/v1/players/Bully/preview')->assertJsonPath('revenge', null);
+        $this->assertDatabaseHas('attack_logs', ['attacker_id' => $d->id, 'defender_id' => $a->id, 'revenge_of_id' => AttackLog::where('attacker_id', $a->id)->value('id')]);
+    }
+
+    public function test_revenge_expires_and_bots_get_no_window(): void
+    {
+        Event::fake([PlayerAttacked::class]);
+        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10], 'Raider');
+        $this->player(['level' => 10, 'atk' => 50, 'def' => 50], 'Target');
+        $this->actingAsPlayer($a)->postJson('/api/v1/players/Target/attack')->assertOk();
+        $this->travel(11)->minutes();
+        $target = User::where('name', 'Target')->first()->character;
+        $this->actingAsPlayer($target)->getJson('/api/v1/revenge')->assertJsonCount(0, 'attacks');
+        $this->getJson('/api/v1/players/Raider/preview')->assertJsonPath('revenge', null);
+
+        $botUser = User::factory()->create(['is_bot' => true, 'name' => 'BotDummy']);
+        $bot = app(CharacterService::class)->createFor($botUser);
+        $bot->forceFill(['level' => 10, 'atk' => 10, 'def' => 10])->save();
+        Event::fake([PlayerAttacked::class]);
+        $this->actingAsPlayer($a->fresh())->postJson('/api/v1/players/BotDummy/attack')->assertOk();
+        Event::assertNotDispatched(PlayerAttacked::class);
+        $this->assertNull(AttackLog::where('defender_id', $bot->id)->value('revenge_until'));
+    }
+
+    public function test_only_the_bot_token_may_listen_for_discord_alerts(): void
+    {
+        // The null broadcaster used in tests lets everyone in; check with Reverb's rules.
+        config(['broadcasting.default' => 'reverb', 'broadcasting.connections.reverb.key' => 'k', 'broadcasting.connections.reverb.secret' => 's', 'broadcasting.connections.reverb.app_id' => '1']);
+        app(BroadcastManager::class)->forgetDrivers();
+        require base_path('routes/channels.php');
+        $p = $this->player([], 'Plain');
+        $this->actingAsPlayer($p)->postJson('/api/broadcasting/auth', ['socket_id' => '1.1', 'channel_name' => 'private-discord.alerts'])->assertForbidden();
+        Sanctum::actingAs($p->user, ['discord:act']);
+        $this->postJson('/api/broadcasting/auth', ['socket_id' => '1.1', 'channel_name' => 'private-discord.alerts'])->assertOk();
     }
 }

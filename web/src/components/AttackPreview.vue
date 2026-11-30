@@ -10,7 +10,7 @@ import type { GearSlot, Item } from '../api/types'
 
 interface Fighter { name: string; level: number; rating: number; is_bot: boolean; hp: number; max_hp: number; atk: number; def: number; base: { atk: number; def: number; max_hp: number }; gear: Record<GearSlot, Item | null>; effect_lines: string[]; shielded: boolean }
 interface Chances { hit: number; dodge: number; parry: number; block: number }
-interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; combat: { you: Chances; them: Chances }; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null; your_shield_until: string | null }
+interface Preview { you: Fighter; them: Fighter; them_fighting_def: number; you_fighting_atk: number; revenge: { until: string; atk_pct: number } | null; combat: { you: Chances; them: Chances }; odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }; stakes: { win: { silver: number; rating: number }; loss: { silver: number; rating: number } }; energy_cost: number; can_attack: boolean; reason: string | null; your_shield_until: string | null }
 
 const props = defineProps<{ name: string; busy?: boolean }>()
 const emit = defineEmits<{ attack: []; close: [] }>()
@@ -34,8 +34,8 @@ const rows = computed(() => {
   return [
     { label: 'Level', icon: 'xp', a: you.level, b: them.level },
     { label: 'Health', icon: 'hp', a: you.hp, b: them.hp, sub: [you.max_hp, them.max_hp] },
-    { label: 'Attack', icon: 'atk', a: you.atk, b: them.atk },
-    { label: 'Defence', icon: 'def', a: you.def, b: p.value.them_fighting_def, note: `${them.def} +20% defending` },
+    { label: 'Attack', icon: 'atk', a: p.value.you_fighting_atk, b: them.atk, note: p.value.revenge ? `${you.atk} +${p.value.revenge.atk_pct}% revenge` : undefined },
+    { label: 'Defence', icon: 'def', a: you.def, b: p.value.them_fighting_def, note: p.value.revenge ? 'no defending bonus' : `${them.def} +20% defending` },
     { label: 'Rating', icon: 'rating', a: you.rating, b: them.rating },
   ]
 })
@@ -59,9 +59,10 @@ const verdict = computed(() => {
 <template>
   <div class="modal-scrim" @click.self="emit('close')">
     <div class="card modal attack-preview" role="dialog" :aria-label="`Attack ${name}?`">
-      <div class="card-head"><h2>Attack {{ name }}?</h2><button class="chat-close" aria-label="Close" @click="emit('close')">×</button></div>
+      <div class="card-head"><h2>{{ p?.revenge ? 'Revenge on' : 'Attack' }} {{ name }}?</h2><button class="chat-close" aria-label="Close" @click="emit('close')">×</button></div>
       <p v-if="!p" class="muted">Sizing them up…</p>
       <template v-else>
+        <p v-if="p.revenge" class="small revenge-note"><Icon name="skull" /> <b>Revenge.</b> {{ p.them.name }} attacked you, so you strike back with +{{ p.revenge.atk_pct }}% attack and they lose their defending bonus. Ends in {{ timeUntil(p.revenge.until) }}.</p>
         <div class="vs-head">
           <div><Sigil :name="p.you.name" /> <b>You</b></div>
           <div class="muted small">vs</div>
@@ -98,7 +99,7 @@ const verdict = computed(() => {
           <div>If you lose: <b class="loss"><Icon name="silver" /> {{ n(p.stakes.loss.silver) }}</b> · <b class="loss">{{ p.stakes.loss.rating }} rating</b></div>
         </div>
         <div class="row" style="margin-top: 12px">
-          <button class="btn btn-danger" :disabled="busy || !p.can_attack" @click="emit('attack')"><Icon name="skull" /> Attack ({{ p.energy_cost }} energy)</button>
+          <button class="btn btn-danger" :disabled="busy || !p.can_attack" @click="emit('attack')"><Icon name="skull" /> {{ p.revenge ? 'Counter-attack' : 'Attack' }} ({{ p.energy_cost }} energy)</button>
           <button class="btn btn-ghost" @click="emit('close')">Not now</button>
           <span v-if="!p.can_attack" class="muted small">{{ p.reason }}</span>
         </div>

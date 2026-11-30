@@ -21,6 +21,11 @@ final class Combatant
         return (int) ($this->effects[$key] ?? 0);
     }
 
+    public function withAtk(int $atk): self
+    {
+        return new self($this->name, $this->level, $atk, $this->def, $this->maxHp, $this->hp, $this->effects);
+    }
+
     public function withDef(int $def): self
     {
         return new self($this->name, $this->level, $this->atk, $def, $this->maxHp, $this->hp, $this->effects);

@@ -103,3 +103,13 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 
 .vs-combat td { padding-top: 3px; padding-bottom: 3px; }
 
+
+/* "You were attacked" alerts */
+.attack-alerts { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 55; width: min(420px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 8px; }
+.attack-alert { margin: 0; padding: 10px 12px; border-left: 3px solid var(--danger); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
+.attack-alert.aa-won { border-left-color: var(--r2); }
+.attack-alert.aa-draw { border-left-color: var(--accent); }
+.aa-head { display: flex; align-items: center; gap: 6px; }
+.aa-head .chat-close { margin-left: auto; }
+.attack-alert .row { gap: 8px; align-items: center; flex-wrap: wrap; }
+.revenge-note { border: 1px solid var(--danger); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
