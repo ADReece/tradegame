@@ -957,10 +957,13 @@ function raid_event_spawn(string $kind, int $start, int $end): ?array
     // Sized purely from expected damage, so it takes about $ev['raiders'] typical players.
     $hp = max(500, (int)round($strike * $ev['strikes'] * $ev['raiders']));
 
-    db_exec(
+    $created = db_exec(
         "INSERT IGNORE INTO raids (kind, scheduled_for, boss_eid, max_hp, hp, started_at, ends_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
         [$kind, $slot, (int)$boss['eid'], $hp, $hp, $slot, gmdate('Y-m-d H:i:s', $end)]
     );
+    if ($created) {
+        chat_system('⚔ ' . $ev['label'] . ' has begun: ' . $boss['name'] . ' (Lv ' . $boss['level'] . ') has appeared! You have ' . $ev['minutes'] . ' minutes to bring it down.');
+    }
     return db_row('SELECT * FROM raids WHERE kind = ? AND scheduled_for = ?', [$kind, $slot]);
 }
 
@@ -1080,6 +1083,10 @@ function raid_finish(int $raidId): void
         }
     }
     log_line('<b>The ' . enemy_tag($boss) . ' has been slain!</b> Rewards have been handed out to every raider.', 'win');
+    if ($raid['kind'] !== 'world') {
+        $top = $rows ? (string)db_val('SELECT name FROM players WHERE pid = ?', [(int)$rows[0]['pid']]) : '';
+        chat_system('🏆 ' . raid_label($raid) . ': ' . $boss['name'] . ' has been slain by ' . count($rows) . ' ' . (count($rows) === 1 ? 'raider' : 'raiders') . ($top !== '' ? '. Top damage: ' . $top . '.' : '.'));
+    }
 }
 
 // ===========================================================================
