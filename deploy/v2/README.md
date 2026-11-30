@@ -26,6 +26,7 @@ Required in `server/.env` (or the container environment):
 | `SANCTUM_STATEFUL_DOMAINS` | `<game host>` (add `:port` if not 80/443) |
 | `DB_*` | MariaDB 10.6+/MySQL 8. The user needs CREATE/ALTER for migrations. |
 | `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID/KEY/SECRET`, `REVERB_HOST/PORT/SCHEME` | Where the API reaches Reverb (internal) |
+| `REVERB_SERVER_HOST`, `REVERB_SERVER_PORT` | Where Reverb listens (Pi: `127.0.0.1`, `8097`; must match the nginx `/app/` proxy) |
 | `QUEUE_CONNECTION=database` | Broadcasts are queued; run a worker |
 | `SESSION_SECURE_COOKIE=true` | When served over HTTPS |
 | `DISCORD_CLIENT_ID/SECRET`, `DISCORD_REDIRECT_URI` | "Log in with Discord" (optional) |

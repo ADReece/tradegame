@@ -5,7 +5,8 @@ After=network.target mariadb.service
 [Service]
 User=www-data
 WorkingDirectory=/var/www/tradegame-v2/server
-ExecStart=/usr/bin/php artisan reverb:start --host=127.0.0.1 --port=8080
+# Listens on REVERB_SERVER_HOST:REVERB_SERVER_PORT from server/.env (e.g. 127.0.0.1:8097).
+ExecStart=/usr/bin/php artisan reverb:start
 Restart=always
 RestartSec=3
 
