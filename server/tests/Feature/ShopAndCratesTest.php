@@ -19,6 +19,8 @@ class ShopAndCratesTest extends TestCase
         $shop = $this->getJson('/api/v1/shop')->assertOk();
         $this->assertNotContains('potion_energy', collect($shop->json('merchant'))->pluck('item.key')->all());
         $this->assertFalse($shop->json('payments_enabled'));
+        $this->assertNotContains('crate_gilded', collect($shop->json('gold'))->pluck('item.key')->all(), 'crates are never sold');
+        $this->postJson('/api/v1/shop/gold', ['key' => 'crate_gilded', 'quantity' => 1])->assertJsonValidationErrors('key');
     }
 
     public function test_opening_a_crate_needs_a_key_and_awards_from_its_pool(): void
@@ -74,5 +76,21 @@ class ShopAndCratesTest extends TestCase
         $this->assertSame(500, (int) $c->fresh()->gold);
         $this->assertSame('paid', $order->fresh()->status);
         $this->assertTrue(ShopService::verifyStripeSignature($payload, $sig($payload), 'whsec_test'));
+    }
+
+    public function test_opening_several_crates_at_once(): void
+    {
+        $c = $this->player();  // starter pack: 2 bound Hunter's Caches + 2 bound keys
+        $crate = $this->give($c, 'crate_hunter', 4);
+        $this->give($c, 'key_cache', 3);
+        $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open", ['quantity' => 6])
+            ->assertUnprocessable()->assertJsonPath('message', 'You can open at most 5 (you have 6 crates and 5 keys).');
+        $res = $this->postJson("/api/v1/crates/{$crate->id}/open", ['quantity' => 5])->assertOk()
+            ->assertJsonCount(5, 'items')->assertJsonPath('crates_left', 1)->assertJsonPath('keys_left', 0);
+        $best = max(array_column($res->json('items'), 'rarity'));
+        $this->assertSame($best, $res->json('item.rarity'), 'the headline prize is the best one');
+        $this->assertSame($res->json('item.id'), $res->json('reel.52.id'));
+        $this->assertDatabaseCount('crate_openings', 5);
+        $this->postJson("/api/v1/crates/{$crate->id}/open", ['quantity' => 51])->assertJsonValidationErrors('quantity');
     }
 }

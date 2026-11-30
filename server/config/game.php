@@ -102,10 +102,10 @@ return [
     'salvage_dust' => [1 => 2, 2 => 5, 3 => 15, 4 => 50, 5 => 200, 6 => 600],
     'forge_cost' => [5 => 1200, 6 => 3500],
 
-    /* Gold shop: item key => [bundle size => gold]. Energy potions are gold-only. */
+    /* Gold shop: item key => [bundle size => gold]. Energy potions are gold-only.
+       Crates are never sold: they drop from hunting and raids. */
     'gold_prices' => [
         'key_cache' => [1 => 150, 5 => 650, 12 => 1400],
-        'crate_gilded' => [1 => 300, 3 => 800],
         'potion_energy' => [1 => 10, 5 => 45],
         'potion_energy_greater' => [1 => 25, 5 => 110],
     ],

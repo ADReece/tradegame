@@ -18,11 +18,13 @@ const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
 
+// Playing the game at the top; shops, reference and account at the bottom.
 const nav = [
   ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
-  ['/crates', 'Crates', 'crate'], ['/shop', 'Shop', 'gold'], ['/auctions', 'Auctions', 'gavel'], ['/training', 'Training', 'atk'],
-  ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'], ['/bestiary', 'Bestiary', 'book'],
+  ['/auctions', 'Auctions', 'gavel'], ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
 ] as const
+const navBottom = [['/merchant', 'Merchant', 'potion'], ['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
+const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
 watch(() => route.fullPath, () => (navOpen.value = false))
 
@@ -71,11 +73,14 @@ async function logout() {
     </header>
 
     <nav v-if="session.signedIn" id="sidenav" class="sidenav">
-      <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: route.path === to || (to !== '/' && route.path.startsWith(to)) }">
+      <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: isActive(to) }">
         <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span>
       </RouterLink>
-      <RouterLink to="/settings">⚙<span>Settings</span></RouterLink>
-      <a class="logout" href="#" @click.prevent="logout">Log out</a>
+      <div class="nav-bottom">
+        <RouterLink v-for="[to, label, ico] in navBottom" :key="to" :to="to" :class="{ active: isActive(to) }"><Icon :name="ico" /><span>{{ label }}</span></RouterLink>
+        <RouterLink to="/settings" :class="{ active: isActive('/settings') }"><span class="nav-glyph">⚙</span><span>Settings</span></RouterLink>
+        <a class="logout" href="#" @click.prevent="logout">Log out</a>
+      </div>
     </nav>
     <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
 
@@ -87,7 +92,7 @@ async function logout() {
     <nav v-if="session.signedIn" class="tabbar">
       <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span></RouterLink>
       <RouterLink to="/inventory"><Icon name="bag" /><span>Items</span></RouterLink>
-      <RouterLink to="/crates"><Icon name="crate" /><span>Crates</span></RouterLink>
+      <RouterLink to="/raids"><Icon name="boss" /><span>Raids</span></RouterLink>
       <RouterLink to="/ranks"><Icon name="skull" /><span>PvP</span></RouterLink>
       <button type="button" @click="navOpen = !navOpen"><Icon name="menu" /><span>More</span></button>
     </nav>

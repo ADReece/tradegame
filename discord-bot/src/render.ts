@@ -69,6 +69,26 @@ export function fightEmbed(r: any, title: string): EmbedBuilder {
   return new EmbedBuilder().setTitle(`${label}: ${title}`).setColor(colour).setDescription(logText(r.log))
 }
 
+/** Crate results: the best prize up top, then everything grouped, rarest first. */
+export function crateEmbed(r: any): EmbedBuilder {
+  const best = r.item
+  const items: any[] = r.items ?? [best]
+  const groups = new Map<number, { item: any; count: number }>()
+  for (const it of items) {
+    const g = groups.get(it.id)
+    if (g) g.count++
+    else groups.set(it.id, { item: it, count: 1 })
+  }
+  const list = [...groups.values()].sort((a, b) => b.item.rarity - a.item.rarity || a.item.name.localeCompare(b.item.name))
+  const embed = new EmbedBuilder()
+    .setTitle(items.length > 1 ? `📦 Opened ${items.length}: best was ${best.name}!` : `📦 You got ${best.name}!`)
+    .setColor(RARITY_COLOURS[best.rarity] ?? 0x8a93a6)
+    .setDescription(`${best.rarity_name} ${best.slot_name}${best.effect_lines.length ? '\n' + best.effect_lines.join('\n') : ''}`)
+    .setFooter({ text: `Pity ${r.pity}/${r.pity_max}${r.crates_left !== undefined ? ` · ${r.crates_left} crates and ${r.keys_left} keys left` : ''}` })
+  if (items.length > 1) embed.addFields({ name: 'Everything', value: list.map((g) => itemLine(g.item, g.count)).join('\n').slice(0, 1024) })
+  return embed
+}
+
 /** Side-by-side comparison shown before an attack. */
 export function previewEmbed(p: any): EmbedBuilder {
   const y = p.you, t = p.them
