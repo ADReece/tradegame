@@ -33,6 +33,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
         Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');
+        Route::get('players/{name}/preview', [V1\PlayerController::class, 'preview'])->name('players.preview');
         Route::post('players/{name}/attack', [V1\PlayerController::class, 'attack'])->name('players.attack');
         Route::get('attacks', [V1\PlayerController::class, 'attackLog'])->name('attacks');
 
