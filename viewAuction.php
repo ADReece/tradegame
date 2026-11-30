@@ -46,5 +46,5 @@ page_start($item['name']);
   </form>
   <?php elseif ((int)$a['pid'] === $pid): ?><p class="muted" style="margin-top:12px">This is your listing. <a href="manageAuctions.php">Manage it</a>.</p><?php endif; ?>
 </div>
-<a href="listAuctions.php">Back to auctions</a>
+<a href="<?= e(isset($_SERVER['HTTP_REFERER']) && str_contains($_SERVER['HTTP_REFERER'], 'listAuctions.php') ? 'listAuctions.php?' . (string)parse_url($_SERVER['HTTP_REFERER'], PHP_URL_QUERY) : 'listAuctions.php') ?>">Back to auctions</a>
 <?php page_end();

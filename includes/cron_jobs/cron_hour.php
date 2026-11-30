@@ -1,7 +1,8 @@
 <?php
 /**
  * Run hourly:  0 * * * * php /path/to/tradeGame/includes/cron_jobs/cron_hour.php
- * Wandering bots hunt and raid players; a world boss is spawned if none is active.
+ * Wandering bots hunt and raid players; a world boss is spawned if none is active;
+ * old chat messages are pruned.
  */
 require dirname(__DIR__) . '/bootstrap.php';
 if (!IS_CLI) exit('CLI only');
@@ -21,4 +22,5 @@ foreach ($bots as $bot) {
     }
 }
 $raid = raid_current();
-echo 'bots: ' . count($bots) . ', raid: ' . ($raid ? 'active #' . $raid['id'] : 'cooldown') . "\n";
+$pruned = chat_prune();
+echo 'bots: ' . count($bots) . ', raid: ' . ($raid ? 'active #' . $raid['id'] : 'cooldown') . ', chat pruned: ' . $pruned . "\n";

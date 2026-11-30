@@ -776,6 +776,58 @@ function auctions_open(?int $sellerPid = null): array
     return db_all('SELECT a.*, i.name AS item_name, i.rarity, p.name AS seller FROM auctions a JOIN items i ON i.id = a.iid JOIN players p ON p.pid = a.pid WHERE a.status < 2 ORDER BY a.date ASC');
 }
 
+/** Sort options for the auction browser: key => [label, ORDER BY]. */
+const AUCTION_SORTS = [
+    'ending'     => ['Ending soonest', 'DATE_ADD(a.date, INTERVAL a.dur HOUR) ASC'],
+    'newest'     => ['Newest', 'a.date DESC'],
+    'price_asc'  => ['Buyout: low to high', 'a.buyout ASC'],
+    'price_desc' => ['Buyout: high to low', 'a.buyout DESC'],
+    'bid_asc'    => ['Bid: low to high', 'a.bid ASC'],
+    'rarity'     => ['Rarity', 'i.rarity DESC, a.buyout ASC'],
+];
+
+/**
+ * Open auctions matching the browser filters.
+ *   $f: q (name contains), slot, rarity, max (buyout <=), usable (level), sort
+ * Returns [rows, total].
+ */
+function auctions_search(array $f, int $page = 1, int $perPage = 24): array
+{
+    $where = ['a.status < 2', 'DATE_ADD(a.date, INTERVAL a.dur HOUR) > NOW()'];
+    $args = [];
+    $q = trim((string)($f['q'] ?? ''));
+    if ($q !== '') {
+        $where[] = 'i.name LIKE ?';
+        $args[] = '%' . addcslashes($q, '%_\\') . '%';
+    }
+    if (!empty($f['slot']) && ctype_digit((string)$f['slot']) && isset(SLOT_NAMES[(int)$f['slot']])) {
+        $where[] = 'i.slot = ?';
+        $args[] = (int)$f['slot'];
+    }
+    if (isset($f['rarity']) && ctype_digit((string)$f['rarity']) && isset(RARITY_NAMES[(int)$f['rarity']])) {
+        $where[] = 'i.rarity = ?';
+        $args[] = (int)$f['rarity'];
+    }
+    if (!empty($f['max']) && (int)$f['max'] > 0) {
+        $where[] = 'a.buyout <= ?';
+        $args[] = (int)$f['max'];
+    }
+    if (!empty($f['usable'])) {
+        $where[] = '(i.useaction <> ? OR i.levelreq <= ?)';
+        $args[] = USE_WEAR;
+        $args[] = (int)$f['usable'];
+    }
+    $order = AUCTION_SORTS[$f['sort'] ?? ''][1] ?? AUCTION_SORTS['ending'][1];
+    $from = 'FROM auctions a JOIN items i ON i.id = a.iid JOIN players p ON p.pid = a.pid WHERE ' . implode(' AND ', $where);
+    $total = (int)db_val("SELECT COUNT(*) $from", $args);
+    $page = max(1, $page);
+    $rows = db_all(
+        "SELECT a.*, i.name AS item_name, i.rarity, i.slot, p.name AS seller $from ORDER BY $order, a.aid ASC LIMIT ? OFFSET ?",
+        array_merge($args, [$perPage, ($page - 1) * $perPage])
+    );
+    return [$rows, $total];
+}
+
 // ===========================================================================
 // Raids (world boss)
 // ===========================================================================
@@ -905,10 +957,13 @@ function raid_event_spawn(string $kind, int $start, int $end): ?array
     // Sized purely from expected damage, so it takes about $ev['raiders'] typical players.
     $hp = max(500, (int)round($strike * $ev['strikes'] * $ev['raiders']));
 
-    db_exec(
+    $created = db_exec(
         "INSERT IGNORE INTO raids (kind, scheduled_for, boss_eid, max_hp, hp, started_at, ends_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'active')",
         [$kind, $slot, (int)$boss['eid'], $hp, $hp, $slot, gmdate('Y-m-d H:i:s', $end)]
     );
+    if ($created) {
+        chat_system('⚔ ' . $ev['label'] . ' has begun: ' . $boss['name'] . ' (Lv ' . $boss['level'] . ') has appeared! You have ' . $ev['minutes'] . ' minutes to bring it down.');
+    }
     return db_row('SELECT * FROM raids WHERE kind = ? AND scheduled_for = ?', [$kind, $slot]);
 }
 
@@ -1028,6 +1083,10 @@ function raid_finish(int $raidId): void
         }
     }
     log_line('<b>The ' . enemy_tag($boss) . ' has been slain!</b> Rewards have been handed out to every raider.', 'win');
+    if ($raid['kind'] !== 'world') {
+        $top = $rows ? (string)db_val('SELECT name FROM players WHERE pid = ?', [(int)$rows[0]['pid']]) : '';
+        chat_system('🏆 ' . raid_label($raid) . ': ' . $boss['name'] . ' has been slain by ' . count($rows) . ' ' . (count($rows) === 1 ? 'raider' : 'raiders') . ($top !== '' ? '. Top damage: ' . $top . '.' : '.'));
+    }
 }
 
 // ===========================================================================

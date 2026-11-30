@@ -13,7 +13,8 @@ $rows = auctions_open($pid);
 $sold = db_all('SELECT a.*, i.name AS item_name FROM auctions a JOIN items i ON i.id = a.iid WHERE a.pid = ? AND a.status >= 3 ORDER BY a.date DESC LIMIT 15', [$pid]);
 page_start('My listings');
 ?>
-<div class="card-head"><h1>My listings</h1><a class="btn btn-sm" href="newAuction.php">Sell an item</a></div>
+<div class="card-head"><h1>Auction House</h1></div>
+<?= auction_tabs('mine') ?>
 <div class="card table-wrap">
 <?php if (!$rows): ?><p class="muted">You have no open listings.</p><?php else: ?>
 <table class="data">
