@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
+import PlayerName from '../components/PlayerName.vue'
 import Icon from '../components/Icon.vue'
 import EnemyCard from '../components/EnemyCard.vue'
 import StatBar from '../components/StatBar.vue'
@@ -58,7 +59,7 @@ onUnmounted(() => { clearInterval(ticker); clearInterval(poller); realtime()?.le
       <div class="grid-2" style="margin-top: 14px">
         <div><h3>Your contribution</h3><div v-if="r.my_hits" style="font-size: 1.4rem; font-weight: 800">{{ n(r.my_damage) }} <small class="muted" style="font-size: .6em">damage in {{ r.my_hits }} {{ r.my_hits === 1 ? 'strike' : 'strikes' }}</small></div><p v-else class="muted">You have not struck this boss yet.</p></div>
         <div><h3>Leaderboard</h3><p v-if="!r.leaderboard.length" class="muted">Nobody has struck yet.</p>
-          <table v-else class="data"><tr v-for="(b, i) in r.leaderboard" :key="i" :class="{ 'my-row': b.is_me }"><td class="muted">{{ i + 1 }}</td><td>{{ b.name }}</td><td class="num">{{ n(b.damage) }}</td></tr></table></div>
+          <table v-else class="data"><tr v-for="(b, i) in r.leaderboard" :key="i" :class="{ 'my-row': b.is_me }"><td class="muted">{{ i + 1 }}</td><td><PlayerName :name="b.name" /></td><td class="num">{{ n(b.damage) }}</td></tr></table></div>
       </div>
     </div>
     <div v-if="!data.events.length && data.last" class="card muted">The last {{ data.last.label.toLowerCase() }} ({{ data.last.boss.name }}) {{ data.last.status === 'slain' ? 'was slain' + (data.last.leaderboard[0] ? '. Top damage: ' + data.last.leaderboard[0].name : '') : 'escaped before it could be killed' }}.</div>

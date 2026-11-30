@@ -27,6 +27,7 @@ same button, or confirms who you are playing as.
 | `/ranks`, `/attack player` | Blood Ranks; attack results are posted publicly |
 | `/raid` | World boss and live raid events, with **Strike** buttons |
 | `/auctions [search] [sort]`, `/buyout id`, `/bid id amount` | Auction house |
+| `/inspect player` | A player's profile: stats, gear, Blood rank and PvP record |
 | `/chat message`, `/whisper player message` | World chat and whispers |
 | `/sell item [quantity]` | Sell items to the merchant for silver |
 | `/trade player [give] [give_quantity] [give_silver] [want] [want_quantity] [want_silver] [note]` | Offer another player a direct trade (held in escrow for 24 hours) |

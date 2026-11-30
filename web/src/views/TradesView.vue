@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import PlayerName from '../components/PlayerName.vue'
 import Icon from '../components/Icon.vue'
 import ItemTag from '../components/ItemTag.vue'
 import TradeSide from '../components/TradeSide.vue'
@@ -96,7 +97,7 @@ onMounted(async () => {
     <h2>Waiting for you <span v-if="data.incoming.length" class="tab-count">{{ data.incoming.length }}</span></h2>
     <p v-if="!data.incoming.length" class="card muted">No offers waiting for you.</p>
     <div v-for="o in data.incoming" :key="o.id" class="card trade-card">
-      <div class="trade-head"><b>{{ o.from }}</b> offers <span class="muted small">· expires in {{ timeUntil(o.expires_at) }}</span></div>
+      <div class="trade-head"><PlayerName :name="o.from" /> offers <span class="muted small">· expires in {{ timeUntil(o.expires_at) }}</span></div>
       <div class="trade-swap"><div><div class="k">You get</div><TradeSide v-bind="o.give" /></div><div class="arrow">⇄</div><div><div class="k">You give</div><TradeSide v-bind="o.want" /></div></div>
       <p v-if="o.note" class="small">“{{ o.note }}”</p>
       <div class="row"><button class="btn" :disabled="busy" @click="act(o, 'accept')">Accept</button><button class="btn btn-ghost" :disabled="busy" @click="act(o, 'decline')">Decline</button></div>
@@ -105,7 +106,7 @@ onMounted(async () => {
     <h2>You've offered</h2>
     <p v-if="!data.outgoing.length" class="card muted">No offers waiting on other players.</p>
     <div v-for="o in data.outgoing" :key="o.id" class="card trade-card">
-      <div class="trade-head">To <b>{{ o.to }}</b> <span class="muted small">· expires in {{ timeUntil(o.expires_at) }}</span></div>
+      <div class="trade-head">To <PlayerName :name="o.to" /> <span class="muted small">· expires in {{ timeUntil(o.expires_at) }}</span></div>
       <div class="trade-swap"><div><div class="k">You give (held)</div><TradeSide v-bind="o.give" /></div><div class="arrow">⇄</div><div><div class="k">You get</div><TradeSide v-bind="o.want" /></div></div>
       <button class="btn btn-ghost btn-sm" :disabled="busy" @click="act(o, 'cancel')">Withdraw</button>
     </div>
@@ -114,7 +115,7 @@ onMounted(async () => {
       <h2>History</h2>
       <div class="card table-wrap"><table class="data">
         <tr v-for="o in data.history" :key="o.id">
-          <td>{{ o.incoming ? `From ${o.from}` : `To ${o.to}` }}</td>
+          <td>{{ o.incoming ? 'From' : 'To' }} <PlayerName :name="o.incoming ? o.from : o.to" /></td>
           <td><span :class="['pill', 'st-' + o.status]">{{ o.status }}</span></td>
           <td class="small"><TradeSide v-bind="o.give" /></td><td class="muted">⇄</td><td class="small"><TradeSide v-bind="o.want" /></td>
           <td class="muted small">{{ timeAgo(o.resolved_at) }}</td>

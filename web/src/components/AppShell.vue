@@ -5,6 +5,7 @@ import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import StatBar from './StatBar.vue'
 import ChatDock from './ChatDock.vue'
+import PlayerMenu from './PlayerMenu.vue'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import { get } from '../api/client'
@@ -101,5 +102,6 @@ async function logout() {
     </nav>
     <footer class="foot">tradeGame v2</footer>
     <ChatDock v-if="session.signedIn" />
+    <PlayerMenu v-if="session.signedIn" />
   </div>
 </template>

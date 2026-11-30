@@ -109,4 +109,11 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
     const done = await safely(() => runButton({ discordId: linked!, api: createApi(base!, token!) }, id))
     expect(done.content).toMatch(/^Offer withdrawn/)
   })
+  it('inspects another player', async () => {
+    const r = await run('inspect', { player: 'v2rival' })
+    const e = r.embeds![0].toJSON()
+    expect(e.title).toBe('v2rival')
+    expect(e.description).toMatch(/^Level \*\*\d+\*\* · Blood rank \*\*#\d+\*\*/)
+    expect(e.fields!.map((f) => f.name)).toEqual(expect.arrayContaining(['Stats', 'PvP', 'Equipment']))
+  })
 })

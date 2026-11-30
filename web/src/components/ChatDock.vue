@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { usePlayers } from '../stores/players'
 import Icon from './Icon.vue'
 import { ApiError, get, post } from '../api/client'
 import { realtime } from '../realtime'
@@ -76,6 +77,15 @@ function toggle(v = !open.value) {
   schedule()
 }
 
+const players = usePlayers()
+// "Whisper" from a player's name menu or profile anywhere in the app.
+watch(() => players.whisperTo, (name) => {
+  if (!name) return
+  players.whisperTo = null
+  if (!open.value) toggle(true)
+  nextTick(() => whisper(name))
+})
+
 function whisper(name: string | null) {
   if (!name || name === session.user?.name) return
   text.value = `/w ${name} `
@@ -143,10 +153,10 @@ onUnmounted(() => {
           <template v-if="m.system"> {{ m.text }}</template>
           <template v-else-if="m.whisper">
             <span class="chat-dir">{{ m.from === session.user?.name ? ' To ' : ' From ' }}</span>
-            <button type="button" class="chat-name" @click="whisper(m.from === session.user?.name ? m.to : m.from)">{{ m.from === session.user?.name ? m.to : m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
+            <button type="button" class="chat-name" @click.stop="players.openMenu((m.from === session.user?.name ? m.to : m.from)!, $event)">{{ m.from === session.user?.name ? m.to : m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
           </template>
           <template v-else>
-            {{ ' ' }}<button type="button" :class="['chat-name', { 'chat-self': m.from === session.user?.name }]" @click="whisper(m.from)">{{ m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
+            {{ ' ' }}<button type="button" :class="['chat-name', { 'chat-self': m.from === session.user?.name }]" @click.stop="m.from && players.openMenu(m.from, $event)">{{ m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
           </template>
         </li>
         <li v-if="error" class="chat-msg is-error">{{ error }}</li>
@@ -155,7 +165,7 @@ onUnmounted(() => {
         <input ref="input" v-model="text" type="text" maxlength="340" placeholder="Say something…" aria-label="Chat message" enterkeyhint="send" />
         <button class="btn btn-sm" :disabled="sending">Send</button>
       </form>
-      <div class="chat-hint"><code>/w name msg</code> to whisper · <code>/r msg</code> to reply · click a name to whisper</div>
+      <div class="chat-hint"><code>/w name msg</code> to whisper · <code>/r msg</code> to reply · click a name for profile, whisper, trade or attack</div>
     </section>
   </div>
 </template>

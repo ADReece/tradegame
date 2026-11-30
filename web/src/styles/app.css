@@ -85,3 +85,18 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .encounter .compare td.better { color: var(--r2); font-weight: 700; }
 .encounter .compare td.worse { color: var(--danger); }
 .encounter.verdict-bad { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+
+/* Player names and the menu they open */
+.player-name { background: none; border: 0; padding: 0; font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+.player-name:hover { color: var(--accent); text-decoration: underline; }
+.player-menu { position: fixed; z-index: 60; min-width: 170px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 10px 30px rgba(0, 0, 0, .45); display: flex; flex-direction: column; }
+.player-menu-name { font-weight: 700; padding: 4px 10px 6px; border-bottom: 1px solid var(--line); margin-bottom: 4px; }
+.player-menu button { display: flex; align-items: center; gap: 8px; background: none; border: 0; color: inherit; font: inherit; text-align: left; padding: 7px 10px; border-radius: 6px; cursor: pointer; }
+.player-menu button:hover, .player-menu button:focus-visible { background: var(--panel-2); }
+.player-menu button.danger { color: var(--danger); }
+.player-profile { width: min(520px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.profile-meta { gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+.profile-stats { grid-template-columns: repeat(3, 1fr); margin-bottom: 12px; }
+.profile-gear .gear-row { display: grid; grid-template-columns: 70px 1fr; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.profile-actions { margin-top: 12px; flex-wrap: wrap; }
+@media (max-width: 480px) { .profile-stats { grid-template-columns: repeat(2, 1fr); } }

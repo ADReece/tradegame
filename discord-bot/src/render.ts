@@ -178,3 +178,23 @@ export function exchangeEmbed(b: any): EmbedBuilder {
     )
     .setFooter({ text: `Trade with /gold. Sellers pay a ${Math.round(b.fee_pct * 100)}% fee.` })
 }
+
+/** Another player's profile: level, rank, stats, gear and PvP record. */
+export function profileEmbed(p: any): EmbedBuilder {
+  const slots = ['weapon', 'shield', 'armour', 'pet', 'trinket']
+  const gear = slots.map((s) => `${s[0].toUpperCase() + s.slice(1)}: ${p.gear[s] ? `**${esc(p.gear[s].name)}** (${p.gear[s].rarity_name})` : '—'}`).join('\n')
+  const fights = p.pvp.wins + p.pvp.losses + p.pvp.draws
+  const seen = p.last_seen_at ? `<t:${Math.floor(new Date(p.last_seen_at).getTime() / 1000)}:R>` : 'never'
+  const e = new EmbedBuilder()
+    .setTitle(`${p.name}${p.is_bot ? ' 🤖' : ''}`)
+    .setColor(0xb03a48)
+    .setDescription(`Level **${p.level}** · Blood rank **#${p.rank}** (${p.rating} rating) · last seen ${seen}`)
+    .addFields(
+      { name: 'Stats', value: [`❤️ ${n(p.hp)}/${n(p.max_hp)}`, `🗡️ ${n(p.atk)} atk`, `🛡️ ${n(p.def)} def`].join('\n'), inline: true },
+      { name: 'PvP', value: fights ? `${p.pvp.wins} wins\n${p.pvp.losses} losses${p.pvp.draws ? `\n${p.pvp.draws} draws` : ''}` : 'No fights yet', inline: true },
+      { name: 'Equipment', value: gear.slice(0, 1024), inline: false },
+    )
+  if (p.effect_lines.length) e.addFields({ name: 'Bonuses', value: p.effect_lines.join('\n').slice(0, 1024) })
+  if (!p.is_me) e.setFooter({ text: p.can_attack ? `You can attack ${p.name}: /attack` : (p.reason ?? '') })
+  return e
+}
