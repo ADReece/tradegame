@@ -1,0 +1,50 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import Icon from './Icon.vue'
+import { rarityClass, statLabel } from '../format'
+import { useSession } from '../stores/session'
+import type { Item } from '../api/types'
+
+const props = defineProps<{ item: Item }>()
+const session = useSession()
+const el = ref<HTMLElement>()
+const open = ref(false)
+const flip = ref(false)
+const left = ref(false)
+
+const meets = computed(() => {
+  const c = session.character
+  if (!c || props.item.use_action !== 'Wear') return true
+  const have = props.item.requirement === 'level' ? c.level : c.base[props.item.requirement]
+  return have >= props.item.level_req
+})
+
+function place() {
+  const r = el.value?.getBoundingClientRect()
+  if (!r) return
+  flip.value = r.top < 220
+  left.value = r.left + 260 > window.innerWidth
+}
+function toggle() {
+  place()
+  open.value = !open.value
+}
+</script>
+
+<template>
+  <span ref="el" :class="['item', rarityClass(item.rarity), { open }]" tabindex="0" @mouseenter="place" @focus="place" @click.stop="toggle" @blur="open = false">
+    <span class="item-name">{{ item.name }}</span>
+    <span :class="['tip', { flip, left }]" role="tooltip">
+      <div :class="['tip-head', rarityClass(item.rarity)]">{{ item.name }}</div>
+      <div class="tip-sub">{{ item.rarity ? item.rarity_name + ' · ' : '' }}{{ item.slot_name }}</div>
+      <div v-if="item.atk || item.def || item.hp" class="tip-stats">
+        <template v-if="item.atk"><Icon name="atk" /> +{{ item.atk }} Atk<br /></template>
+        <template v-if="item.def"><Icon name="def" /> +{{ item.def }} Def<br /></template>
+        <template v-if="item.hp"><Icon name="hp" /> +{{ item.hp }} HP</template>
+      </div>
+      <div v-if="item.effect_lines.length" class="tip-fx"><div v-for="l in item.effect_lines" :key="l">{{ l }}</div></div>
+      <div v-if="item.description" class="tip-desc">{{ item.description }}</div>
+      <div v-if="item.use_action === 'Wear'" :class="['tip-req', meets ? 'ok' : 'bad']">Requires {{ item.level_req }} {{ statLabel[item.requirement] }}</div>
+    </span>
+  </span>
+</template>

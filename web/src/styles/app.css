@@ -1,0 +1,20 @@
+/* Additions for the Vue client on top of the original game stylesheet (game.css). */
+.app.nav-open .sidenav { transform: none; }
+.nav-scrim { position: fixed; inset: 0; z-index: 24; background: rgba(0, 0, 0, .45); }
+@media (min-width: 901px) { .nav-scrim { display: none; } }
+.sidenav a .live-pill { margin-left: auto; }
+.or-divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .8rem; margin: 14px 0; }
+.or-divider::before, .or-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.btn-discord { background: #5865f2; border-color: #5865f2; color: #fff; }
+.btn-discord:hover { background: #4752c4; }
+.field-error { color: var(--danger); font-size: .82rem; margin-top: 4px; }
+.flash { cursor: pointer; }
+.slot-empty { display: flex; flex-direction: column; justify-content: center; min-height: 90px; opacity: .6; border-style: dashed; }
+.modal-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal { width: min(460px, 100%); margin: 0; }
+.train-card h3 { display: flex; align-items: center; gap: 6px; }
+.pool-list { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; }
+.log-line { animation: log-in .25s ease-out both; }
+@keyframes log-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .log-line { animation: none; } }
+b.win { color: var(--r2); } b.loss { color: var(--danger); }

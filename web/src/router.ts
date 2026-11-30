@@ -1,0 +1,34 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { useSession } from './stores/session'
+
+const page = (name: string) => () => import(`./views/${name}.vue`)
+
+export const router = createRouter({
+  history: createWebHistory(),
+  scrollBehavior: () => ({ top: 0 }),
+  routes: [
+    { path: '/', component: () => import('./views/HomeView.vue'), meta: { auth: true } },
+    { path: '/welcome', component: page('LandingView'), meta: { guest: true } },
+    { path: '/login', component: page('LoginView'), meta: { guest: true } },
+    { path: '/register', component: page('RegisterView'), meta: { guest: true } },
+    { path: '/hunt', component: page('HuntView'), meta: { auth: true } },
+    { path: '/character', component: page('CharacterView'), meta: { auth: true } },
+    { path: '/inventory', component: page('InventoryView'), meta: { auth: true } },
+    { path: '/training', component: page('TrainingView'), meta: { auth: true } },
+    { path: '/crates', component: page('CratesView'), meta: { auth: true } },
+    { path: '/shop', component: page('ShopView'), meta: { auth: true } },
+    { path: '/auctions/:tab(sell|mine)?', component: page('AuctionsView'), meta: { auth: true } },
+    { path: '/ranks', component: page('RanksView'), meta: { auth: true } },
+    { path: '/raids', component: page('RaidsView'), meta: { auth: true } },
+    { path: '/bestiary', component: page('BestiaryView'), meta: { auth: true } },
+    { path: '/settings', component: page('SettingsView'), meta: { auth: true } },
+    { path: '/:rest(.*)*', component: page('NotFoundView') },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  const session = useSession()
+  if (!session.loaded) await session.load()
+  if (to.meta.auth && !session.signedIn) return to.path === '/' ? '/welcome' : { path: '/login', query: { next: to.fullPath } }
+  if (to.meta.guest && session.signedIn) return '/'
+})
