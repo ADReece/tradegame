@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Http\Resources\FighterResource;
 use App\Http\Resources\PlayerResource;
 use App\Models\AttackLog;
 use App\Models\Character;
@@ -36,6 +37,28 @@ class PlayerController extends Controller
         $user = User::where('name', $name)->firstOrFail();
 
         return response()->json(['player' => new PlayerResource($user->character()->with('user')->firstOrFail())]);
+    }
+
+    /**
+     * Before attacking: both fighters' stats and gear side by side, what is at
+     * stake, and the odds from simulating the fight. Changes nothing.
+     */
+    public function preview(Request $request, string $name): JsonResponse
+    {
+        $target = User::where('name', $name)->firstOrFail()->character ?? abort(404);
+        $p = $this->pvp->preview($this->character($request), $target);
+
+        return response()->json([
+            'you' => new FighterResource($p['attacker']),
+            'them' => new FighterResource($p['defender']),
+            // Defenders fight from prepared ground: this is their defence in the fight.
+            'them_fighting_def' => $p['defender_fighting_def'],
+            'odds' => $p['odds'],
+            'stakes' => $p['stakes'],
+            'energy_cost' => $p['energy_cost'],
+            'can_attack' => $p['can_attack'],
+            'reason' => $p['reason'],
+        ]);
     }
 
     /** Attack another player. */

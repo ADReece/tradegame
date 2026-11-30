@@ -41,4 +41,32 @@ class PvpTest extends TestCase
         $this->assertTrue($res->json('players.0.is_me'));
         $this->assertTrue($res->json('players.1.can_attack'));
     }
+
+    public function test_preview_compares_fighters_and_changes_nothing(): void
+    {
+        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 100], 'Attacker');
+        $d = $this->player(['level' => 10, 'silver' => 1000], 'Defender');
+        $res = $this->actingAsPlayer($a)->getJson('/api/v1/players/Defender/preview')->assertOk()
+            ->assertJsonPath('you.name', 'Attacker')->assertJsonPath('them.name', 'Defender')
+            ->assertJsonPath('them.gear.weapon.key', 'bronze_sword')
+            ->assertJsonPath('can_attack', true)->assertJsonPath('energy_cost', 30)
+            ->assertJsonPath('stakes.win.silver', 150)->assertJsonPath('stakes.loss.silver', -15);
+        $this->assertEqualsWithDelta(100, $res->json('odds.win') + $res->json('odds.loss') + $res->json('odds.draw'), 2, 'odds are rounded percentages');
+        $this->assertGreaterThanOrEqual(95, $res->json('odds.win'), 'a much stronger attacker should almost always win');
+        $this->assertGreaterThan($res->json('them.def'), $res->json('them_fighting_def'));
+        $this->assertGreaterThan(0, $res->json('stakes.win.rating'));
+        // Nothing happened: no energy spent, no fight logged, no silver moved.
+        $this->assertSame(100, $a->fresh()->energy);
+        $this->assertSame(1000, (int) $d->fresh()->silver);
+        $this->assertDatabaseCount('attack_logs', 0);
+    }
+
+    public function test_preview_explains_why_you_cannot_attack(): void
+    {
+        $a = $this->player(['level' => 10], 'Me');
+        $this->player(['level' => 30], 'Giant');
+        $this->actingAsPlayer($a)->getJson('/api/v1/players/Giant/preview')->assertOk()
+            ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'That player is too far above your level.');
+        $this->getJson('/api/v1/players/Nobody/preview')->assertNotFound();
+    }
 }

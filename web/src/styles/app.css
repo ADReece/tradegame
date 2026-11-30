@@ -19,3 +19,19 @@
 @media (prefers-reduced-motion: reduce) { .log-line { animation: none; } }
 b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .bound-pill { font-size: .7rem; text-transform: uppercase; letter-spacing: .05em; align-self: center; }
+
+/* Attack preview */
+.attack-preview { width: min(620px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; }
+.vs-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin-bottom: 8px; }
+.vs-head > div:last-child { text-align: right; }
+.vs-table td { padding: 6px 8px; }
+.vs-table td:first-child { text-align: left; } .vs-table td:last-child { text-align: right; }
+.vs-table .num { font-variant-numeric: tabular-nums; font-weight: 700; }
+.vs-table .better { color: var(--r2); }
+.vs-label { text-align: center; color: var(--muted); white-space: nowrap; }
+.vs-gear td { font-size: .85rem; }
+.odds-bar { display: flex; height: 22px; border-radius: 999px; overflow: hidden; margin: 12px 0 6px; background: var(--panel-2); font-size: .72rem; font-weight: 700; }
+.odds-bar span { display: flex; align-items: center; justify-content: center; color: #111; white-space: nowrap; overflow: hidden; }
+.o-win { background: var(--r2); } .o-draw { background: #8a93a6; } .o-loss { background: var(--danger); }
+.v-good { color: var(--r2); } .v-warn { color: var(--accent); } .v-bad { color: var(--danger); }
+.stakes { display: grid; gap: 4px; background: var(--panel-2); border-radius: 8px; padding: 8px 10px; }

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sigil from '../components/Sigil.vue'
 import BattleLog from '../components/BattleLog.vue'
+import AttackPreview from '../components/AttackPreview.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { timeAgo, timeUntil } from '../format'
@@ -14,13 +15,15 @@ const tab = ref<'ranks' | 'log'>('ranks')
 const players = ref<Player[]>([])
 const attacks = ref<Attack[]>([])
 const log = ref<LogEvent[]>([])
+const previewing = ref<string | null>(null)
 
 const load = async () => (players.value = (await get<{ players: Player[] }>('/players')).players)
 const loadLog = async () => (attacks.value = (await get<{ attacks: Attack[] }>('/attacks')).attacks)
 onMounted(load)
 
-async function attack(p: Player) {
-  const r = await run(() => post<ActionResult>(`/players/${encodeURIComponent(p.name)}/attack`))
+async function attack(name: string) {
+  const r = await run(() => post<ActionResult>(`/players/${encodeURIComponent(name)}/attack`))
+  previewing.value = null
   if (r) { log.value = r.log; load() }
 }
 </script>
@@ -32,6 +35,7 @@ async function attack(p: Player) {
     <a href="#" :class="{ active: tab === 'log' }" @click.prevent="tab = 'log'; loadLog()"><Icon name="skull" /> Attack log</a>
   </div>
   <BattleLog :events="log" />
+  <AttackPreview v-if="previewing" :name="previewing" :busy="busy" @attack="attack(previewing!)" @close="previewing = null" />
   <div v-if="tab === 'ranks'" class="card table-wrap">
     <table class="data">
       <tr><th>#</th><th>Player</th><th class="num">Level</th><th class="num">Rating</th><th></th></tr>
@@ -39,7 +43,7 @@ async function attack(p: Player) {
         <td class="muted">{{ i + 1 }}</td>
         <td><Sigil :name="p.name" /> {{ p.name }} <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
         <td class="num">{{ p.level }}</td><td class="num">{{ p.rating }}</td>
-        <td><button v-if="!p.is_me" class="btn btn-danger btn-sm" :disabled="busy || !p.can_attack" :title="p.reason ?? ''" @click="attack(p)">Attack</button></td>
+        <td><button v-if="!p.is_me" class="btn btn-danger btn-sm" :disabled="busy || !p.can_attack" :title="p.reason ?? ''" @click="previewing = p.name">Attack</button></td>
       </tr>
     </table>
   </div>

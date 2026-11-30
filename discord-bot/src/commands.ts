@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, esc, fightEmbed, huntEmbed, itemLine, n, raidEmbed } from './render.js'
+import { characterEmbed, esc, fightEmbed, huntEmbed, itemLine, n, previewEmbed, raidEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -183,15 +183,21 @@ export const commands: Command[] = [
     },
   },
   {
-    data: new SlashCommandBuilder().setName('attack').setDescription('Attack another player (30 energy)')
+    data: new SlashCommandBuilder().setName('attack').setDescription('Size up another player, then attack (30 energy)')
       .addStringOption((o) => o.setName('player').setDescription('Player within 5 levels').setRequired(true).setAutocomplete(true)),
     autocomplete: async (ctx, f) => {
       const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
       return r.players.filter((p: any) => p.can_attack && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))
     },
+    // Shows the comparison first; the Attack button does the real attack.
     run: async (ctx, o) => {
-      const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(String(o.player))}/attack`)
-      return { embeds: [fightEmbed(r, String(o.player))], ephemeral: false }
+      const name = String(o.player)
+      const p = await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(name)}/preview`)
+      return {
+        embeds: [previewEmbed(p)],
+        components: p.can_attack ? [row(button(`attack:${name}`, `Attack ${name}`.slice(0, 80), ButtonStyle.Danger))] : [],
+        ephemeral: true,
+      }
     },
   },
   {
@@ -262,10 +268,15 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt" and "strike:<raid id>". */
+/** Buttons: "hunt", "strike:<raid id>" and "attack:<player name>". */
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
   const m = customId.match(/^strike:(\d+)$/)
   if (m) return strike(ctx, Number(m[1]))
+  const a = customId.match(/^attack:([A-Za-z0-9_]{3,16})$/)
+  if (a) {
+    const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(a[1])}/attack`)
+    return { embeds: [fightEmbed(r, a[1])], ephemeral: false } // PvP results are public
+  }
   return ok('That button has expired.')
 }

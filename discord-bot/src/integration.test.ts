@@ -53,7 +53,22 @@ describe.skipIf(!base || !token || !linked)('bot against the live API', () => {
     expect((await run('whisper', { player: 'v2rival', message: 'gg' })).content).toBe('Whispered **v2rival**: gg')
   })
   it('game rule errors come back as warnings', async () => {
+    const r = await run('buy', { item: 'gold:key_cache:12' })
+    expect(r.content).toBe('⚠️ You need 1,400 gold for that.')
+  })
+  it('attacking yourself shows why not, with no button', async () => {
     const r = await run('attack', { player: 'v2hero' })
-    expect(r.content).toBe('⚠️ You cannot attack yourself.')
+    expect(r.embeds?.[0].toJSON().footer?.text).toBe('You cannot attack yourself.')
+    expect(r.components).toHaveLength(0)
+  })
+  it('attack shows a comparison first, with an Attack button only when allowed', async () => {
+    const r = await run('attack', { player: 'v2rival' })
+    const embed = r.embeds?.[0].toJSON()
+    expect(embed?.title).toBe('Attack v2rival?')
+    expect(embed?.description).toMatch(/% win · \d+% loss · \d+% draw/)
+    expect(embed?.fields?.map((f) => f.name)).toEqual(['You', 'v2rival', 'Stakes'])
+    const btn = r.components?.[0]?.toJSON().components[0] as { custom_id?: string } | undefined
+    if (btn) expect(btn.custom_id).toBe('attack:v2rival')
+    else expect(embed?.footer?.text).toBeTruthy() // the reason they can't attack
   })
 })

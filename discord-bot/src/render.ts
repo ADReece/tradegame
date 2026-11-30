@@ -69,6 +69,27 @@ export function fightEmbed(r: any, title: string): EmbedBuilder {
   return new EmbedBuilder().setTitle(`${label}: ${title}`).setColor(colour).setDescription(logText(r.log))
 }
 
+/** Side-by-side comparison shown before an attack. */
+export function previewEmbed(p: any): EmbedBuilder {
+  const y = p.you, t = p.them
+  const mark = (a: number, b: number) => (a > b ? ' ✅' : '')
+  const gear = (f: any) => ['weapon', 'shield', 'armour', 'pet', 'trinket'].map((s) => `${s[0].toUpperCase() + s.slice(1)}: ${f.gear[s] ? esc(f.gear[s].name) : '—'}`).join('\n')
+  const side = (f: any, other: any, def: number, otherDef: number) =>
+    [`Level ${f.level}${mark(f.level, other.level)}`, `❤️ ${n(f.hp)}/${n(f.max_hp)}${mark(f.hp, other.hp)}`, `🗡️ ${n(f.atk)} atk${mark(f.atk, other.atk)}`, `🛡️ ${n(def)} def${mark(def, otherDef)}`, `⭐ ${f.rating} rating`, '', gear(f), ...(f.effect_lines.length ? ['', f.effect_lines.join('\n')] : [])].join('\n')
+  const w = p.odds.win
+  const verdict = w >= 75 ? 'Strong favourite' : w >= 50 ? 'Slight favourite' : w >= 25 ? 'Risky' : 'Long shot'
+  return new EmbedBuilder()
+    .setTitle(`Attack ${t.name}?`)
+    .setColor(w >= 50 ? 0x3ddc84 : w >= 25 ? 0xff9f1c : 0xff4d5e)
+    .setDescription(`**${verdict}**: ${p.odds.win}% win · ${p.odds.loss}% loss · ${p.odds.draw}% draw (${p.odds.simulations} simulated fights)`)
+    .addFields(
+      { name: 'You', value: side(y, t, y.def, p.them_fighting_def).slice(0, 1024), inline: true },
+      { name: `${esc(t.name)}${t.is_bot ? ' 🤖' : ''}`, value: side(t, y, p.them_fighting_def, y.def).slice(0, 1024), inline: true },
+      { name: 'Stakes', value: `Win: 🪙 +${n(p.stakes.win.silver)} · +${p.stakes.win.rating} rating\nLose: 🪙 ${n(p.stakes.loss.silver)} · ${p.stakes.loss.rating} rating`, inline: false },
+    )
+    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.` : p.reason })
+}
+
 export function raidEmbed(raid: any): EmbedBuilder {
   const left = Math.max(0, Math.floor((Date.parse(raid.ends_at) - Date.now()) / 60000))
   const top = raid.leaderboard.slice(0, 5).map((b: any, i: number) => `${i + 1}. ${esc(b.name)} · ${n(b.damage)}`).join('\n')
