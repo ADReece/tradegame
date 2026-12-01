@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { bar, crateEmbed, esc, logText, itemLine, linkedItemEmbed } from './render.js'
+import { bar, crateEmbed, encounterEmbed, esc, fightsEmbed, huntEmbed, logText, itemLine, linkedItemEmbed, partyEmbed } from './render.js'
 import { formatChat } from './relay.js'
-import { attackedMessage } from './alerts.js'
+import { attackedMessage, inviteMessage } from './alerts.js'
 import { safely } from './respond.js'
 import { GameError } from './api.js'
 
@@ -87,5 +87,34 @@ describe('loot announcements', () => {
     expect(e.color).toBe(0xff9f1c)
     expect(e.description).toContain('🗡️ +12 atk · ❤️ +40 HP')
     expect(e.description).toContain('+5% crit')
+  })
+})
+
+describe('encounters and parties', () => {
+  const enemy = { name: 'Old Treant', level: 8, rarity: 5, rarity_name: 'Legendary', zone: 'Fringe', hp: 240, atk: 19, def: 10 }
+  const character = { level: 2, hp: 50, max_hp: 106, atk: 2, def: 3, energy: 90, max_energy: 100, silver: 5 }
+  const encounter = { enemy, hp: 96, max_hp: 240, is_public: false, can_call_help: true, can_fight: true, reason: null, odds: { win: 10, loss: 90, draw: 0, simulations: 200 }, energy: { win: 5, loss: 8, flee: 2 },
+    fighters: [{ name: 'rival', level: 1, hp: 14, max_hp: 106, damage: 144, is_finder: true }, { name: 'hero', level: 2, hp: 50, max_hp: 106, damage: 0, is_finder: false }] }
+  it('shows a shared, wounded enemy with who is fighting it', () => {
+    const e = encounterEmbed({ encounter, character }).toJSON()
+    expect(e.title).toBe('Fighting together: Old Treant')
+    expect(e.fields?.find((f) => f.name === 'Its health')?.value).toContain('96/240')
+    expect(e.fields?.find((f) => f.name === 'Fighters')?.value).toContain('**rival** Lv 1 · ❤️ 14/106 · 144 dmg · found it')
+  })
+  it('says the enemy is still standing after a loss', () => {
+    const e = huntEmbed({ outcome: 'loss', enemy, rounds: 5, log: [{ type: 'loss', message: 'Defeat.', data: {} }], rewards: {}, character, encounter: { hp: 91, max_hp: 240 } }).toJSON()
+    expect(e.title).toBe('Beaten back: Old Treant')
+    expect(e.fields?.find((f) => f.name === 'Still standing')?.value).toContain('91/240')
+  })
+  it('lists fights to join', () => {
+    expect(fightsEmbed([]).toJSON().description).toContain('Nobody needs help')
+    expect(fightsEmbed([{ id: 1, enemy, hp: 10, max_hp: 20, fighters: ['rival'], party: true }]).toJSON().description).toContain('**Old Treant** · Legendary Lv 8 · party')
+  })
+  it('shows the party and invites', () => {
+    expect(partyEmbed({ party: null, invites: [] }).toJSON().title).toBe('No party')
+    const e = partyEmbed({ party: { members: [{ name: 'rival', level: 1, hp: 1, max_hp: 2, is_leader: true, online: true, fighting: { enemy: 'Old Treant', hp_pct: 40 } }], max_size: 5, xp_share_pct: 60, invited: ['hero'] }, invites: [] }).toJSON()
+    expect(e.title).toBe('Party · 1/5')
+    expect(e.description).toContain('🟢 **rival** 👑 · Lv 1 · ❤️ 1/2 · fighting Old Treant (40%)')
+    expect(inviteMessage({ id: 7, from: 'rival' }).components[0].toJSON().components.map((b: any) => b.custom_id)).toEqual(['party:accept:7', 'party:decline:7'])
   })
 })

@@ -166,3 +166,42 @@ export interface Paginated<T> {
   data: T[]
   meta: { current_page: number; last_page: number; total: number; per_page: number }
 }
+
+/** An enemy found while hunting. Its health carries over between fights. */
+export interface EncounterFighter { name: string; level: number; hp: number; max_hp: number; damage: number; is_finder: boolean; is_you: boolean }
+export interface Encounter {
+  id: number
+  enemy: Enemy
+  hp: number
+  max_hp: number
+  fighters: EncounterFighter[]
+  is_public: boolean
+  expires_at: string
+  can_call_help: boolean
+  odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }
+  energy: { win: number; loss: number; draw: number; flee: number }
+  can_fight: boolean
+  reason: string | null
+}
+/** A fight someone else is in that you can join. */
+export interface EncounterSummary {
+  id: number
+  enemy: { id: number; name: string; level: number; rarity: number; rarity_name: string }
+  hp: number
+  max_hp: number
+  finder: string | null
+  fighters: string[]
+  is_public: boolean
+  status: string
+  expires_at: string
+  party?: boolean
+}
+
+export interface PartyMember { name: string; level: number; hp: number; max_hp: number; is_leader: boolean; is_you: boolean; online: boolean; fighting: { encounter_id: number; enemy: string; rarity: number; hp_pct: number } | null }
+export interface PartyView {
+  party: { id: number; leader: string; is_leader: boolean; max_size: number; xp_share_pct: number; members: PartyMember[]; invited: string[] } | null
+  invites: { id: number; from: string; leader: string; members: number }[]
+}
+
+/** A live update for you (see PlayerNotice on the server). */
+export interface Notice { type: string; data: Record<string, any> }

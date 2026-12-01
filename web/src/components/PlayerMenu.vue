@@ -11,6 +11,7 @@ import { post } from '../api/client'
 import { useAction } from '../action'
 import { usePlayers } from '../stores/players'
 import { useSession } from '../stores/session'
+import { useFlash } from '../stores/flash'
 import { n } from '../format'
 import type { ActionResult } from '../api/types'
 
@@ -18,6 +19,7 @@ interface AttackResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; 
 
 const players = usePlayers()
 const session = useSession()
+const flash = useFlash()
 const router = useRouter()
 const route = useRoute()
 const { busy, run } = useAction()
@@ -36,6 +38,11 @@ function trade(name: string) {
   players.closeMenu()
   players.profile = null
   router.push({ path: '/trades', query: { to: name } })
+}
+async function invite(name: string) {
+  players.closeMenu()
+  const r = await run(() => post<object>('/party/invite', { name }))
+  if (r) flash.show('success', `Party invite sent to ${name}.`)
 }
 async function attack(name: string) {
   const r = await run(() => post<AttackResult>(`/players/${encodeURIComponent(name)}/attack`))
@@ -73,6 +80,7 @@ onUnmounted(() => {
     <template v-if="!isMe">
       <button v-if="!players.menu.isBot" type="button" role="menuitem" @click="players.whisper(players.menu.name)"><Icon name="chat" /> Whisper</button>
       <button v-if="!players.menu.isBot" type="button" role="menuitem" @click="trade(players.menu.name)"><Icon name="bag" /> Trade</button>
+      <button v-if="!players.menu.isBot" type="button" role="menuitem" @click="invite(players.menu.name)"><Icon name="user" /> Invite to party</button>
       <button type="button" role="menuitem" class="danger" @click="players.previewAttack(players.menu.name)"><Icon name="skull" /> Attack</button>
     </template>
   </div>

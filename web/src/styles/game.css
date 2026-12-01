@@ -430,3 +430,16 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
   .chat-form input { font-size: 16px; } /* no iOS zoom on focus */
 }
 
+
+/* Encounters and parties */
+.enemy-hp { margin: 8px 0 4px; }
+.fighters { display: grid; gap: 4px; margin: 6px 0 8px; }
+.fighter .pill { margin-left: 4px; }
+.joinable { padding: 8px 0; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.joinable:first-of-type { border-top: 0; }
+.grow { flex: 1 1 auto; min-width: 0; }
+.party-table td { vertical-align: middle; }
+.party-table .btn { margin-left: 6px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.dot-on { background: #3ecf6e; }
+.dot-off { background: var(--muted, #777); opacity: .5; }

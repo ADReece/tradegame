@@ -49,7 +49,7 @@ class HuntTest extends TestCase
         // Face the weakest creature, so health is what decides the fight.
         $weakest = Enemy::where('is_boss', false)->orderBy('level')->orderBy('rarity')->first();
         $c = $this->player(['level' => 3, 'atk' => 1, 'def' => 1]);
-        $c->forceFill(['hunt_enemy_id' => $weakest->id])->save();
+        $this->face($c, $weakest);
         $full = $this->actingAsPlayer($c)->getJson('/api/v1/hunt')->json('encounter.odds');
         $c->refresh()->forceFill(['hp' => 1])->save();
         $hurt = $this->getJson('/api/v1/hunt')->json('encounter.odds');

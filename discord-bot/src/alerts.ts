@@ -17,6 +17,17 @@ export function attackedMessage(a: any) {
   return { embeds: [attackedEmbed(a)], components: buttons }
 }
 
+/** The DM for a party invite, with Accept and Decline. */
+export function inviteMessage(d: { id: number; from: string }) {
+  return {
+    content: `🛡️ **${d.from}** invited you to their party. Party members share 60% of the experience from each other's hunts.`,
+    components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
+      new ButtonBuilder().setCustomId(`party:accept:${d.id}`).setLabel('Join party').setStyle(ButtonStyle.Primary),
+      new ButtonBuilder().setCustomId(`party:decline:${d.id}`).setLabel('Decline').setStyle(ButtonStyle.Secondary),
+    )],
+  }
+}
+
 export function startAlerts(client: Client) {
   if (!config.reverb.key) return
   const Pusher = ((PusherModule as any).default ?? PusherModule) as any
@@ -40,14 +51,17 @@ export function startAlerts(client: Client) {
       },
     },
   })
-  pusher.subscribe('private-discord.alerts').bind('pvp.attacked', async (a: any) => {
-    if (!a?.discord_id) return
+  const dm = async (discordId: string | null | undefined, message: any) => {
+    if (!discordId) return
     try {
-      const user = await client.users.fetch(a.discord_id)
-      await user.send(attackedMessage(a))
+      const user = await client.users.fetch(discordId)
+      await user.send(message)
     } catch (e: any) {
       console.error('alert DM:', e.message) // DMs closed, or not in a shared server
     }
-  })
+  }
+  const channel = pusher.subscribe('private-discord.alerts')
+  channel.bind('pvp.attacked', (a: any) => dm(a?.discord_id, attackedMessage(a)))
+  channel.bind('notice', (n: any) => n?.type === 'party.invite' && dm(n.discord_id, inviteMessage(n.data)))
   console.log('Sending attack alerts by DM')
 }

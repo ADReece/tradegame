@@ -57,29 +57,66 @@ export function encounterEmbed(r: any): EmbedBuilder {
   const c = r.character
   const mark = (a: number, b: number) => (a > b ? ' ✅' : '')
   const w = odds.win
-  const verdict = w >= 90 ? 'Easy prey' : w >= 65 ? 'Good odds' : w >= 35 ? 'Risky' : 'Too strong for you'
+  const verdict = w >= 90 ? 'Easy prey' : w >= 65 ? 'Good odds' : w >= 35 ? 'Risky' : 'Too strong for you alone'
+  const enc = r.encounter
+  const hp = enc.hp ?? e.hp
+  const max = enc.max_hp ?? e.hp
+  const fighters: any[] = enc.fighters ?? []
   const embed = new EmbedBuilder()
-    .setTitle(`You found: ${e.name}`)
+    .setTitle(`${fighters.length > 1 ? 'Fighting together' : hp < max ? 'Still facing' : 'You found'}: ${e.name}`)
     .setColor(w >= 65 ? 0x3ddc84 : w >= 35 ? 0xff9f1c : 0xff4d5e)
     .setDescription(`**${verdict}**: ${odds.win}% win · ${odds.loss}% loss · ${odds.draw}% it escapes (${odds.simulations} simulated fights at your current health)`)
     .addFields(
       { name: 'You', value: [`Level ${c.level}${mark(c.level, e.level)}`, `❤️ ${n(c.hp)}/${n(c.max_hp)}${mark(c.hp, e.hp)}`, `🗡️ ${n(c.atk)} atk${mark(c.atk, e.atk)}`, `🛡️ ${n(c.def)} def${mark(c.def, e.def)}`].join('\n'), inline: true },
-      { name: `${e.name} (${e.rarity_name})`, value: [`Level ${e.level}${mark(e.level, c.level)}`, `❤️ ${n(e.hp)}${mark(e.hp, c.hp)}`, `🗡️ ${n(e.atk)} atk${mark(e.atk, c.atk)}`, `🛡️ ${n(e.def)} def${mark(e.def, c.def)}`].join('\n'), inline: true },
+      { name: `${e.name} (${e.rarity_name})`, value: [`Level ${e.level}${mark(e.level, c.level)}`, `❤️ ${n(hp)}${hp < max ? `/${n(max)}` : ''}${mark(hp, c.hp)}`, `🗡️ ${n(e.atk)} atk${mark(e.atk, c.atk)}`, `🛡️ ${n(e.def)} def${mark(e.def, c.def)}`].join('\n'), inline: true },
     )
     .setFooter({ text: r.encounter.can_fight ? `⚡ ${c.energy}/${c.max_energy} · Win costs ${r.encounter.energy.win}, a loss ${r.encounter.energy.loss}, fleeing ${r.encounter.energy.flee}` : r.encounter.reason })
+  if (hp < max) embed.addFields({ name: 'Its health', value: `${bar(hp, max)} ${n(hp)}/${n(max)} · damage you deal stays dealt` })
+  if (fighters.length > 1 || enc.is_public) {
+    embed.addFields({ name: enc.is_public ? 'Fighters (open to anyone)' : 'Fighters', value: fighters.map((f) => `**${esc(f.name)}** Lv ${f.level} · ❤️ ${n(f.hp)}/${n(f.max_hp)} · ${n(f.damage)} dmg${f.is_finder ? ' · found it' : ''}`).join('\n').slice(0, 1000) || '_nobody_' })
+  }
   if (c.hp < c.max_hp / 2) embed.addFields({ name: 'You are hurt', value: 'Drinking a health potion first (/use) will improve your odds.' })
+  return embed
+}
+
+/** Fights you can join: your party's, and calls for help. */
+export function fightsEmbed(list: any[]): EmbedBuilder {
+  return new EmbedBuilder()
+    .setTitle('Fights you can join')
+    .setColor(0xff9f1c)
+    .setDescription(list.length
+      ? list.slice(0, 10).map((e) => `**${esc(e.enemy.name)}** · ${e.enemy.rarity_name} Lv ${e.enemy.level}${e.party ? ' · party' : ''}\n${bar(e.hp, e.max_hp)} ${n(e.hp)}/${n(e.max_hp)} · ${e.fighters.map(esc).join(', ')}`).join('\n\n')
+      : 'Nobody needs help right now. Your party\'s fights and calls for help show up here.')
+    .setFooter({ text: 'Deal at least a tenth of its health to share the spoils.' })
+}
+
+/** Your party, or how to start one, plus invites waiting for you. */
+export function partyEmbed(v: any): EmbedBuilder {
+  const embed = new EmbedBuilder().setColor(0x3b9eff)
+  if (!v.party) {
+    embed.setTitle('No party').setDescription('In a party, whenever anyone wins a hunt, everyone else gets 60% of the experience. Start one with `/party invite`.')
+  } else {
+    const p = v.party
+    embed.setTitle(`Party · ${p.members.length}/${p.max_size}`)
+      .setDescription(p.members.map((m: any) => `${m.online ? '🟢' : '⚫'} **${esc(m.name)}**${m.is_you ? ' (you)' : ''}${m.is_leader ? ' 👑' : ''} · Lv ${m.level} · ❤️ ${n(m.hp)}/${n(m.max_hp)}${m.fighting ? ` · fighting ${esc(m.fighting.enemy)} (${m.fighting.hp_pct}%)` : ''}`).join('\n'))
+      .setFooter({ text: `Members share ${p.xp_share_pct}% of each other's hunting experience.` })
+    if (p.invited.length) embed.addFields({ name: 'Invited', value: p.invited.map(esc).join(', ') })
+  }
+  if (v.invites.length) embed.addFields({ name: 'Invites for you', value: v.invites.map((i: any) => `**${esc(i.from)}** · ${i.members} member${i.members === 1 ? '' : 's'}`).join('\n') })
   return embed
 }
 
 export function huntEmbed(r: any): EmbedBuilder {
   const [title, colour] = OUTCOME[r.outcome as keyof typeof OUTCOME]
   const e = r.enemy
+  const left = r.encounter
   const embed = new EmbedBuilder()
-    .setTitle(`${title}: ${e.name}`)
+    .setTitle(`${left ? (r.outcome === 'loss' ? 'Beaten back' : 'It broke off') : title}: ${e.name}`)
     .setColor(colour)
     .setDescription(logText(r.log))
     .addFields({ name: 'Enemy', value: `${e.rarity_name} · level ${e.level} · ${e.zone}`, inline: true }, { name: 'Rounds', value: String(r.rounds), inline: true })
     .setFooter({ text: `❤️ ${n(r.character.hp)}/${n(r.character.max_hp)} · ⚡ ${r.character.energy}/${r.character.max_energy} · 🪙 ${n(r.character.silver)}` })
+  if (left) embed.addFields({ name: 'Still standing', value: `${bar(left.hp, left.max_hp)} ${n(left.hp)}/${n(left.max_hp)} · heal up and fight on, or call for help`, inline: false })
   if (r.outcome === 'win') embed.addFields({ name: 'Rewards', value: `🪙 ${n(r.rewards.silver)} silver · ✨ ${n(r.rewards.xp)} xp` + (Object.keys(r.rewards.items).length ? ` · ${Object.keys(r.rewards.items).length} item(s)` : ''), inline: false })
   return embed
 }

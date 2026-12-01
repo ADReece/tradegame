@@ -12,6 +12,7 @@ export const router = createRouter({
     { path: '/login', component: page('LoginView'), meta: { guest: true } },
     { path: '/register', component: page('RegisterView'), meta: { guest: true } },
     { path: '/hunt', component: page('HuntView'), meta: { auth: true } },
+    { path: '/party', component: page('PartyView'), meta: { auth: true } },
     { path: '/character', component: page('CharacterView'), meta: { auth: true } },
     { path: '/inventory', component: page('InventoryView'), meta: { auth: true } },
     { path: '/training', component: page('TrainingView'), meta: { auth: true } },

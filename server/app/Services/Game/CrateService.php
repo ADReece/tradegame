@@ -120,7 +120,7 @@ class CrateService
         }
     }
 
-    private function article(string $word): string
+    public static function article(string $word): string
     {
         return in_array(strtolower($word[0]), ['a', 'e', 'i', 'o', 'u'], true) ? 'an' : 'a';
     }
