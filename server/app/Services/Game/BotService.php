@@ -12,6 +12,9 @@ use Illuminate\Support\Str;
 /** Wandering bots that hunt and attack players so the world feels alive. */
 class BotService
 {
+    /** Bots never own anything rarer than this (3 = Rare). */
+    public const MAX_RARITY = 3;
+
     private const NAMES = ['Catalonia', 'Estoran', 'Jiovitus', 'Retor', 'RetroBoi', 'IcedUp', 'Forthewin', 'Live2Win', 'PaulStanley', 'Itried', 'DropBass', 'Herewego', 'MagicMan', 'UniverseMan', 'Starfish', 'Grimble', 'Varka', 'Oswin', 'Tamsin', 'Brannoc', 'Ysolde', 'Quill', 'Marrow', 'Sable', 'Thistle'];
 
     public function __construct(
@@ -42,14 +45,7 @@ class BotService
                 'last_seen_at' => now(),
             ])->save();
             $this->characters->locked($c, function (Character $c) {
-                foreach ([Slot::Weapon, Slot::Shield, Slot::Armour] as $slot) {
-                    $item = Item::where('slot', $slot->value)->where('source', 'drop')->where('rarity', '<=', 3)
-                        ->where('level_req', '<=', min($c->atk, $c->def))->orderByDesc('level_req')->inRandomOrder()->first();
-                    if ($item) {
-                        $this->inventory->give($c, $item->id);
-                        $this->inventory->equip($c, $item);
-                    }
-                }
+                $this->equipRandomGear($c);
                 $c->hp = $c->effectiveMaxHp();
                 $c->save();
             });
@@ -57,6 +53,44 @@ class BotService
         }
 
         return $made;
+    }
+
+    /**
+     * Dresses a bot in random gear it can wear, never above Rare: always a
+     * weapon, shield and armour; usually a pet and a trinket or two. Each
+     * piece is a random rarity (mostly Common) from roughly the bot's tier.
+     */
+    public function equipRandomGear(Character $c): void
+    {
+        $slots = [[Slot::Weapon, 100, null], [Slot::Shield, 100, null], [Slot::Armour, 100, null], [Slot::Pet, 70, null], [Slot::Trinket, 60, 'trinket'], [Slot::Trinket, 40, 'trinket2']];
+        foreach ($slots as [$slot, $chance, $position]) {
+            if (random_int(1, 100) > $chance) {
+                continue;
+            }
+            $roll = random_int(1, 100);
+            $rarity = min(self::MAX_RARITY, $roll <= 45 ? 1 : ($roll <= 80 ? 2 : 3));
+            $cap = match ($slot->requirement()) {
+                'atk' => $c->atk,
+                'def' => $c->def,
+                default => $c->level,
+            };
+            $pick = fn (int $r, int $floor) => Item::where('slot', $slot->value)->whereIn('source', ['drop', 'crate'])->where('rarity', $r)
+                ->whereBetween('level_req', [$floor, $cap])->inRandomOrder()->first();
+            $item = null;
+            // Something from about their tier first, then anything they can wear, stepping down in rarity.
+            for ($r = $rarity; $r >= 1 && ! $item; $r--) {
+                $item = $pick($r, max(0, $cap - 15)) ?? $pick($r, 0);
+            }
+            if (! $item) {
+                continue;
+            }
+            $this->inventory->give($c, $item->id);
+            try {
+                $this->inventory->equip($c, $item, 0, $position);
+            } catch (GameException) {
+                $this->inventory->take($c, $item->id);
+            }
+        }
     }
 
     /** Ten random bots hunt three times and attack someone near their level. */

@@ -573,7 +573,11 @@ class HuntService
     private function loot(Character $c, Enemy $enemy, array $effects, BattleLog $log): array
     {
         $got = [];
-        $grant = function (Item $item, string $message, string $type = 'loot') use ($c, $log, &$got) {
+        $isBot = (bool) $c->user?->is_bot;
+        $grant = function (Item $item, string $message, string $type = 'loot') use ($c, $log, &$got, $isBot) {
+            if ($isBot && $item->rarity > BotService::MAX_RARITY) {
+                return; // bots never own anything above Rare
+            }
             $this->inventory->give($c, $item->id);
             $got[$item->id] = ($got[$item->id] ?? 0) + 1;
             $log->add($type, $message, ['item_id' => $item->id, 'rarity' => $item->rarity]);
