@@ -301,7 +301,7 @@ async function main() {
   while (stats.fights < MAX_HUNTS) {
     try {
       if (!(await healUp())) await waitFor(REST ? 'health (resting)' : 'health (no potions or silver)', () => me.hp >= (me.max_hp * HEAL_BELOW) / 100)
-      if (me.energy < 8 && !(await drinkEnergy())) await waitFor('energy (no energy potions)', () => me.energy >= 8)
+      if (me.energy < 10 && !(await drinkEnergy())) await waitFor('energy (no energy potions)', () => me.energy >= 10) // a fight costs 10
       await hunt()
       refusals = 0
     } catch (e) {

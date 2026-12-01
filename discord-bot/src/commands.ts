@@ -47,7 +47,7 @@ function encounterButtons(e: any) {
   const together = (e.fighters?.length ?? 1) > 1
   const wounded = e.hp !== undefined && e.hp < e.max_hp
   return row(
-    button('hunt:fight', `${wounded ? 'Fight on' : 'Fight'} (${e.energy.win}–${e.energy.loss} energy)`, e.odds.win < 35 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(!e.can_fight),
+    button('hunt:fight', `${wounded ? 'Fight on' : 'Fight'} (${e.energy.win === e.energy.loss ? e.energy.win : `${e.energy.win}–${e.energy.loss}`} energy)`, e.odds.win < 35 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(!e.can_fight),
     ...(e.can_call_help ? [button('hunt:help', 'Call for help', ButtonStyle.Secondary)] : []),
     button('hunt:flee', `${together ? 'Leave' : 'Flee'} (${e.energy.flee} energy)`, ButtonStyle.Secondary),
   )

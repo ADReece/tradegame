@@ -70,7 +70,7 @@ export function encounterEmbed(r: any): EmbedBuilder {
       { name: 'You', value: [`Level ${c.level}${mark(c.level, e.level)}`, `❤️ ${n(c.hp)}/${n(c.max_hp)}${mark(c.hp, e.hp)}`, `🗡️ ${n(c.atk)} atk${mark(c.atk, e.atk)}`, `🛡️ ${n(c.def)} def${mark(c.def, e.def)}`].join('\n'), inline: true },
       { name: `${e.name} (${e.rarity_name})`, value: [`Level ${e.level}${mark(e.level, c.level)}`, `❤️ ${n(hp)}${hp < max ? `/${n(max)}` : ''}${mark(hp, c.hp)}`, `🗡️ ${n(e.atk)} atk${mark(e.atk, c.atk)}`, `🛡️ ${n(e.def)} def${mark(e.def, c.def)}`].join('\n'), inline: true },
     )
-    .setFooter({ text: r.encounter.can_fight ? `⚡ ${c.energy}/${c.max_energy} · Win costs ${r.encounter.energy.win}, a loss ${r.encounter.energy.loss}, fleeing ${r.encounter.energy.flee}` : r.encounter.reason })
+    .setFooter({ text: r.encounter.can_fight ? `⚡ ${c.energy}/${c.max_energy} · ` + (r.encounter.energy.win === r.encounter.energy.loss ? `A fight costs ${r.encounter.energy.win}` : `Win costs ${r.encounter.energy.win}, a loss ${r.encounter.energy.loss}`) + `, fleeing ${r.encounter.energy.flee}` : r.encounter.reason })
   if (hp < max) embed.addFields({ name: 'Its health', value: `${bar(hp, max)} ${n(hp)}/${n(max)} · damage you deal stays dealt` })
   if (fighters.length > 1 || enc.is_public) {
     embed.addFields({ name: enc.is_public ? 'Fighters (open to anyone)' : 'Fighters', value: fighters.map((f) => `**${esc(f.name)}** Lv ${f.level} · ❤️ ${n(f.hp)}/${n(f.max_hp)} · ${n(f.damage)} dmg${f.is_finder ? ' · found it' : ''}`).join('\n').slice(0, 1000) || '_nobody_' })

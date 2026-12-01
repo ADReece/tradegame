@@ -34,6 +34,14 @@ class HuntService
         return max(1, $base - (int) ($effects['hunt_energy'] ?? 0));
     }
 
+    /** @return array{fight:int, win:int, loss:int, flee:int} what hunting costs $c in energy */
+    public function energyCosts(Character $c): array
+    {
+        $fx = $c->effects();
+
+        return ['fight' => max($this->energyCost($fx, true), $this->energyCost($fx, false)), 'win' => $this->energyCost($fx, true), 'loss' => $this->energyCost($fx, false), 'flee' => config('game.energy.search')];
+    }
+
     /** Fights simulated to estimate the odds shown before a hunt. */
     public const SIMULATIONS = 200;
 

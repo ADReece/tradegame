@@ -29,6 +29,8 @@ const joinable = ref<EncounterSummary[]>([])
 const loaded = ref(false)
 // Health potions you carry, strongest first (the inventory lists them first).
 const potions = ref<InventoryRow[]>([])
+// Energy a fight costs you (from the server, after pet bonuses).
+const costs = ref({ fight: 10, win: 10, loss: 10, flee: 2 })
 
 const me = computed(() => session.character)
 const wounded = computed(() => !!found.value && found.value.hp < found.value.max_hp)
@@ -40,7 +42,8 @@ const verdict = computed(() => {
 const mark = (a: number, b: number) => (a > b ? 'better' : a < b ? 'worse' : '')
 
 async function refresh() {
-  const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: { id: number; enemy: string; by: string | null } | null }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: { id: number; enemy: string; by: string | null } | null; energy?: typeof costs.value }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  if (h.energy) costs.value = h.energy
   // The fight we were showing is over and no live update said so: say who finished it rather than letting it vanish.
   if (found.value && !h.encounter && !busy.value && !allyWin.value) {
     const by = h.ended?.id === found.value.id ? h.ended.by : null
@@ -151,15 +154,15 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="card-head"><h1>Hunting</h1><span class="pill">Win 5 · lose 8 · escape or flee 2 energy</span></div>
+  <div class="card-head"><h1>Hunting</h1><span class="pill">{{ costs.win === costs.loss ? `${costs.fight} energy a fight` : `Win ${costs.win} · lose ${costs.loss} energy` }} · escape or flee {{ costs.flee }}</span></div>
 
   <div v-if="loaded && !found" class="card">
     <p class="muted small">Search the wilds for a creature near your level. You'll see what you found and your chances before you decide to fight or flee. Searching is free; rarer creatures hit harder and carry better loot. If one is too much for you, it stays wounded and you can call for help.</p>
-    <button class="btn btn-lg" :disabled="busy || !me || me.hp <= 0 || me.energy < 5" @click="search">
+    <button class="btn btn-lg" :disabled="busy || !me || me.hp <= 0 || me.energy < costs.fight" @click="search">
       <Icon name="sword" /> {{ busy ? 'Searching…' : last ? 'Search again' : 'Search the wilds' }}
     </button>
     <span v-if="me && me.hp <= 0" class="muted small" style="margin-left: 10px">You are unconscious. Drink a potion or wait.</span>
-    <span v-else-if="me && me.energy < 5" class="muted small" style="margin-left: 10px">You are too tired to fight. Rest or drink an energy potion.</span>
+    <span v-else-if="me && me.energy < costs.fight" class="muted small" style="margin-left: 10px">You need {{ costs.fight }} energy to fight. Rest or drink an energy potion.</span>
   </div>
 
   <div v-if="found" :class="['card', 'encounter', 'verdict-' + verdict[1]]">
@@ -188,7 +191,7 @@ onUnmounted(() => {
     </div>
     <p class="small"><b :class="'v-' + verdict[1]">{{ verdict[0] }}</b> <span class="muted">· {{ found.odds.win }}% you finish it, {{ found.odds.loss }}% it beats you, {{ found.odds.draw }}% it breaks off, from {{ found.odds.simulations }} simulated fights at your current health{{ wounded ? ' against its remaining health' : '' }}. Whatever damage you deal stays dealt.</span></p>
     <div class="row">
-      <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
+      <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win === found.energy.loss ? found.energy.win : `${found.energy.win}–${found.energy.loss}` }} energy)</small></button>
       <button v-if="found.can_call_help" class="btn btn-ghost" :disabled="busy" title="Announce it in world chat so anyone can join. Your party can always join." @click="help"><Icon name="chat" /> Call for help</button>
       <button class="btn btn-ghost" :disabled="busy || (me?.energy ?? 0) < found.energy.flee" @click="flee">{{ together ? 'Leave' : 'Flee' }} <small>({{ found.energy.flee }} energy)</small></button>
       <RouterLink :to="{ path: '/character', query: { tab: 'use' }, hash: '#bags' }" class="btn btn-ghost btn-sm">Potions</RouterLink>
