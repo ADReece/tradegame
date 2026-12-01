@@ -14,7 +14,7 @@ class AuctionResource extends JsonResource
 
         return [
             'id' => $this->id,
-            'item' => new ItemResource($this->item),
+            'item' => new ItemResource($this->item->withPlus((int) $this->plus)),
             'quantity' => $this->quantity,
             'seller' => $this->seller?->name(),
             'starting_bid' => (int) $this->starting_bid,

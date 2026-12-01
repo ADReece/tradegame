@@ -126,8 +126,10 @@ class WorkshopService
                     $c->unsetRelation('equipped');
                     $this->inventory->clampHp($c);
                 } else {
+                    // A bound copy stays bound (using takes bound copies first).
+                    $wasBound = (int) InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)->where('plus', $from)->value('bound_quantity') > 0;
                     $this->inventory->take($c, $item->id, 1, plus: $from);
-                    $this->inventory->give($c, $item->id, 1, plus: $to);
+                    $this->inventory->give($c, $item->id, 1, bound: $wasBound, plus: $to);
                 }
             }
             $c->save();

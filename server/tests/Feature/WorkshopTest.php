@@ -91,7 +91,7 @@ class WorkshopTest extends TestCase
 
         // The +0 copy can still be sold; with only the +1 left, the merchant refuses.
         $this->postJson('/api/v1/merchant/sell', ['item_id' => $sword->id])->assertOk();
-        $this->postJson('/api/v1/merchant/sell', ['item_id' => $sword->id])->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Upgraded items are bound'));
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => $sword->id])->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Upgraded weapons, shields and armour are bound'));
 
         // Wearing it picks the best copy, and taking it off keeps the +1.
         $this->postJson("/api/v1/inventory/{$sword->id}/use")->assertOk()->assertJsonPath('character.gear.weapon.plus', 1);
@@ -131,5 +131,54 @@ class WorkshopTest extends TestCase
         $this->assertSame([$ring->id, $third->id], [$r->json('character.gear.trinket.id'), $r->json('character.gear.trinket2.id')]);
         $this->postJson('/api/v1/gear/unequip', ['slot' => 'trinket2'])->assertOk()->assertJsonPath('character.gear.trinket2', null);
         $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'trinket'])->assertUnprocessable(); // no gold
+    }
+
+    public function test_upgraded_pets_and_trinkets_can_be_auctioned_and_traded(): void
+    {
+        $seller = $this->player(['gold' => 50, 'silver' => 10_000], 'Seller');
+        $buyer = $this->player(['silver' => 100_000], 'Buyer');
+        $pet = Item::where('slot', 4)->where('source', 'drop')->orderBy('level_req')->firstOrFail();
+        $this->give($seller, $pet->name, 2);
+        $this->roll(50);
+        $this->actingAsPlayer($seller)->postJson('/api/v1/workshop/upgrade', ['item_id' => $pet->id, 'plus' => 0])->assertOk()->assertJsonPath('upgrade.to', 1);
+        $this->postJson('/api/v1/workshop/upgrade', ['item_id' => $pet->id, 'plus' => 0])->assertOk()->assertJsonPath('upgrade.to', 1);
+        $rows = collect($this->getJson('/api/v1/inventory')->json('items'))->where('item.id', $pet->id)->keyBy('plus');
+        $this->assertSame(2, $rows[1]['tradeable'], 'upgraded pets are not bound');
+
+        // Auction one +1 copy: the buyer gets it at +1.
+        $a = $this->postJson('/api/v1/auctions', ['item_id' => $pet->id, 'plus' => 1, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])->assertCreated()->assertJsonPath('auction.item.plus', 1);
+        $this->actingAsPlayer($buyer)->postJson('/api/v1/auctions/'.$a->json('auction.id').'/buyout')->assertOk();
+        $this->assertSame(1, (int) $buyer->inventory()->where('item_id', $pet->id)->where('plus', 1)->value('quantity'));
+
+        // Trade the other +1 copy directly.
+        $offer = $this->actingAsPlayer($seller)->postJson('/api/v1/trades', ['to' => 'Buyer', 'give' => [['item_id' => $pet->id, 'plus' => 1, 'quantity' => 1]], 'want_silver' => 5])->assertCreated()->assertJsonPath('offer.give.items.0.item.plus', 1);
+        $this->actingAsPlayer($buyer)->postJson('/api/v1/trades/'.$offer->json('offer.id').'/accept')->assertOk();
+        $this->assertSame(2, (int) $buyer->inventory()->where('item_id', $pet->id)->where('plus', 1)->value('quantity'));
+        $this->assertSame(0, (int) $seller->inventory()->where('item_id', $pet->id)->count());
+    }
+
+    public function test_upgraded_weapons_still_cannot_be_auctioned(): void
+    {
+        $c = $this->player(['gold' => 50, 'silver' => 10_000]);
+        $sword = Item::where('slot', 1)->where('source', 'drop')->orderBy('level_req')->firstOrFail();
+        $this->give($c, $sword->name, 1);
+        $this->roll(50);
+        $this->actingAsPlayer($c)->postJson('/api/v1/workshop/upgrade', ['item_id' => $sword->id, 'plus' => 0])->assertOk();
+        $this->postJson('/api/v1/auctions', ['item_id' => $sword->id, 'plus' => 1, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'bound'));
+    }
+
+    public function test_no_item_gives_more_than_fifteen_percent_experience_even_at_plus_fifteen(): void
+    {
+        $best = 0;
+        foreach (Item::whereIn('slot', [4, 6])->get() as $item) {
+            $best = max($best, $item->withPlus(15)->gearEffects()['xp_pct'] ?? 0);
+        }
+        $this->assertGreaterThan(0, $best);
+        $this->assertLessThanOrEqual(15, $best);
+
+        $huge = Item::whereIn('slot', [4, 6])->firstOrFail();
+        $huge->effects = ['xp_pct' => 40];
+        $this->assertSame(15, $huge->withPlus(15)->gearEffects()['xp_pct'], 'the cap holds whatever the base value');
     }
 }

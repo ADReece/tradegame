@@ -61,8 +61,23 @@ class Item extends Model
 
         $fx = array_map('intval', array_intersect_key($this->effects ?? [], $known));
 
-        // Upgrades strengthen bonus effects a little too.
-        return $this->plus > 0 ? array_map(fn (int $v) => $v > 0 ? (int) round($v * (1 + config('game.workshop.effect_pct') * $this->plus / 100)) : $v, $fx) : $fx;
+        // Upgrades strengthen bonus effects a little too, up to each effect's cap.
+        if ($this->plus > 0) {
+            $fx = array_map(fn (int $v) => $v > 0 ? (int) round($v * (1 + config('game.workshop.effect_pct') * $this->plus / 100)) : $v, $fx);
+        }
+        foreach (config('game.effect_caps') as $k => $cap) {
+            if (isset($fx[$k])) {
+                $fx[$k] = min($fx[$k], $cap);
+            }
+        }
+
+        return $fx;
+    }
+
+    /** Upgraded (+1 and up) pets and trinkets can be traded; upgraded weapons, shields and armour are bound. */
+    public function upgradesTradeable(): bool
+    {
+        return in_array($this->slotEnum(), [\App\Enums\Slot::Pet, \App\Enums\Slot::Trinket], true);
     }
 
     /** @return array<string,int> effects applied when consumed */

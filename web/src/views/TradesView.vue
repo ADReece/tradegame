@@ -24,10 +24,12 @@ const players = ref<Player[]>([])
 const mine = ref<InventoryRow[]>([])
 const theirs = ref<InventoryRow[]>([])
 const form = reactive({ to: String(route.query.to ?? ''), give_silver: 0, want_silver: 0, note: '' })
-const give = reactive<Record<number, number>>({})
-const want = reactive<Record<number, number>>({})
+// Keyed by "itemId:plus": the same item at different upgrade levels is a different line.
+const give = reactive<Record<string, number>>({})
+const want = reactive<Record<string, number>>({})
+const rowKey = (r: InventoryRow) => `${r.item.id}:${r.plus ?? 0}`
 
-const lines = (sel: Record<number, number>) => Object.entries(sel).filter(([, q]) => q > 0).map(([id, q]) => ({ item_id: Number(id), quantity: q }))
+const lines = (sel: Record<string, number>) => Object.entries(sel).filter(([, q]) => q > 0).map(([k, q]) => { const [id, plus] = k.split(':').map(Number); return { item_id: id, plus: plus || 0, quantity: q } })
 const canSend = computed(() => form.to && (lines(give).length || lines(want).length || form.give_silver > 0 || form.want_silver > 0))
 
 async function load() {
@@ -40,7 +42,7 @@ async function openComposer() {
   mine.value = inv.items.filter((r) => r.tradeable > 0 && r.item.slot !== 8)
 }
 watch(() => form.to, async (name) => {
-  Object.keys(want).forEach((k) => delete want[Number(k)])
+  Object.keys(want).forEach((k) => delete want[k])
   theirs.value = name ? (await get<{ items: InventoryRow[] }>(`/players/${encodeURIComponent(name)}/tradeable`).catch(() => ({ items: [] }))).items : []
 })
 async function send() {
@@ -49,7 +51,7 @@ async function send() {
   flash.show('success', `Offer sent to ${form.to}. Your side is held until they answer (24 hours).`)
   composing.value = false
   Object.assign(form, { to: '', give_silver: 0, want_silver: 0, note: '' })
-  Object.keys(give).forEach((k) => delete give[Number(k)])
+  Object.keys(give).forEach((k) => delete give[k])
   load()
 }
 async function act(o: TradeOffer, what: 'accept' | 'decline' | 'cancel') {
@@ -65,7 +67,7 @@ onMounted(async () => {
 
 <template>
   <div class="card-head"><h1>Trades</h1><button v-if="!composing" class="btn" @click="openComposer"><Icon name="bag" /> New offer</button></div>
-  <p class="muted small">Offer items and silver to another player for items and silver of theirs. Your side is held in escrow until they accept or decline (24 hours), and everything swaps at once. Bound starter items and Cache Keys can't be traded.</p>
+  <p class="muted small">Offer items and silver to another player for items and silver of theirs. Your side is held in escrow until they accept or decline (24 hours), and everything swaps at once. Bound starter items, upgraded weapons, shields and armour, and Cache Keys can't be traded. Upgraded pets and trinkets can.</p>
 
   <div v-if="composing" class="card trade-compose">
     <div class="card-head"><h2>New offer</h2><button class="chat-close" aria-label="Close" @click="composing = false">×</button></div>
@@ -76,16 +78,16 @@ onMounted(async () => {
       <div>
         <h3>You give</h3>
         <p v-if="!mine.length" class="muted small">Nothing tradeable in your bags.</p>
-        <div v-for="r in mine" :key="r.item.id" class="pick-row"><ItemTag :item="r.item" /> <span class="muted small">×{{ r.tradeable }}</span>
-          <input v-model.number="give[r.item.id]" type="number" min="0" :max="r.tradeable" placeholder="0" aria-label="Quantity to give" /></div>
+        <div v-for="r in mine" :key="rowKey(r)" class="pick-row"><ItemTag :item="r.item" /> <span class="muted small">×{{ r.tradeable }}</span>
+          <input v-model.number="give[rowKey(r)]" type="number" min="0" :max="r.tradeable" placeholder="0" aria-label="Quantity to give" /></div>
         <div class="pick-row"><span><Icon name="silver" /> Silver</span><span class="muted small">of {{ n(session.character?.silver) }}</span><input v-model.number="form.give_silver" type="number" min="0" :max="session.character?.silver" aria-label="Silver to give" /></div>
       </div>
       <div>
         <h3>You want</h3>
         <p v-if="!form.to" class="muted small">Choose a player to see what they have.</p>
         <p v-else-if="!theirs.length" class="muted small">{{ form.to }} has nothing tradeable. You can still ask for silver.</p>
-        <div v-for="r in theirs" :key="r.item.id" class="pick-row"><ItemTag :item="r.item" /> <span class="muted small">×{{ r.tradeable }}</span>
-          <input v-model.number="want[r.item.id]" type="number" min="0" :max="r.tradeable" placeholder="0" aria-label="Quantity to ask for" /></div>
+        <div v-for="r in theirs" :key="rowKey(r)" class="pick-row"><ItemTag :item="r.item" /> <span class="muted small">×{{ r.tradeable }}</span>
+          <input v-model.number="want[rowKey(r)]" type="number" min="0" :max="r.tradeable" placeholder="0" aria-label="Quantity to ask for" /></div>
         <div v-if="form.to" class="pick-row"><span><Icon name="silver" /> Silver</span><span></span><input v-model.number="form.want_silver" type="number" min="0" aria-label="Silver to ask for" /></div>
       </div>
     </div>
