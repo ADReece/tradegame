@@ -74,12 +74,26 @@ return [
         'announce_from' => 10,
     ],
 
-    // Parties share experience: when one member wins a hunt, every other member
-    // gets this share of the experience they earned.
+    // Parties: when one member wins a hunt, every other member gets a share of
+    // the experience and silver it earned: offline members (nothing done in the
+    // last online_minutes) get the bigger share; online members get less but
+    // fight with boon_pct% of their party-mates' attack, defence and max health
+    // added to their own (hunts and raids, not PvP).
     'party' => [
         'max_size' => 5,
-        'xp_share_pct' => 60,
+        'share_offline_pct' => 60,
+        'share_online_pct' => 10,
+        'online_minutes' => 5,
+        'boon_pct' => 10,
         'invite_hours' => 1,
+    ],
+
+    /* Creatures sometimes carry a little gold: chance (%) by rarity, then
+       1..max gold times the rarity's multiplier. */
+    'gold_drops' => [
+        'chance_pct' => [1 => 5, 2 => 6, 3 => 8, 4 => 10, 5 => 12, 6 => 15],
+        'max' => 3,
+        'rarity_mult' => [1 => 1, 2 => 1, 3 => 1, 4 => 2, 5 => 2, 6 => 3],
     ],
 
     'regen' => [
@@ -88,8 +102,9 @@ return [
         'max_minutes' => 1440,
     ],
 
+    // You can attack anyone your level or higher. Players below you can only be
+    // hit as a counterattack (revenge) after they attacked you.
     'pvp' => [
-        'level_range' => 5,
         'shield_seconds' => 3600,
         'pillage_pct' => 0.15,
         'min_hp_pct' => 20,

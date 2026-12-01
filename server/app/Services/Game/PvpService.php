@@ -41,8 +41,9 @@ class PvpService
         if ($d->isShielded() && ! $this->openRevenge($a, $d)) {
             return "{$d->name()} is shielded and cannot be attacked right now.";
         }
-        if (abs($a->level - $d->level) > config('game.pvp.level_range')) {
-            return $a->level > $d->level ? 'That player is too far below your level.' : 'That player is too far above your level.';
+        // Attack anyone your level or higher; players below you only as a counterattack.
+        if ($d->level < $a->level && ! $this->openRevenge($a, $d)) {
+            return 'That player is below your level. You can only counterattack them after they attack you.';
         }
         if ($a->energy < config('game.energy.pvp')) {
             return 'You need '.config('game.energy.pvp').' energy to attack another player.';

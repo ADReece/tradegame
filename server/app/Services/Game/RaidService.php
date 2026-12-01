@@ -216,9 +216,13 @@ class RaidService
                 throw new GameException('You are unconscious.');
             }
             $boss = $r->enemy;
-            $me = $c->combatant();
+            $boon = $c->partyBoon();
+            $me = $c->huntCombatant($boon);
             $foe = $boss->combatant();
             $log = new BattleLog;
+            if (array_sum($boon) > 0) {
+                $log->add('info', "Your party lends you strength: +{$boon['atk']} attack, +{$boon['def']} defence, +{$boon['hp']} health.", ['party_boon' => $boon]);
+            }
             $total = 0;
             for ($i = 0; $i < 3; $i++) {
                 $hit = $this->balance->rollDamage($me, $foe, 1.5);
@@ -226,7 +230,7 @@ class RaidService
                 $log->add('player_hit', "You strike the {$boss->name} for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
             }
             $back = $this->balance->rollDamage($foe, $me, 0.8);
-            $c->hp = max(0, $c->hp - $back->damage);
+            $c->hp = max(0, $c->hp - max(0, $back->damage - $boon['hp'])); // the boon's health takes the blow first
             $c->energy -= config('game.energy.raid');
             $c->last_seen_at = now();
             $c->save();

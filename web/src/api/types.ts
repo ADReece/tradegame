@@ -203,7 +203,7 @@ export interface EncounterSummary {
 
 export interface PartyMember { name: string; level: number; hp: number; max_hp: number; is_leader: boolean; is_you: boolean; online: boolean; fighting: { encounter_id: number; enemy: string; rarity: number; hp_pct: number } | null }
 export interface PartyView {
-  party: { id: number; leader: string; is_leader: boolean; max_size: number; xp_share_pct: number; members: PartyMember[]; invited: string[] } | null
+  party: { id: number; leader: string; is_leader: boolean; max_size: number; share_offline_pct: number; share_online_pct: number; boon_pct: number; boon: { atk: number; def: number; hp: number }; members: PartyMember[]; invited: string[] } | null
   invites: { id: number; from: string; leader: string; members: number }[]
 }
 

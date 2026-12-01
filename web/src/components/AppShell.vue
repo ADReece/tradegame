@@ -56,7 +56,7 @@ onMounted(() => {
   onNotice((note) => {
     const d = note.data
     if (note.type === 'party.xp') {
-      flash.show('success', `+${n(d.xp)} xp: ${d.from} defeated a ${d.enemy}.`)
+      flash.show('success', `+${n(d.xp)} xp` + (d.silver ? `, +${n(d.silver)} silver` : '') + `: ${d.from} defeated a ${d.enemy}.`)
       session.refresh().catch(() => {})
     } else if (note.type === 'admin') {
       flash.show('info', d.text, 8000)

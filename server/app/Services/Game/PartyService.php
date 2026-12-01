@@ -34,7 +34,10 @@ class PartyService
                 'leader' => $party->leader?->name(),
                 'is_leader' => $party->leader_id === $c->id,
                 'max_size' => config('game.party.max_size'),
-                'xp_share_pct' => config('game.party.xp_share_pct'),
+                'share_offline_pct' => config('game.party.share_offline_pct'),
+                'share_online_pct' => config('game.party.share_online_pct'),
+                'boon_pct' => config('game.party.boon_pct'),
+                'boon' => $c->partyBoon(),
                 'members' => $party->members->map(fn (Character $m) => [
                     'name' => $m->name(),
                     'level' => $m->level,
@@ -42,7 +45,7 @@ class PartyService
                     'max_hp' => $m->effectiveMaxHp(),
                     'is_leader' => $m->id === $party->leader_id,
                     'is_you' => $m->id === $c->id,
-                    'online' => $m->last_seen_at !== null && $m->last_seen_at->gt(now()->subMinutes(5)),
+                    'online' => self::isOnline($m),
                     // What they are fighting right now, so you can go and help.
                     'fighting' => $m->encounter?->isLive() ? [
                         'encounter_id' => $m->encounter->id,
@@ -98,7 +101,7 @@ class PartyService
             return $invite;
         });
 
-        $this->chat->notify($user, "{$me->name()} invited you to their party. Party members share ".config('game.party.xp_share_pct').'% of the experience from each other\'s hunts. Accept from the Party page.');
+        $this->chat->notify($user, "{$me->name()} invited you to their party. Party members share the experience and silver from each other's hunts, and lend each other strength. Accept from the Party page.");
         event(new PlayerNotice($user, 'party.invite', ['id' => $invite->id, 'from' => $me->name()], discord: true));
 
         return $invite;
@@ -201,35 +204,46 @@ class PartyService
         }
     }
 
+    /** Whether a member counts as online for party shares (did something in the game recently). */
+    public static function isOnline(Character $m): bool
+    {
+        return $m->last_seen_at !== null && $m->last_seen_at->gt(now()->subMinutes(config('game.party.online_minutes')));
+    }
+
     /**
-     * Shares experience from a won hunt. $earned maps each character who
-     * earned experience in the fight to how much; their party-mates who were
-     * not in the fight get the configured share of the most any of them earned.
+     * Shares the spoils of a won hunt. $earned maps each character who earned
+     * something in the fight to their experience and silver; their party-mates
+     * who were not in the fight get a share of the most any of them earned:
+     * the offline share if they're away, the smaller online share if they're
+     * playing (they have the party boon instead).
      *
-     * @param  array<int,int>  $earned
-     * @return array<int,int> character id => experience shared to them
+     * @param  array<int, array{xp:int, silver:int}>  $earned
+     * @return array<int, array{xp:int, silver:int, online:bool}> character id => what they got
      */
-    public function shareXp(array $earned, string $enemy, string $hunter): array
+    public function shareRewards(array $earned, string $enemy, string $hunter): array
     {
         $parties = [];
         foreach (Character::whereIn('id', array_keys($earned))->whereNotNull('party_id')->get(['id', 'party_id']) as $c) {
-            $parties[$c->party_id] = max($parties[$c->party_id] ?? 0, $earned[$c->id]);
+            $best = $parties[$c->party_id] ?? ['xp' => 0, 'silver' => 0];
+            $parties[$c->party_id] = ['xp' => max($best['xp'], $earned[$c->id]['xp']), 'silver' => max($best['silver'], $earned[$c->id]['silver'])];
         }
         $given = [];
-        foreach ($parties as $partyId => $xp) {
-            $share = (int) round($xp * config('game.party.xp_share_pct') / 100);
-            if ($share <= 0) {
-                continue;
-            }
-            foreach (Character::where('party_id', $partyId)->whereNotIn('id', array_keys($earned))->pluck('id') as $id) {
-                $this->characters->locked($id, function (Character $m) use ($share) {
-                    $this->characters->addExp($m, $share);
+        foreach ($parties as $partyId => $best) {
+            foreach (Character::with('user')->where('party_id', $partyId)->whereNotIn('id', array_keys($earned))->get() as $member) {
+                $online = self::isOnline($member);
+                $pct = config($online ? 'game.party.share_online_pct' : 'game.party.share_offline_pct');
+                $xp = (int) round($best['xp'] * $pct / 100);
+                $silver = (int) round($best['silver'] * $pct / 100);
+                if ($xp <= 0 && $silver <= 0) {
+                    continue;
+                }
+                $this->characters->locked($member->id, function (Character $m) use ($xp, $silver) {
+                    $m->silver += $silver;
+                    $this->characters->addExp($m, $xp);
                     $m->save();
                 });
-                $given[$id] = $share;
-                if ($user = User::whereHas('character', fn ($q) => $q->whereKey($id))->first()) {
-                    event(new PlayerNotice($user, 'party.xp', ['xp' => $share, 'from' => $hunter, 'enemy' => $enemy]));
-                }
+                $given[$member->id] = ['xp' => $xp, 'silver' => $silver, 'online' => $online];
+                event(new PlayerNotice($member->user, 'party.xp', ['xp' => $xp, 'silver' => $silver, 'from' => $hunter, 'enemy' => $enemy]));
             }
         }
 

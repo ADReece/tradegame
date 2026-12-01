@@ -302,7 +302,7 @@ export const commands: Command[] = [
   },
   {
     data: new SlashCommandBuilder().setName('attack').setDescription('Size up another player, then attack (30 energy)')
-      .addStringOption((o) => o.setName('player').setDescription('Player within 5 levels').setRequired(true).setAutocomplete(true)),
+      .addStringOption((o) => o.setName('player').setDescription('Player your level or higher (lower only to counterattack)').setRequired(true).setAutocomplete(true)),
     autocomplete: async (ctx, f) => {
       const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
       return r.players.filter((p: any) => p.can_attack && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))

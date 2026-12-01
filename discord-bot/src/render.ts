@@ -94,12 +94,12 @@ export function fightsEmbed(list: any[]): EmbedBuilder {
 export function partyEmbed(v: any): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(0x3b9eff)
   if (!v.party) {
-    embed.setTitle('No party').setDescription('In a party, whenever anyone wins a hunt, everyone else gets 60% of the experience. Start one with `/party invite`.')
+    embed.setTitle('No party').setDescription('In a party, whenever anyone wins a hunt, members who are away get 60% of the experience and silver, and members who are playing get 10% plus a boon of 10% of their party-mates\' stats. Start one with `/party invite`.')
   } else {
     const p = v.party
     embed.setTitle(`Party · ${p.members.length}/${p.max_size}`)
       .setDescription(p.members.map((m: any) => `${m.online ? '🟢' : '⚫'} **${esc(m.name)}**${m.is_you ? ' (you)' : ''}${m.is_leader ? ' 👑' : ''} · Lv ${m.level} · ❤️ ${n(m.hp)}/${n(m.max_hp)}${m.fighting ? ` · fighting ${esc(m.fighting.enemy)} (${m.fighting.hp_pct}%)` : ''}`).join('\n'))
-      .setFooter({ text: `Members share ${p.xp_share_pct}% of each other's hunting experience.` })
+      .setFooter({ text: `Hunt spoils shared: ${p.share_offline_pct}% to members who are away, ${p.share_online_pct}% to members playing.` + (p.boon && (p.boon.atk || p.boon.def || p.boon.hp) ? ` Your party boon: +${p.boon.atk} atk, +${p.boon.def} def, +${p.boon.hp} hp.` : '') })
     if (p.invited.length) embed.addFields({ name: 'Invited', value: p.invited.map(esc).join(', ') })
   }
   if (v.invites.length) embed.addFields({ name: 'Invites for you', value: v.invites.map((i: any) => `**${esc(i.from)}** · ${i.members} member${i.members === 1 ? '' : 's'}`).join('\n') })
@@ -117,7 +117,7 @@ export function huntEmbed(r: any): EmbedBuilder {
     .addFields({ name: 'Enemy', value: `${e.rarity_name} · level ${e.level} · ${e.zone}`, inline: true }, { name: 'Rounds', value: String(r.rounds), inline: true })
     .setFooter({ text: `❤️ ${n(r.character.hp)}/${n(r.character.max_hp)} · ⚡ ${r.character.energy}/${r.character.max_energy} · 🪙 ${n(r.character.silver)}` })
   if (left) embed.addFields({ name: 'Still standing', value: `${bar(left.hp, left.max_hp)} ${n(left.hp)}/${n(left.max_hp)} · heal up and fight on, or call for help`, inline: false })
-  if (r.outcome === 'win') embed.addFields({ name: 'Rewards', value: `🪙 ${n(r.rewards.silver)} silver · ✨ ${n(r.rewards.xp)} xp` + (Object.keys(r.rewards.items).length ? ` · ${Object.keys(r.rewards.items).length} item(s)` : ''), inline: false })
+  if (r.outcome === 'win') embed.addFields({ name: 'Rewards', value: `🪙 ${n(r.rewards.silver)} silver · ✨ ${n(r.rewards.xp)} xp` + (r.rewards.gold ? ` · 🟡 ${n(r.rewards.gold)} gold` : '') + (Object.keys(r.rewards.items).length ? ` · ${Object.keys(r.rewards.items).length} item(s)` : ''), inline: false })
   return embed
 }
 

@@ -22,7 +22,7 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
 </script>
 
 <template>
-  <div class="card-head"><h1>Blood Ranks</h1><span class="pill">30 energy per attack · ±5 levels</span></div>
+  <div class="card-head"><h1>Blood Ranks</h1><span class="pill" title="Players below your level can only be counterattacked after they attack you.">30 energy per attack · your level or higher</span></div>
   <div class="tabs">
     <a href="#" :class="{ active: tab === 'ranks' }" @click.prevent="tab = 'ranks'"><Icon name="rating" /> Rankings</a>
     <a href="#" :class="{ active: tab === 'log' }" @click.prevent="tab = 'log'; loadLog()"><Icon name="skull" /> Attack log</a>
