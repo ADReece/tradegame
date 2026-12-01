@@ -471,3 +471,7 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 @media (max-width: 640px) { .admin-give { grid-template-columns: 1fr; } }
 
 .party-boon { margin-top: 6px; color: var(--ok); }
+
+.daily-potions { padding: 10px 14px; }
+.daily-steep { border-color: var(--danger); }
+.daily-warn { color: var(--danger); margin-top: 4px; }

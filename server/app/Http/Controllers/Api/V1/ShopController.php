@@ -13,13 +13,15 @@ class ShopController extends Controller
     public function __construct(private readonly ShopService $shop) {}
 
     /** Gold shop bundles, the silver merchant and real-money gold packages. */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $c = $this->shop->catalogue();
+        $me = $this->character($request);
+        $c = $this->shop->catalogue($me);
 
         return response()->json([
             'gold' => collect($c['gold'])->map(fn ($r) => ['item' => new ItemResource($r['item'])] + array_diff_key($r, ['item' => 1])),
-            'merchant' => collect($c['merchant'])->map(fn ($r) => ['item' => new ItemResource($r['item']), 'price' => $r['price']]),
+            'merchant' => collect($c['merchant'])->map(fn ($r) => ['item' => new ItemResource($r['item'])] + array_diff_key($r, ['item' => 1])),
+            'merchant_daily' => $this->shop->dailyInfo($me),
             'packages' => $c['packages'],
             'payments_enabled' => $c['payments_enabled'],
             'merchant_max_quantity' => config('game.merchant_max_qty'),

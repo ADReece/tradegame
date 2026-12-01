@@ -143,4 +143,38 @@ class ShopAndCratesTest extends TestCase
         $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
         $this->assertSame(0, ChatMessage::whereNotNull('item_id')->count());
     }
+
+    public function test_health_potions_get_much_dearer_after_twenty_a_day(): void
+    {
+        $c = $this->player(['silver' => 1_000_000]);
+        $this->actingAsPlayer($c);
+        $buy = fn (string $key, int $qty) => $this->postJson('/api/v1/shop/silver', ['key' => $key, 'quantity' => $qty]);
+
+        $this->getJson('/api/v1/shop')->assertJsonPath('merchant.0.price', 120)->assertJsonPath('merchant_daily.bought_today', 0)
+            ->assertJsonPath('merchant_daily.tiers.1', ['from' => 21, 'to' => 50, 'multiplier' => 10]);
+
+        $buy('potion_hp', 18)->assertOk()->assertJsonPath('bought.silver_spent', 18 * 120);
+        // 2 more at the normal price, then 3 at 10x; the greater potion shares the count.
+        $buy('potion_hp', 5)->assertOk()->assertJsonPath('bought.silver_spent', 2 * 120 + 3 * 1200);
+        $buy('potion_hp_greater', 1)->assertOk()->assertJsonPath('bought.silver_spent', 9000);
+        $this->getJson('/api/v1/shop')->assertJsonPath('merchant.0.price', 1200)->assertJsonPath('merchant_daily.bought_today', 24);
+
+        // Past 50 it's 50x.
+        $buy('potion_hp', 30)->assertOk()->assertJsonPath('bought.silver_spent', 26 * 1200 + 4 * 6000);
+        $this->getJson('/api/v1/shop')->assertJsonPath('merchant.0.price', 6000);
+
+        // A new day resets it.
+        $this->travelTo(now()->utc()->addDay()->startOfDay()->addMinute());
+        $this->getJson('/api/v1/shop')->assertJsonPath('merchant.0.price', 120)->assertJsonPath('merchant_daily.bought_today', 0);
+        $buy('potion_hp', 1)->assertOk()->assertJsonPath('bought.silver_spent', 120);
+    }
+
+    public function test_you_cannot_afford_the_steep_price_by_accident(): void
+    {
+        $c = $this->player(['silver' => 3000]);
+        $c->forceFill(['merchant_potions_today' => 20, 'merchant_potions_on' => now()->utc()->toDateString()])->save();
+        $this->actingAsPlayer($c)->postJson('/api/v1/shop/silver', ['key' => 'potion_hp', 'quantity' => 3])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, '3,600') && str_contains($m, 'cost more'));
+        $this->assertSame(3000, (int) $c->fresh()->silver);
+    }
 }

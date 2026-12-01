@@ -13,7 +13,10 @@ const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
 const tab = ref<'buy' | 'sell'>('buy')
-const stock = ref<{ item: Item; price: number }[]>([])
+interface Stock { item: Item; price: number; base_price: number; daily_limited: boolean }
+interface Daily { items: string[]; bought_today: number; tiers: { from: number; to: number | null; multiplier: number }[]; resets_at: string }
+const stock = ref<Stock[]>([])
+const daily = ref<Daily | null>(null)
 const max = ref(50)
 const qty = reactive<Record<string, number>>({})
 const sellQty = reactive<Record<number, number>>({})
@@ -22,18 +25,37 @@ const bag = ref<InventoryRow[]>([])
 // Only what the merchant will buy: sellable, not bound, not keys.
 const sellable = computed(() => bag.value.filter((r) => r.item.sell_value && r.tradeable > 0).sort((a, b) => (b.item.sell_value ?? 0) - (a.item.sell_value ?? 0)))
 
+// Health potions share a daily count; past each tier every potion costs its price times the tier's multiplier.
+const multFor = (nth: number) => daily.value?.tiers.reduce((m, t) => (nth >= t.from ? t.multiplier : m), 1) ?? 1
+function cost(m: Stock, q: number) {
+  if (!m.daily_limited || !daily.value) return m.price * q
+  let total = 0
+  for (let i = 1; i <= q; i++) total += m.base_price * multFor(daily.value.bought_today + i)
+  return total
+}
+const steep = computed(() => daily.value?.tiers.filter((t) => t.multiplier > 1) ?? [])
+const resetsIn = computed(() => {
+  if (!daily.value) return ''
+  const mins = Math.max(0, Math.round((new Date(daily.value.resets_at).getTime() - Date.now()) / 60000))
+  return mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`
+})
+
+async function loadShop() {
+  const s = await get<{ merchant: Stock[]; merchant_max_quantity: number; merchant_daily: Daily }>('/shop')
+  stock.value = s.merchant
+  daily.value = s.merchant_daily
+  max.value = s.merchant_max_quantity
+}
 async function loadBag() {
   bag.value = (await get<{ items: InventoryRow[] }>('/inventory')).items
 }
 onMounted(async () => {
-  const s = await get<{ merchant: { item: Item; price: number }[]; merchant_max_quantity: number }>('/shop')
-  stock.value = s.merchant
-  max.value = s.merchant_max_quantity
+  await loadShop()
   loadBag()
 })
 async function buy(key: string) {
-  const r = await run(() => post<ActionResult & { bought: { item: Item; quantity: number } }>('/shop/silver', { key, quantity: qty[key] || 1 }))
-  if (r) { flash.show('success', `Bought ${r.bought.item.name} ×${r.bought.quantity}.`); loadBag() }
+  const r = await run(() => post<ActionResult & { bought: { item: Item; quantity: number; silver_spent: number } }>('/shop/silver', { key, quantity: qty[key] || 1 }))
+  if (r) { flash.show('success', `Bought ${r.bought.item.name} ×${r.bought.quantity} for ${n(r.bought.silver_spent)} silver.`); loadBag(); loadShop() }
 }
 async function sell(row: InventoryRow) {
   const q = Math.min(sellQty[row.item.id] || 1, row.tradeable)
@@ -50,10 +72,18 @@ async function sell(row: InventoryRow) {
   </div>
   <template v-if="tab === 'buy'">
     <p class="muted">The merchant sells health potions for silver. Energy potions are sold for gold in the Shop. Both are also found while hunting.</p>
+    <div v-if="daily" :class="['card', 'daily-potions', { 'daily-steep': daily.bought_today >= (steep[0]?.from ?? Infinity) - 1 }]">
+      <b>Health potions today: {{ n(daily.bought_today) }}</b>
+      <span class="muted small"> · resets in {{ resetsIn }}</span>
+      <div class="small muted">Normal price for the first {{ (steep[0]?.from ?? 1) - 1 }} each day<template v-for="t in steep" :key="t.from">, then ×{{ t.multiplier }} {{ t.to ? `for ${t.from}–${t.to}` : `from ${t.from}` }}</template>.</div>
+    </div>
     <div class="grid">
       <ItemCard v-for="m in stock" :key="m.item.id" :item="m.item">
         <input v-model.number="qty[m.item.key!]" type="number" min="1" :max="max" placeholder="1" style="width: 70px" aria-label="Quantity" />
-        <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < m.price * (qty[m.item.key!] || 1)" @click="buy(m.item.key!)"><Icon name="silver" /> {{ n(m.price) }} each</button>
+        <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < cost(m, qty[m.item.key!] || 1)" @click="buy(m.item.key!)">
+          <Icon name="silver" /> <template v-if="(qty[m.item.key!] || 1) > 1">{{ n(cost(m, qty[m.item.key!] || 1)) }} total</template><template v-else>{{ n(m.price) }} each</template>
+        </button>
+        <div v-if="m.daily_limited && m.price > m.base_price" class="small daily-warn">×{{ m.price / m.base_price }} today (normally {{ n(m.base_price) }})</div>
       </ItemCard>
     </div>
   </template>
