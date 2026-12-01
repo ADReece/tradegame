@@ -22,7 +22,12 @@ class HuntController extends Controller
         $current = $this->hunts->current($c);
 
         // 'ended': a fight of yours someone else just finished (for screens that missed the live update).
-        return $this->result($request, ['encounter' => $this->encounter($current), 'ended' => $current ? null : $this->hunts->recentlyEnded($c)]);
+        return $this->result($request, [
+            'encounter' => $this->encounter($current),
+            'ended' => $current ? null : $this->hunts->recentlyEnded($c),
+            // What hunting costs you (after pet bonuses), for the page header.
+            'energy' => $this->hunts->energyCosts($c),
+        ]);
     }
 
     /** Search the wilds. Free; shows what you found and your odds. Searching again shows the same enemy. */

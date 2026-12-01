@@ -36,8 +36,9 @@ return [
 
     'energy' => [
         'search' => 2,
-        'hunt_win' => 5,
-        'hunt_loss' => 8,
+        // A fight costs 10 energy whatever the outcome (pets' hunt_energy bonus lowers it).
+        'hunt_win' => 10,
+        'hunt_loss' => 10,
         'pvp' => 30,
         'raid' => 25,
     ],
