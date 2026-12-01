@@ -18,6 +18,19 @@ enum Slot: int
         return $this->name;
     }
 
+    /** The equipped-items slot for a second trinket (items themselves are always Trinket). */
+    public const TRINKET_2 = 9;
+
+    /**
+     * Where gear is worn: name => equipped slot. Two trinkets can be worn.
+     *
+     * @return array<string,int>
+     */
+    public static function gearPositions(): array
+    {
+        return ['weapon' => 1, 'shield' => 2, 'armour' => 3, 'pet' => 4, 'trinket' => 6, 'trinket2' => self::TRINKET_2];
+    }
+
     /** Slots a character can wear something in. */
     public static function wearable(): array
     {

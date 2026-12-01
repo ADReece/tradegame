@@ -12,9 +12,10 @@ class InventoryItemResource extends JsonResource
     {
         return [
             'quantity' => $this->quantity,
+            'plus' => (int) $this->plus,
             'bound' => (int) $this->bound_quantity,
             'tradeable' => $this->quantity - (int) $this->bound_quantity,
-            'item' => new ItemResource($this->item),
+            'item' => new ItemResource($this->item->withPlus((int) $this->plus)),
         ];
     }
 }

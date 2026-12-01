@@ -5,7 +5,7 @@ import Sigil from './Sigil.vue'
 import ItemTag from './ItemTag.vue'
 import { get } from '../api/client'
 import { useFlash } from '../stores/flash'
-import { n, timeAgo, timeUntil } from '../format'
+import { n, timeAgo, timeUntil, GEAR_SLOTS, slotLabel } from '../format'
 import type { GearSlot, Item } from '../api/types'
 
 interface Profile {
@@ -21,7 +21,7 @@ const props = defineProps<{ name: string }>()
 const emit = defineEmits<{ close: []; whisper: [string]; trade: [string]; attack: [string] }>()
 const flash = useFlash()
 const p = ref<Profile | null>(null)
-const slots: GearSlot[] = ['weapon', 'shield', 'armour', 'pet', 'trinket']
+const slots: readonly GearSlot[] = GEAR_SLOTS
 const online = computed(() => !!p.value?.last_seen_at && Date.now() - new Date(p.value.last_seen_at).getTime() < 10 * 60e3)
 const fights = computed(() => (p.value ? p.value.pvp.wins + p.value.pvp.losses + p.value.pvp.draws : 0))
 
@@ -59,7 +59,7 @@ onMounted(async () => {
         </div>
         <h3>Equipment</h3>
         <div class="profile-gear">
-          <div v-for="s in slots" :key="s" class="gear-row"><span class="muted small">{{ s[0].toUpperCase() + s.slice(1) }}</span><ItemTag v-if="p.gear[s]" :item="p.gear[s]!" /><span v-else class="muted small">—</span></div>
+          <div v-for="s in slots" :key="s" class="gear-row"><span class="muted small">{{ slotLabel(s) }}</span><ItemTag v-if="p.gear[s]" :item="p.gear[s]!" /><span v-else class="muted small">—</span></div>
         </div>
         <p v-if="p.effect_lines.length" class="small effects">{{ p.effect_lines.join(' · ') }}</p>
         <div v-if="!p.is_me" class="row profile-actions">

@@ -11,6 +11,29 @@ class Item extends Model
 {
     protected $guarded = ['id'];
 
+    /** Workshop upgrade level of this copy (0 to 15). Not a column: set by withPlus(). */
+    public int $plus = 0;
+
+    /** This item as a copy upgraded to +$plus. */
+    public function withPlus(int $plus): static
+    {
+        $copy = clone $this;
+        $copy->plus = $plus;
+
+        return $copy;
+    }
+
+    /** A stat (atk, def, hp) including the upgrade bonus: a share of the base per +, at least 1 per +. */
+    public function stat(string $stat): int
+    {
+        return self::upgraded((int) $this->{$stat}, $this->plus, config('game.workshop.stat_pct'));
+    }
+
+    public static function upgraded(int $base, int $plus, int $pct): int
+    {
+        return $base > 0 && $plus > 0 ? $base + max($plus, (int) round($base * $pct * $plus / 100)) : $base;
+    }
+
     protected function casts(): array
     {
         return ['effects' => 'array'];
@@ -36,7 +59,10 @@ class Item extends Model
     {
         $known = config('game.effects');
 
-        return array_map('intval', array_intersect_key($this->effects ?? [], $known));
+        $fx = array_map('intval', array_intersect_key($this->effects ?? [], $known));
+
+        // Upgrades strengthen bonus effects a little too.
+        return $this->plus > 0 ? array_map(fn (int $v) => $v > 0 ? (int) round($v * (1 + config('game.workshop.effect_pct') * $this->plus / 100)) : $v, $fx) : $fx;
     }
 
     /** @return array<string,int> effects applied when consumed */

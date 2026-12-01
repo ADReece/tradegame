@@ -31,7 +31,7 @@ class InventoryController extends Controller
 
                 return $heal > 0
                     ? sprintf('0-%03d-%s', 999 - $heal, $r->item->name)
-                    : sprintf('1-%02d-%d-%05d-%s', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name);
+                    : sprintf('1-%02d-%d-%05d-%s-%02d', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name, 99 - $r->plus);
             })->values();
 
         return response()->json(['items' => InventoryItemResource::collection($rows)]);
@@ -40,8 +40,10 @@ class InventoryController extends Controller
     /** Use an item: wear gear or drink a potion. */
     public function use(Request $request, Item $item): JsonResponse
     {
+        // plus: which upgraded copy (default: the best one). slot: trinket or trinket2, for trinkets.
+        $data = $request->validate(['plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')], 'slot' => ['sometimes', Rule::in(['trinket', 'trinket2'])]]);
         $log = new BattleLog;
-        $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->use($c, $item, $log));
+        $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->use($c, $item, $log, isset($data['plus']) ? (int) $data['plus'] : null, $data['slot'] ?? null));
 
         return $this->result($request, [], $log);
     }
@@ -49,9 +51,9 @@ class InventoryController extends Controller
     /** Take off whatever is in a gear slot. */
     public function unequip(Request $request): JsonResponse
     {
-        $data = $request->validate(['slot' => ['required', Rule::in(array_map(fn ($s) => strtolower($s->name), Slot::wearable()))]]);
-        $slot = constant(Slot::class.'::'.ucfirst($data['slot']));
-        $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->unequip($c, $slot));
+        $data = $request->validate(['slot' => ['required', Rule::in(array_keys(Slot::gearPositions()))]]);
+        $position = Slot::gearPositions()[$data['slot']];
+        $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->unequip($c, $position));
 
         return $this->result($request);
     }
@@ -59,8 +61,8 @@ class InventoryController extends Controller
     /** Break gear, pets or trinkets down into dust. */
     public function salvage(Request $request, Item $item): JsonResponse
     {
-        $data = $request->validate(['quantity' => ['sometimes', 'integer', 'min:1', 'max:999']]);
-        $dust = $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->salvage($c, $item, $data['quantity'] ?? 1));
+        $data = $request->validate(['quantity' => ['sometimes', 'integer', 'min:1', 'max:999'], 'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')]]);
+        $dust = $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->salvage($c, $item, $data['quantity'] ?? 1, (int) ($data['plus'] ?? 0)));
 
         return $this->result($request, ['dust' => $dust]);
     }

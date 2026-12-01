@@ -31,7 +31,7 @@ const row = (...buttons: ButtonBuilder[]) => new ActionRowBuilder<ButtonBuilder>
 const button = (id: string, label: string, style = ButtonStyle.Primary) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style)
 const ok = (content: string, embeds: EmbedBuilder[] = []): Reply => ({ content, embeds, ephemeral: true })
 const choice = (name: string, value: string) => ({ name: name.slice(0, 100), value: value.slice(0, 100) })
-const SLOTS = ['weapon', 'shield', 'armour', 'pet', 'trinket'] as const
+const SLOTS = ['weapon', 'shield', 'armour', 'pet', 'trinket', 'trinket2'] as const
 
 async function inventory(ctx: Ctx) {
   return (await ctx.api.call<{ items: { quantity: number; bound: number; tradeable: number; item: any }[] }>(ctx.discordId, 'GET', '/inventory')).items
@@ -223,6 +223,22 @@ export const commands: Command[] = [
       const r = await ctx.api.call(ctx.discordId, 'POST', '/training', { stat: o.stat })
       const next = r.options.find((x: any) => x.stat === o.stat)
       return ok(`Trained to **${n(r.trained.value)}** for 🪙 ${n(r.trained.cost)}.` + (next.maxed ? ' That stat is at its cap for your level.' : ` Next: 🪙 ${n(next.cost)}.`))
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('upgrade').setDescription('Upgrade worn gear at the workshop (costs gold equal to the level you aim for)')
+      .addStringOption((o) => o.setName('slot').setDescription('Which piece of worn gear').setRequired(true).addChoices(...SLOTS.map((s) => ({ name: s === 'trinket2' ? 'trinket 2' : s, value: s })))),
+    run: async (ctx, o) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/workshop/upgrade', { slot: o.slot })
+      const u = r.upgrade
+      const line = { great: `💥 A dramatic success! **${esc(u.item.name)}** leaps to **+${u.to}**.`, success: `🔨 Success: **${esc(u.item.name)}** is now **+${u.to}**.`, fail: `The hammer slips. **${esc(u.item.name)}** stays +${u.to}.`, broke: `💔 It cracks! **${esc(u.item.name)}** drops to +${u.to}.` }[u.outcome as 'great' | 'success' | 'fail' | 'broke']
+      const next = r.workshop.items.find((i: any) => i.where === 'worn' && i.slot === o.slot)
+      const more = next && !next.maxed ? `\nNext: +${next.next.plus} for ${next.cost} gold · ${next.odds.great + next.odds.success}% to succeed${next.odds.fail_drops ? ', a failure drops a level' : ''}.` : ''
+      return {
+        content: `${line} (${u.gold} gold, 🟡 ${n(r.character.gold)} left)${more}`,
+        components: next && !next.maxed ? [row(button(`upgrade:${o.slot}`, `Again (${next.cost} gold)`))] : [],
+        ephemeral: true,
+      }
     },
   },
   {
@@ -445,6 +461,8 @@ export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt:fight') return huntFight(ctx)
   if (customId === 'hunt:flee') return huntFlee(ctx)
   if (customId === 'hunt:help') return huntHelp(ctx)
+  const up = customId.match(/^upgrade:(weapon|shield|armour|pet|trinket2?)$/)
+  if (up) return byName.get('upgrade')!.run(ctx, { slot: up[1] })
   if (customId === 'fights') return fights(ctx)
   const j = customId.match(/^join:(\d+)$/)
   if (j) return joinFight(ctx, Number(j[1]))

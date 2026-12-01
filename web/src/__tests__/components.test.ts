@@ -6,7 +6,7 @@ import BattleLog from '../components/BattleLog.vue'
 import ItemTag from '../components/ItemTag.vue'
 import type { Item } from '../api/types'
 
-const sword: Item = { id: 1, key: 'iron_sword', name: '<b>Iron</b> Sword', rarity: 1, rarity_name: 'Common', slot: 1, slot_name: 'Weapon', level_req: 5, requirement: 'atk', atk: 6, def: 1, hp: 4, use_action: 'Wear', effects: {}, effect_lines: [], description: null, crate_tier: null, source: 'drop', sell_value: 23 }
+const sword: Item = { id: 1, key: 'iron_sword', plus: 0, name: '<b>Iron</b> Sword', rarity: 1, rarity_name: 'Common', slot: 1, slot_name: 'Weapon', level_req: 5, requirement: 'atk', atk: 6, def: 1, hp: 4, use_action: 'Wear', effects: {}, effect_lines: [], description: null, crate_tier: null, source: 'drop', sell_value: 23 }
 
 describe('components', () => {
   it('StatBar fills proportionally and never overflows', () => {
