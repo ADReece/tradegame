@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// tradeGame levelling bot: hunts through the public API, keeps health
-// potions stocked, heals up, wears upgrades and sells gear it doesn't need.
+// tradeGame levelling bot: hunts through the public API, trains attack and
+// defence with its silver, heals up (potions or resting), wears upgrades and
+// sells gear it doesn't need.
 // No dependencies; Node 18+.
 //
 //   TG_URL=https://tradegame.example.com TG_NAME=me TG_PASSWORD=... node tools/level-bot.mjs
@@ -14,7 +15,11 @@
 //   --min-win PCT    MIN_WIN        Fight only when the odds of winning are at least this (default 60).
 //                                   Weaker finds are fled from (2 energy).
 //   --heal-below PCT HEAL_BELOW     Drink potions when health drops below this % (default 70).
-//   --stock N        POTION_STOCK   Keep this many Health Potions; buys more with silver (default 5).
+//   --stock N        POTION_STOCK   How many Health Potions to buy when you run out (default 3).
+//                                   Silver goes on training attack and defence first; potions are
+//                                   only bought once you have none left.
+//   --rest           REST=1         Heal by resting (free, 10% a minute) instead of drinking potions.
+//   --no-train       TRAIN=0        Don't spend silver training attack and defence.
 //   --max-hunts N    MAX_HUNTS      Stop after this many fights (default: run until stopped).
 //   --dry-run        DRY_RUN=1      Show what it would equip and sell without doing either.
 //
@@ -30,7 +35,9 @@ const BASE = (process.env.TG_URL ?? 'http://localhost:8000').replace(/\/$/, '') 
 const KEEP_RARITY = Number(flag('keep', 'KEEP_RARITY', 4))
 const MIN_WIN = Number(flag('min-win', 'MIN_WIN', 60))
 const HEAL_BELOW = Number(flag('heal-below', 'HEAL_BELOW', 70))
-const POTION_STOCK = Number(flag('stock', 'POTION_STOCK', 5))
+const POTION_STOCK = Number(flag('stock', 'POTION_STOCK', 3))
+const REST = ['1', 'true'].includes(String(flag('rest', 'REST', '')))
+const TRAIN = !args.includes('--no-train') && !['0', 'false'].includes(String(process.env.TRAIN ?? ''))
 const MAX_HUNTS = Number(flag('max-hunts', 'MAX_HUNTS', Infinity))
 const DRY_RUN = ['1', 'true'].includes(String(flag('dry-run', 'DRY_RUN', '')))
 const RARITY = ['Consumable', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic']
@@ -140,20 +147,42 @@ async function healthPotions() {
   return (await inventory()).filter((r) => r.item.key?.startsWith('potion_hp'))
 }
 
-/** Tops the Health Potion stock up to POTION_STOCK, as far as silver allows. */
+// --- Training ----------------------------------------------------------------
+
+/**
+ * Spends silver on attack and defence at the Sensei, cheapest first, until
+ * both are capped (level + 2) or it runs out. This comes before potions.
+ */
+async function train() {
+  if (!TRAIN || DRY_RUN) return
+  let trained = 0
+  for (;;) {
+    const options = (await api('GET', '/training')).options.filter((o) => ['atk', 'def'].includes(o.stat) && !o.maxed && o.cost <= me.silver)
+    const next = options.sort((a, b) => a.cost - b.cost)[0]
+    if (!next) break
+    const r = await api('POST', '/training', { stat: next.stat })
+    trained++
+    log(`Trained ${next.label} to ${r.trained.value} for ${fmt(r.trained.cost)} silver (now ${fmt(me.silver)})`)
+  }
+  // Higher base stats can unlock gear that needs them.
+  if (trained) await equipUpgrades()
+}
+
+/** Buys POTION_STOCK Health Potions, but only when you have none left. */
 async function restock() {
-  const have = (await healthPotions()).find((r) => r.item.key === 'potion_hp')?.quantity ?? 0
-  if (have >= POTION_STOCK) return
+  if (REST) return
+  if ((await healthPotions()).length) return
   const price = (await api('GET', '/shop')).merchant.find((m) => m.item.key === 'potion_hp')?.price
   if (!price) return
-  const qty = Math.min(POTION_STOCK - have, Math.floor(me.silver / price), 50)
+  const qty = Math.min(POTION_STOCK, Math.floor(me.silver / price), 50)
   if (qty < 1) return log(`Can't afford Health Potions (${fmt(price)} silver each, have ${fmt(me.silver)})`)
   await api('POST', '/shop/silver', { key: 'potion_hp', quantity: qty })
   log(`Bought ${qty}× Health Potion for ${fmt(qty * price)} silver`)
 }
 
-/** Drinks potions until health is back over HEAL_BELOW. Returns false if it ran out. */
+/** Drinks potions until health is back over HEAL_BELOW. Returns false if it ran out (or rests instead). */
 async function healUp() {
+  if (REST) return me.hp >= (me.max_hp * HEAL_BELOW) / 100
   while (me.hp < (me.max_hp * HEAL_BELOW) / 100) {
     let potions = await healthPotions()
     if (!potions.length) {
@@ -209,6 +238,7 @@ async function hunt() {
       await equipUpgrades()
       await sellJunk()
     }
+    await train()
   } else {
     stats.losses += r.outcome === 'loss' ? 1 : 0
     log(`${r.outcome === 'loss' ? 'Lost to' : 'Broke off from'} ${tag}${r.encounter ? `, it has ${fmt(r.encounter.hp)}/${fmt(r.encounter.max_hp)} HP left` : ''}`)
@@ -225,21 +255,21 @@ async function main() {
   await character()
   stats.startLevel = me.level
   log(`Playing as ${me.name}, level ${me.level} · ❤️ ${fmt(me.hp)}/${fmt(me.max_hp)} ⚡ ${me.energy}/${me.max_energy} · 🪙 ${fmt(me.silver)}`)
-  log(`Keeping ${RARITY[KEEP_RARITY] ?? KEEP_RARITY}+ gear · fighting at ≥${MIN_WIN}% odds · healing below ${HEAL_BELOW}% · stocking ${POTION_STOCK} potions${DRY_RUN ? ' · DRY RUN' : ''}`)
+  log(`Keeping ${RARITY[KEEP_RARITY] ?? KEEP_RARITY}+ gear · fighting at ≥${MIN_WIN}% odds · healing below ${HEAL_BELOW}% by ${REST ? 'resting' : `potions (buys ${POTION_STOCK} when out)`}${TRAIN ? ' · training attack/defence first' : ''}${DRY_RUN ? ' · DRY RUN' : ''}`)
   if (me.daily_available) {
     await api('POST', '/character/daily').then(() => log('Claimed the daily reward')).catch(() => {})
   }
   await equipUpgrades()
   await sellJunk()
+  await train()
   await restock()
 
   let refusals = 0
   while (stats.fights < MAX_HUNTS) {
     try {
-      if (!(await healUp())) await waitFor('health (no potions or silver)', () => me.hp >= (me.max_hp * HEAL_BELOW) / 100)
+      if (!(await healUp())) await waitFor(REST ? 'health (resting)' : 'health (no potions or silver)', () => me.hp >= (me.max_hp * HEAL_BELOW) / 100)
       if (me.energy < 8) await waitFor('energy', () => me.energy >= 8)
       await hunt()
-      if (stats.fights % 10 === 0) await restock()
       refusals = 0
     } catch (e) {
       if (!(e instanceof GameError)) throw e
