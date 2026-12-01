@@ -255,5 +255,5 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
         <td><span v-if="a.status === 'sold'" class="badge r2">Sold</span><span v-else class="pill">{{ a.status }}</span></td><td class="num">{{ a.status === 'sold' ? n(a.current_bid) : '—' }}</td></tr></table>
     </div>
   </template>
-  <p class="muted small"><RouterLink to="/inventory">Back to inventory</RouterLink></p>
+  <p class="muted small"><RouterLink to="/character#bags">Back to your bags</RouterLink></p>
 </template>

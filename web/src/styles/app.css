@@ -133,3 +133,9 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
   .attack-preview .vs-table col.vs-side { width: 37%; }
   .attack-preview .vs-table col.vs-mid { width: 26%; }
 }
+
+/* Menu sections */
+.nav-section { display: flex; flex-direction: column; gap: 2px; }
+.nav-section + .nav-section { margin-top: 10px; }
+.nav-heading { padding: 4px 12px 2px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.bags-head { margin-top: 22px; scroll-margin-top: 70px; }

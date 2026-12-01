@@ -164,7 +164,7 @@ onUnmounted(() => {
       <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
       <button v-if="found.can_call_help" class="btn btn-ghost" :disabled="busy" title="Announce it in world chat so anyone can join. Your party can always join." @click="help"><Icon name="chat" /> Call for help</button>
       <button class="btn btn-ghost" :disabled="busy || (me?.energy ?? 0) < found.energy.flee" @click="flee">{{ together ? 'Leave' : 'Flee' }} <small>({{ found.energy.flee }} energy)</small></button>
-      <RouterLink to="/inventory" class="btn btn-ghost btn-sm">Potions</RouterLink>
+      <RouterLink :to="{ path: '/character', query: { tab: 'use' }, hash: '#bags' }" class="btn btn-ghost btn-sm">Potions</RouterLink>
     </div>
     <p v-if="!found.can_fight" class="field-error">{{ found.reason }}</p>
     <!-- Below the buttons, so drinking up to full health doesn't move them. -->

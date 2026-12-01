@@ -5,7 +5,7 @@ const page = (name: string) => () => import(`./views/${name}.vue`)
 
 export const router = createRouter({
   history: createWebHistory(),
-  scrollBehavior: () => ({ top: 0 }),
+  scrollBehavior: (to, from) => (to.hash ? (to.path === from.path ? false : { el: to.hash, top: 70 }) : { top: 0 }),
   routes: [
     { path: '/', component: () => import('./views/HomeView.vue'), meta: { auth: true } },
     { path: '/welcome', component: page('LandingView'), meta: { guest: true } },
@@ -14,11 +14,12 @@ export const router = createRouter({
     { path: '/hunt', component: page('HuntView'), meta: { auth: true } },
     { path: '/party', component: page('PartyView'), meta: { auth: true } },
     { path: '/character', component: page('CharacterView'), meta: { auth: true } },
-    { path: '/inventory', component: page('InventoryView'), meta: { auth: true } },
+    // Inventory now lives on the Character page; old links open the bags there.
+    { path: '/inventory', redirect: (to) => ({ path: '/character', query: to.query, hash: '#bags' }) },
     { path: '/training', component: page('TrainingView'), meta: { auth: true } },
     { path: '/pets', component: page('PetsView'), meta: { auth: true } },
     { path: '/workshop', component: page('WorkshopView'), meta: { auth: true } },
-    { path: '/crates', redirect: { path: '/inventory', query: { tab: 'crates' } } },
+    { path: '/crates', redirect: { path: '/character', query: { tab: 'crates' }, hash: '#bags' } },
     { path: '/shop', component: page('ShopView'), meta: { auth: true } },
     { path: '/merchant', component: page('MerchantView'), meta: { auth: true } },
     { path: '/trades', component: page('TradesView'), meta: { auth: true } },
