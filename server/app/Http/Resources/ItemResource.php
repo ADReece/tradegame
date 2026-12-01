@@ -19,12 +19,13 @@ class ItemResource extends JsonResource
             // Pets only: level (1-20) and experience toward the next; stats and effects include the level.
             'pet_level' => $this->isPet() ? $this->petLevel : null,
             'pet_xp' => $this->isPet() ? $this->petXp : null,
-            'pet_xp_next' => $this->isPet() && $this->petLevel < config('game.pets.max_level') ? config('game.pets.xp_per_level') * ($this->petLevel + 1) : null,
+            'pet_xp_next' => $this->isPet() ? config('game.pets.xp_per_level') * ($this->petLevel + 1) : null,
             'rarity' => $this->rarity,
             'rarity_name' => $this->rarityEnum()->label(),
             'slot' => $this->slot,
             'slot_name' => $this->slotEnum()->label(),
-            'level_req' => $this->level_req,
+            // Pets: wearable once you're at least the pet's own level.
+            'level_req' => $this->isPet() ? $this->petLevel : $this->level_req,
             'requirement' => $this->slotEnum()->requirement(),
             'atk' => $this->stat('atk'),
             'def' => $this->stat('def'),

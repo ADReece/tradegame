@@ -12,7 +12,7 @@ use App\Models\Item;
 use App\Models\PetMission;
 
 /**
- * Pets: level them up with gold (1 to 20), or send spare pets from your bags
+ * Pets: level them up with gold (never past your own level), or send spare pets from your bags
  * on missions (30 minutes to 24 hours) that bring back silver, gear,
  * potions, sometimes a crate or gold, and pet experience. Pet experience
  * levels a pet up for free once it fills, and makes gold levelling cheaper.
@@ -39,19 +39,24 @@ class PetService
         return (int) max(0, ceil($full * (1 - min($xp, self::xpFor($target)) / self::xpFor($target))));
     }
 
-    /** Adds pet experience, levelling up as it fills. @return array{0:int, 1:int, 2:int} [level, xp, levels gained] */
-    public static function addXp(int $level, int $xp, int $gain): array
+    /**
+     * Adds pet experience, levelling up as it fills, but never past $cap (the
+     * owner's level): at the cap the bar fills and waits for its owner.
+     *
+     * @return array{0:int, 1:int, 2:int} [level, xp, levels gained]
+     */
+    public static function addXp(int $level, int $xp, int $gain, int $cap): array
     {
-        $max = config('game.pets.max_level');
+        $cap = min($cap, config('game.pets.max_level'));
         $xp += $gain;
         $gained = 0;
-        while ($level < $max && $xp >= self::xpFor($level + 1)) {
+        while ($level < $cap && $xp >= self::xpFor($level + 1)) {
             $xp -= self::xpFor($level + 1);
             $level++;
             $gained++;
         }
 
-        return [$level, $level >= $max ? 0 : $xp, $gained];
+        return [$level, min($xp, self::xpFor($level + 1)), $gained];
     }
 
     /** Your worn pet, the pets in your bags, and your missions. */
@@ -59,7 +64,7 @@ class PetService
     {
         $c = $c->fresh(['equipped.item']);
         $card = function (Item $pet, string $where, int $quantity = 1) use ($c) {
-            $max = config('game.pets.max_level');
+            $max = min((int) $c->level, config('game.pets.max_level')); // a pet can't outgrow its owner
             $next = $pet->petLevel + 1;
 
             return [
@@ -70,6 +75,7 @@ class PetService
                 'pet_level' => $pet->petLevel,
                 'pet_xp' => $pet->petXp,
                 'maxed' => $pet->petLevel >= $max,
+                'too_high' => $pet->petLevel > $c->level,
                 'xp_next' => $pet->petLevel >= $max ? null : self::xpFor($next),
                 'level_cost' => $pet->petLevel >= $max ? null : self::goldFor($next, $pet->petXp),
                 'next' => $pet->petLevel >= $max ? null : (fn ($n) => ['atk' => $n->stat('atk'), 'def' => $n->stat('def'), 'hp' => $n->stat('hp'), 'effect_lines' => $n->effectLines()])($pet->withPet($next)),
@@ -94,7 +100,7 @@ class PetService
             'missions' => $missions,
             'durations' => config('game.pets.mission_minutes'),
             'max_missions' => config('game.pets.max_missions'),
-            'max_level' => config('game.pets.max_level'),
+            'max_level' => min((int) $c->level, config('game.pets.max_level')),
             'gold' => (int) $c->gold,
         ];
     }
@@ -118,9 +124,8 @@ class PetService
                     throw new GameException('You do not have that pet.');
                 }
             }
-            $max = config('game.pets.max_level');
-            if ($pet->petLevel >= $max) {
-                throw new GameException("{$pet->name} is already level $max.");
+            if ($pet->petLevel >= $c->level) {
+                throw new GameException("{$pet->name} is level {$pet->petLevel}. A pet can't grow past your own level ({$c->level}).");
             }
             $to = $pet->petLevel + 1;
             $cost = self::goldFor($to, $pet->petXp);
@@ -187,7 +192,7 @@ class PetService
                 foreach ($r['items'] as $id => $qty) {
                     $this->inventory->give($c, $id, $qty);
                 }
-                [$level, $xp, $gained] = self::addXp((int) $m->pet_level, (int) $m->pet_xp, $r['pet_xp']);
+                [$level, $xp, $gained] = self::addXp((int) $m->pet_level, (int) $m->pet_xp, $r['pet_xp'], (int) $c->level);
                 $this->inventory->give($c, $m->item_id, 1, bound: $m->bound, plus: (int) $m->plus, petLevel: $level, petXp: $xp);
                 $r['pet_level'] = $level;
                 $r['levels_gained'] = $gained;
@@ -211,7 +216,8 @@ class PetService
     {
         $rng = $this->balance->rng();
         $h = $m->minutes / 60;
-        $boost = (1 + config('game.pets.stat_pct') * ($m->pet_level - 1) / 100) * (1 + 0.1 * max(0, $m->item->rarity - 1));
+        // Rarer pets find more; a pet below your level finds less (down to half).
+        $boost = (0.5 + 0.5 * min(1, $m->pet_level / max(1, $c->level))) * (1 + 0.1 * max(0, $m->item->rarity - 1));
         $silver = (int) round((15 + 6 * $c->level) * $h ** 0.85 * $boost * $rng->int(80, 120) / 100);
         $items = [];
         $add = function (?Item $i) use (&$items) {
@@ -240,7 +246,29 @@ class PetService
             }
         }
 
-        return ['silver' => $silver, 'gold' => $gold, 'pet_xp' => (int) round($m->minutes / 10 * config('game.pets.xp_per_10_minutes')), 'items' => $items];
+        $xp = (int) round($m->minutes / 10 * config('game.pets.xp_per_10_minutes') * max(1, $c->level / 10));
+
+        return ['silver' => $silver, 'gold' => $gold, 'pet_xp' => $xp, 'items' => $items];
+    }
+
+    /**
+     * After a won hunt: the worn pet earns a share of the experience. Call
+     * inside the character's lock. Returns [xp, levels gained, pet name, level] or null.
+     *
+     * @return array{0:int, 1:int, 2:string, 3:int}|null
+     */
+    public function fightXp(Character $c, int $huntXp): ?array
+    {
+        $row = EquippedItem::where('character_id', $c->id)->where('slot', Slot::Pet->value)->first();
+        $gain = (int) round($huntXp * config('game.pets.fight_xp_pct') / 100);
+        if (! $row || $gain <= 0) {
+            return null;
+        }
+        [$level, $xp, $gained] = self::addXp((int) $row->pet_level, (int) $row->pet_xp, $gain, (int) $c->level);
+        $row->update(['pet_level' => $level, 'pet_xp' => $xp]);
+        $c->unsetRelation('equipped');
+
+        return [$gain, $gained, $row->item->name, $level];
     }
 
     /** A gear drop of $rarity (or the nearest below) around $level. */

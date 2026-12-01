@@ -179,6 +179,9 @@ class Character extends Model
     /** Can this character wear $item (stat requirement)? */
     public function meetsRequirement(Item $item): bool
     {
+        if ($item->isPet()) {
+            return $item->petLevel <= $this->level; // pets have no requirement but can't be above you
+        }
         $value = match ($item->slotEnum()->requirement()) {
             'atk' => $this->atk,
             'def' => $this->def,

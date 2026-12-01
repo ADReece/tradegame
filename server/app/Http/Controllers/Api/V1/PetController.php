@@ -21,7 +21,11 @@ class PetController extends Controller
     public function level(Request $request): JsonResponse
     {
         $data = $request->validate($this->copyRules() + ['slot' => ['sometimes', 'in:pet']]);
-        $r = $this->pets->levelUp($this->character($request), isset($data['slot']), isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0));
+        $c = $this->character($request);
+        $copy = ! isset($data['slot']) && ! isset($data['pet_level']) && isset($data['item_id'])
+            ? (app(\App\Services\Game\InventoryService::class)->bestCopy($c, (int) $data['item_id'], isset($data['plus']) ? (int) $data['plus'] : null) ?? [])
+            : [];
+        $r = $this->pets->levelUp($c, isset($data['slot']), isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($copy['plus'] ?? $data['plus'] ?? 0), (int) ($copy['pet_level'] ?? $data['pet_level'] ?? 1), (int) ($copy['pet_xp'] ?? $data['pet_xp'] ?? 0));
 
         return $this->result($request, ['levelled' => ['item' => new ItemResource($r['item']), 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold']], 'pets' => $this->present($this->pets->view($this->character($request)))]);
     }
@@ -30,7 +34,11 @@ class PetController extends Controller
     public function send(Request $request): JsonResponse
     {
         $data = $request->validate($this->copyRules() + ['item_id' => ['required', 'integer'], 'minutes' => ['required', 'integer']]);
-        $m = $this->pets->send($this->character($request), (int) $data['item_id'], (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0), (int) $data['minutes']);
+        $c = $this->character($request);
+        // Without a pet_level, send the best copy of that pet in your bags.
+        $copy = isset($data['pet_level']) ? ['plus' => (int) ($data['plus'] ?? 0), 'pet_level' => (int) $data['pet_level'], 'pet_xp' => (int) ($data['pet_xp'] ?? 0)]
+            : (app(\App\Services\Game\InventoryService::class)->bestCopy($c, (int) $data['item_id'], isset($data['plus']) ? (int) $data['plus'] : null) ?? ['plus' => 0, 'pet_level' => 1, 'pet_xp' => 0]);
+        $m = $this->pets->send($c, (int) $data['item_id'], $copy['plus'], $copy['pet_level'], $copy['pet_xp'], (int) $data['minutes']);
 
         return $this->result($request, ['mission' => ['id' => $m->id, 'ends_at' => $m->ends_at->toIso8601String()], 'pets' => $this->present($this->pets->view($this->character($request)))], status: 201);
     }

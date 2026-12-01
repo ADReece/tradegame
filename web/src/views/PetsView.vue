@@ -9,7 +9,7 @@ import { useSession } from '../stores/session'
 import { copyFields, copyKey, copyName, n, timeUntil } from '../format'
 import type { ActionResult, Item } from '../api/types'
 
-interface Pet { where: 'worn' | 'bags'; quantity: number; item: Item; plus: number; pet_level: number; pet_xp: number; maxed: boolean; xp_next: number | null; level_cost: number | null; next: { atk: number; def: number; hp: number; effect_lines: string[] } | null }
+interface Pet { where: 'worn' | 'bags'; quantity: number; item: Item; plus: number; pet_level: number; pet_xp: number; maxed: boolean; too_high: boolean; xp_next: number | null; level_cost: number | null; next: { atk: number; def: number; hp: number; effect_lines: string[] } | null }
 interface Rewards { silver: number; gold: number; pet_xp: number; items: Record<string, number>; item_names?: Record<string, string>; pet_level?: number; levels_gained?: number }
 interface Mission { id: number; pet: Item; minutes: number; ends_at: string; status: 'away' | 'back' | 'collected'; rewards: Rewards | null }
 interface Pets { pets: Pet[]; missions: Mission[]; durations: number[]; max_missions: number; max_level: number; gold: number }
@@ -81,7 +81,7 @@ onUnmounted(() => clearInterval(tick))
 
 <template>
   <div class="card-head"><h1>Pets</h1><span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span></div>
-  <p class="muted">Train your pets with gold to make them stronger (up to level {{ v?.max_level ?? 20 }}; each level adds about 5% to their stats and bonuses), or send spare pets from your bags on missions. They come back with silver, gear, potions, sometimes a crate or gold, and pet experience that levels them up for free and makes training cheaper. Longer missions and higher-level pets bring back more.</p>
+  <p class="muted">A pet's strength comes from its rarity and its level: a Legendary is always stronger than a Common of the same level. New pets arrive a little below your level, and a pet can never be above you, so it grows as you do. Level pets up by wearing them while you hunt, by sending spare ones on missions (they also bring back silver, gear, potions, sometimes a crate or gold), or with gold: each level costs its number in gold, less any pet experience already earned toward it.</p>
 
   <div v-if="v" class="card">
     <div class="card-head">
@@ -106,8 +106,8 @@ onUnmounted(() => clearInterval(tick))
     <div v-for="p in v.pets" :key="p.where + copyKey(p.item)" class="pet-row">
       <div class="pet-main">
         <div><ItemTag :item="p.item" /> <span v-if="p.where === 'worn'" class="pill">worn</span><span v-else-if="p.quantity > 1" class="muted small"> ×{{ p.quantity }}</span></div>
-        <div class="small muted">Level {{ p.pet_level }}<template v-if="!p.maxed"> · {{ p.pet_xp }} / {{ p.xp_next }} pet xp</template><template v-else> · max level</template></div>
-        <div v-if="!p.maxed" class="pet-xp"><span :style="{ width: Math.min(100, (p.pet_xp / (p.xp_next || 1)) * 100) + '%' }"></span></div>
+        <div class="small muted">Level {{ p.pet_level }} · {{ p.pet_xp }} / {{ p.xp_next }} pet xp<template v-if="p.too_high"> · <span class="v-warn">above your level: you can't wear it yet</span></template><template v-else-if="p.maxed"> · at your level (it grows when you do)</template></div>
+        <div class="pet-xp"><span :style="{ width: Math.min(100, (p.pet_xp / (p.xp_next || 1)) * 100) + '%' }"></span></div>
         <div v-if="p.next" class="small muted">Level {{ p.pet_level + 1 }}:
           <template v-if="gain(p, 'atk')"><Icon name="atk" />+{{ gain(p, 'atk') }} </template>
           <template v-if="gain(p, 'def')"><Icon name="def" />+{{ gain(p, 'def') }} </template>

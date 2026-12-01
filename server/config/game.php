@@ -75,17 +75,24 @@ return [
         'min_damage_pct' => 10,
     ],
 
-    // Pets level from 1 to max_level. Each level above 1 adds stat_pct% to the
-    // pet's stats and bonuses (after Workshop upgrades). Levelling up costs
-    // gold_per_level x the target level, less the share of that level's pet
-    // experience (xp_per_level x target) already earned on missions.
+    // Pets have no level requirement: their stats come from their rarity and
+    // their own level. Power (atk + def + hp/4) = power_per_level[rarity] x
+    // (level + 2), split by each pet's own atk/def/hp shape; Workshop +N
+    // applies on top. A pet can't be worn or levelled above its owner's level.
+    // New pets arrive 0..new_below levels under their owner. Levelling up
+    // costs gold_per_level x the target level, less the share of that level's
+    // pet experience (xp_per_level x target) already earned; pets earn
+    // experience on missions and by fighting (fight_xp_pct% of your hunts'
+    // experience while worn).
     'pets' => [
-        'max_level' => 20,
-        'stat_pct' => 5,
-        'gold_per_level' => 5,
+        'max_level' => 150,
+        'power_per_level' => [1 => 1.38, 2 => 1.72, 3 => 2.13, 4 => 2.68, 5 => 3.45, 6 => 4.4],
+        'new_below' => 5,
+        'gold_per_level' => 1,
         'xp_per_level' => 30,
+        'fight_xp_pct' => 10,
         // Missions: allowed lengths (minutes), how many pets can be away at
-        // once, and pet experience per 10 minutes away.
+        // once, and pet experience per 10 minutes away (x the owner's level / 10, at least 1).
         'mission_minutes' => [30, 60, 120, 240, 480, 720, 1440],
         'max_missions' => 3,
         'xp_per_10_minutes' => 1,
