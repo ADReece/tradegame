@@ -42,6 +42,26 @@ return [
         'raid' => 25,
     ],
 
+    /* Bots: how many take a turn each run (every 10 minutes), how often they
+       list loot on the auction house, buy upgrades there, trade gold, and
+       attack (only when they'd win at least min_win_pct% of the time). */
+    'bots' => [
+        'per_tick' => 15,
+        'hunts' => 3,
+        'attack_pct' => 80,
+        'player_target_pct' => 60,
+        'min_win_pct' => 40,
+        'auction_pct' => 40,
+        'max_listings' => 2,           // per bot
+        'max_listings_total' => 40,    // all bots together, so players' listings aren't buried
+        'buy_auction_pct' => 30,
+        'exchange_pct' => 25,
+        'max_orders' => 2,
+        'gold_price' => 150,
+        // How long a bot has to strike back at someone who attacked it.
+        'revenge_minutes' => 60,
+    ],
+
     /* Hunting never finds a creature you'd have less than this chance (%) to beat
        from full health; a weaker one turns up instead. Checked with check_fights quick fights. */
     'hunt' => ['min_win_pct' => 25, 'check_fights' => 60],

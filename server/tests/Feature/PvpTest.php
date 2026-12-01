@@ -161,7 +161,7 @@ class PvpTest extends TestCase
         $this->assertDatabaseHas('attack_logs', ['attacker_id' => $d->id, 'defender_id' => $a->id, 'revenge_of_id' => AttackLog::where('attacker_id', $a->id)->value('id')]);
     }
 
-    public function test_revenge_expires_and_bots_get_no_window(): void
+    public function test_revenge_expires_and_bots_get_a_longer_window(): void
     {
         Event::fake([PlayerAttacked::class]);
         $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10], 'Raider');
@@ -178,7 +178,10 @@ class PvpTest extends TestCase
         Event::fake([PlayerAttacked::class]);
         $this->actingAsPlayer($a->fresh())->postJson('/api/v1/players/BotDummy/attack')->assertOk();
         Event::assertNotDispatched(PlayerAttacked::class);
-        $this->assertNull(AttackLog::where('defender_id', $bot->id)->value('revenge_until'));
+        // Bots only act every so often, so they get an hour to strike back (and no alert is sent).
+        $until = AttackLog::where('defender_id', $bot->id)->value('revenge_until');
+        $this->assertNotNull($until);
+        $this->assertEqualsWithDelta(now()->addMinutes(60)->timestamp, \Illuminate\Support\Carbon::parse($until)->timestamp, 5);
     }
 
     public function test_only_the_bot_token_may_listen_for_discord_alerts(): void
