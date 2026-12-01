@@ -47,7 +47,7 @@ onMounted(async () => {
 <template>
   <div class="card-head"><h1>Workshop</h1><span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span></div>
   <div class="card">
-    <p class="muted small">Upgrade gear up to +{{ w?.max_plus ?? 15 }}. Each try costs gold equal to the level you're aiming for: +1 costs 1 gold, +10 costs 10. Every + adds about 6% to the item's attack, defence and health (at least 1) and strengthens its bonuses. Upgrades can fail, and sometimes succeed dramatically for +2. From +10, a failure knocks the item down a level. Upgraded items are bound to you.</p>
+    <p class="muted small">Upgrade gear up to +{{ w?.max_plus ?? 15 }}. Each try costs gold equal to the level you're aiming for: +1 costs 1 gold, +10 costs 10. Every + adds about 6% to the item's attack, defence and health (at least 1) and strengthens its bonuses. Upgrades can fail, and sometimes succeed dramatically for +2. From +10, a failure knocks the item down a level. Upgraded weapons, shields and armour are bound to you; upgraded pets and trinkets can still be traded and auctioned.</p>
     <p v-if="last" :class="['workshop-result', 'wr-' + last.outcome]" role="status">{{ message(last) }} <span class="muted small">({{ last.gold }} gold)</span></p>
   </div>
 

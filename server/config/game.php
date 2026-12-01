@@ -152,6 +152,9 @@ return [
         'crate_pct' => '+%d%% crate drop chance',
     ],
 
+    /* The most any single item can give of these effects, upgrades included. */
+    'effect_caps' => ['xp_pct' => 15],
+
     /* Effects only consumables use: applied once when used, never summed as gear. */
     'consume_effects' => ['hp_pct', 'hp', 'energy', 'gold'],
 

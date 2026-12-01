@@ -23,8 +23,8 @@ class TradeService
     ) {}
 
     /**
-     * @param  array<int,int>  $give  item id => quantity from the sender
-     * @param  array<int,int>  $want  item id => quantity from the recipient
+     * @param  array<int|string,int>  $give  item id (or "id:plus" for an upgraded copy) => quantity from the sender
+     * @param  array<int|string,int>  $want  the same, from the recipient
      */
     public function offer(Character $from, User $toUser, array $give, int $giveSilver, array $want, int $wantSilver, ?string $note = null): TradeOffer
     {
@@ -43,8 +43,9 @@ class TradeService
         if (count($give) > config('game.trades.max_lines') || count($want) > config('game.trades.max_lines')) {
             throw new GameException('Up to '.config('game.trades.max_lines').' different items per side.');
         }
-        foreach (array_keys($give + $want) as $id) {
-            $item = Item::find($id) ?? throw new GameException('One of those items does not exist.');
+        $split = fn ($key) => array_map('intval', explode(':', (string) $key)) + [1 => 0];
+        foreach (array_keys($give + $want) as $key) {
+            $item = Item::find($split($key)[0]) ?? throw new GameException('One of those items does not exist.');
             if ($item->slotEnum() === \App\Enums\Slot::Key) {
                 throw new GameException('Cache Keys cannot be traded.');
             }
@@ -53,12 +54,13 @@ class TradeService
             throw new GameException('You have too many offers waiting. Cancel some first.');
         }
 
-        $offer = $this->characters->locked($from, function (Character $c) use ($to, $give, $giveSilver, $want, $wantSilver, $note) {
+        $offer = $this->characters->locked($from, function (Character $c) use ($to, $give, $giveSilver, $want, $wantSilver, $note, $split) {
             if ($c->silver < $giveSilver) {
                 throw new GameException('You do not have that much silver.');
             }
-            foreach ($give as $id => $qty) {
-                $this->inventory->take($c, $id, $qty, tradeable: true); // into escrow
+            foreach ($give as $key => $qty) {
+                [$id, $plus] = $split($key);
+                $this->inventory->take($c, $id, $qty, tradeable: true, plus: $plus); // into escrow
             }
             $c->silver -= max(0, $giveSilver);
             $c->save();
@@ -67,11 +69,11 @@ class TradeService
                 'note' => $note !== null && trim($note) !== '' ? mb_substr(ChatService::clean($note), 0, 200) : null,
                 'status' => 'pending', 'expires_at' => now()->addHours(config('game.trades.expires_hours')),
             ]);
-            foreach ($give as $id => $qty) {
-                $offer->lines()->create(['item_id' => $id, 'side' => 'give', 'quantity' => $qty]);
-            }
-            foreach ($want as $id => $qty) {
-                $offer->lines()->create(['item_id' => $id, 'side' => 'want', 'quantity' => $qty]);
+            foreach (['give' => $give, 'want' => $want] as $side => $lines) {
+                foreach ($lines as $key => $qty) {
+                    [$id, $plus] = $split($key);
+                    $offer->lines()->create(['item_id' => $id, 'plus' => $plus, 'side' => $side, 'quantity' => $qty]);
+                }
             }
 
             return $offer;
@@ -98,11 +100,11 @@ class TradeService
                     throw new GameException('You do not have the '.number_format($o->want_silver).' silver they asked for.');
                 }
                 foreach ($o->want() as $line) {
-                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true);
-                    $this->inventory->give($from, $line->item_id, $line->quantity);
+                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true, plus: (int) $line->plus);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus);
                 }
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($to, $line->item_id, $line->quantity); // out of escrow
+                    $this->inventory->give($to, $line->item_id, $line->quantity, plus: (int) $line->plus); // out of escrow
                 }
                 $to->silver = $to->silver - $o->want_silver + $o->give_silver;
                 $from->silver += $o->want_silver;
@@ -155,7 +157,7 @@ class TradeService
             }
             $this->characters->locked($o->from_id, function (Character $from) use ($o) {
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($from, $line->item_id, $line->quantity);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus);
                 }
                 $from->silver += $o->give_silver;
                 $from->save();
@@ -173,7 +175,7 @@ class TradeService
     public function summary(TradeOffer $o): string
     {
         $side = function ($lines, int $silver) {
-            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$l->item->name)->all();
+            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$l->item->name.($l->plus > 0 ? " +{$l->plus}" : ''))->all();
             if ($silver > 0) {
                 $parts[] = number_format($silver).' silver';
             }

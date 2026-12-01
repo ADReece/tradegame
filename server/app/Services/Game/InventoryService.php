@@ -16,14 +16,15 @@ class InventoryService
 {
     /**
      * Adds items. Bound items (the starter pack) can be used but never traded.
-     * Upgraded copies (+1 and up) are kept apart and are always bound.
+     * Upgraded copies (+1 and up) are kept apart; upgraded weapons, shields
+     * and armour are always bound, upgraded pets and trinkets are not.
      */
     public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0): void
     {
         if ($itemId <= 0 || $qty <= 0) {
             return;
         }
-        $bound = $bound || $plus > 0;
+        $bound = $bound || ($plus > 0 && ! Item::find($itemId)?->upgradesTradeable());
         $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
         if ($row) {
             $row->quantity += $qty;
@@ -44,16 +45,20 @@ class InventoryService
         $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
         if (! $row || $row->quantity < $qty || $qty <= 0) {
             if ($tradeable && $plus === 0 && InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', '>', 0)->exists()) {
-                throw new GameException('Upgraded items are bound to you and cannot be sold or traded.');
+                throw new GameException(Item::find($itemId)?->upgradesTradeable()
+                    ? 'You only have upgraded copies of that. Choose which + level to trade.'
+                    : 'Upgraded weapons, shields and armour are bound to you and cannot be sold or traded.');
             }
             throw new GameException('You do not have '.($qty > 1 ? 'that many' : 'that item').'.');
         }
         if ($tradeable) {
             $free = $row->quantity - $row->bound_quantity;
             if ($free < $qty) {
-                throw new GameException($free === 0
-                    ? 'Starter pack items are bound to you and cannot be sold or traded.'
-                    : "Only $free of these can be sold or traded. Starter pack items are bound to you.");
+                throw new GameException(match (true) {
+                    $plus > 0 && $free === 0 => 'Upgraded weapons, shields and armour are bound to you and cannot be sold or traded.',
+                    $free === 0 => 'Starter pack items are bound to you and cannot be sold or traded.',
+                    default => "Only $free of these can be sold or traded. Starter pack items are bound to you.",
+                });
             }
         } else {
             $row->bound_quantity = max(0, $row->bound_quantity - $qty);

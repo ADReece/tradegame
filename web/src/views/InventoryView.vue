@@ -79,11 +79,11 @@ onMounted(() => {
     <p v-if="loaded && !shown.length" class="card muted">Nothing here. Go <RouterLink to="/hunt">hunting</RouterLink>.</p>
     <div class="grid">
       <ItemCard v-for="{ item, quantity, bound, tradeable } in shown" :key="item.id + '+' + item.plus" :item="item" :quantity="quantity">
-        <span v-if="bound" class="pill bound-pill" :title="item.plus ? 'Upgraded: bound to you and cannot be sold or traded' : 'Starter pack: usable, but bound to you and cannot be sold'">{{ bound === quantity ? 'Bound' : bound + ' bound' }}</span>
+        <span v-if="bound" class="pill bound-pill" :title="item.plus ? 'Upgraded weapons, shields and armour are bound to you' : 'Starter pack: usable, but bound to you and cannot be sold'">{{ bound === quantity ? 'Bound' : bound + ' bound' }}</span>
         <button v-if="item.use_action === 'Wear'" class="btn btn-sm" :disabled="busy" @click="use(item)">Equip</button>
         <button v-else-if="item.use_action === 'Consume'" class="btn btn-sm" :disabled="busy" @click="use(item)">Use</button>
         <button v-else-if="item.use_action === 'Open'" class="btn btn-sm" @click="opening = item">Open</button>
-        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id } }" title="List on the auction house">Auction</RouterLink>
+        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id, plus: item.plus || 0 } }" title="List on the auction house">Auction</RouterLink>
         <button v-if="tradeable > 0 && item.sell_value" class="btn btn-ghost btn-sm" :disabled="busy" :title="`Sell one to the merchant for ${item.sell_value} silver`" @click="sellToMerchant(item)">Sell <Icon name="silver" />{{ n(item.sell_value) }}</button>
         <RouterLink v-if="item.use_action === 'Wear'" class="btn btn-ghost btn-sm" to="/workshop" title="Upgrade it at the workshop">Upgrade</RouterLink>
         <button v-if="[1, 2, 3, 4, 6].includes(item.slot)" class="btn btn-ghost btn-sm" :disabled="busy" @click="salvage(item)">Salvage</button>

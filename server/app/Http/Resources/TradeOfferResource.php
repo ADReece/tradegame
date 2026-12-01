@@ -11,7 +11,7 @@ class TradeOfferResource extends JsonResource
     public function toArray(Request $request): array
     {
         $me = $request->user()?->character?->id;
-        $line = fn ($l) => ['item' => new ItemResource($l->item), 'quantity' => $l->quantity];
+        $line = fn ($l) => ['item' => new ItemResource($l->item->withPlus((int) $l->plus)), 'quantity' => $l->quantity];
 
         return [
             'id' => $this->id,

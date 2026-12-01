@@ -388,10 +388,11 @@ export const commands: Command[] = [
         : o.player ? (await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(String(o.player))}/tradeable`)).items : []
       return filterItems(rows, typed, (i) => i.slot !== 8)
         .filter((r: any) => r.tradeable > 0)
-        .map(({ item, tradeable }: any) => choice(`${item.name} ×${tradeable}`, String(item.id)))
+        .map(({ item, tradeable, plus }: any) => choice(`${item.name}${plus ? ` +${plus}` : ''} ×${tradeable}`, `${item.id}:${plus ?? 0}`))
     },
     run: async (ctx, o) => {
-      const line = (id: unknown, q: unknown) => (id ? [{ item_id: Number(id), quantity: Number(q ?? 1) }] : [])
+      // Values are "itemId:plus" (older buttons may send just the id).
+      const line = (v: unknown, q: unknown) => { if (!v) return []; const [id, plus] = String(v).split(':').map(Number); return [{ item_id: id, plus: plus || 0, quantity: Number(q ?? 1) }] }
       const r = await ctx.api.call(ctx.discordId, 'POST', '/trades', {
         to: o.player, give: line(o.give, o.give_quantity), want: line(o.want, o.want_quantity),
         give_silver: o.give_silver ?? 0, want_silver: o.want_silver ?? 0, note: o.note ?? null,

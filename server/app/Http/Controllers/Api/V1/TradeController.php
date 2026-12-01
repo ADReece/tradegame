@@ -43,7 +43,7 @@ class TradeController extends Controller
         return response()->json(['player' => $c->name(), 'items' => InventoryItemResource::collection($rows)]);
     }
 
-    /** Make an offer. give/want: [{item_id, quantity}], plus give_silver/want_silver. */
+    /** Make an offer. give/want: [{item_id, plus?, quantity}], plus give_silver/want_silver. */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -51,9 +51,11 @@ class TradeController extends Controller
             'give' => ['array', 'max:'.config('game.trades.max_lines')],
             'give.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'give.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
+            'give.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'want' => ['array', 'max:'.config('game.trades.max_lines')],
             'want.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'want.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
+            'want.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'give_silver' => ['integer', 'min:0'],
             'want_silver' => ['integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:200'],
@@ -61,7 +63,8 @@ class TradeController extends Controller
         $sum = function (array $lines) {
             $out = [];
             foreach ($lines as $l) {
-                $out[$l['item_id']] = ($out[$l['item_id']] ?? 0) + $l['quantity'];
+                $k = $l['item_id'].':'.(int) ($l['plus'] ?? 0); // the same item at different + levels are separate lines
+                $out[$k] = ($out[$k] ?? 0) + $l['quantity'];
             }
 
             return $out;
