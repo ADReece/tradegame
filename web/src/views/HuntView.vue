@@ -160,13 +160,6 @@ onUnmounted(() => {
       <span class="o-loss" :style="{ width: found.odds.loss + '%' }">{{ found.odds.loss >= 12 ? found.odds.loss + '% loss' : '' }}</span>
     </div>
     <p class="small"><b :class="'v-' + verdict[1]">{{ verdict[0] }}</b> <span class="muted">· {{ found.odds.win }}% you finish it, {{ found.odds.loss }}% it beats you, {{ found.odds.draw }}% it breaks off, from {{ found.odds.simulations }} simulated fights at your current health{{ wounded ? ' against its remaining health' : '' }}. Whatever damage you deal stays dealt.</span></p>
-    <div v-if="me && me.hp < me.max_hp" class="row potion-row small">
-      <span :class="me.hp < me.max_hp * 0.5 ? 'v-warn' : 'muted'">{{ me.hp < me.max_hp * 0.5 ? "You're hurt." : 'Not at full health.' }}</span>
-      <button v-for="p in potions" :key="p.item.id" class="btn btn-ghost btn-sm potion-btn" :disabled="busy" :title="`Drink ${p.item.name}`" @click="drink(p)">
-        <Icon name="potion" /> {{ p.item.name }} <small class="muted">×{{ p.quantity }}</small>
-      </button>
-      <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
-    </div>
     <div class="row">
       <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
       <button v-if="found.can_call_help" class="btn btn-ghost" :disabled="busy" title="Announce it in world chat so anyone can join. Your party can always join." @click="help"><Icon name="chat" /> Call for help</button>
@@ -174,6 +167,14 @@ onUnmounted(() => {
       <RouterLink to="/inventory" class="btn btn-ghost btn-sm">Potions</RouterLink>
     </div>
     <p v-if="!found.can_fight" class="field-error">{{ found.reason }}</p>
+    <!-- Below the buttons, so drinking up to full health doesn't move them. -->
+    <div v-if="me && me.hp < me.max_hp" class="row potion-row small">
+      <span :class="me.hp < me.max_hp * 0.5 ? 'v-warn' : 'muted'">{{ me.hp < me.max_hp * 0.5 ? "You're hurt." : 'Not at full health.' }}</span>
+      <button v-for="p in potions" :key="p.item.id" class="btn btn-ghost btn-sm potion-btn" :disabled="busy" :title="`Drink ${p.item.name}`" @click="drink(p)">
+        <Icon name="potion" /> {{ p.item.name }} <small class="muted">×{{ p.quantity }}</small>
+      </button>
+      <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
+    </div>
     <p v-if="together" class="muted small" style="margin: 8px 0 0">When it falls, everyone who dealt at least a tenth of its health gets full experience and their own loot roll; silver is split by damage dealt.</p>
   </div>
 

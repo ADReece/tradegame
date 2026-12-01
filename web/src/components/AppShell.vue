@@ -119,9 +119,12 @@ async function logout() {
     <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
 
     <main class="content">
-      <div v-for="f in flash.items" :key="f.id" :class="['flash', 'flash-' + f.kind]" role="status" @click="flash.dismiss(f.id)">{{ f.text }}</div>
       <RouterView />
     </main>
+    <!-- Notices float over the page so nothing underneath moves. -->
+    <TransitionGroup tag="div" name="toast" class="toasts" aria-live="polite">
+      <div v-for="f in flash.items" :key="f.id" :class="['flash', 'toast', 'flash-' + f.kind]" role="status" title="Click to dismiss" @click="flash.dismiss(f.id)">{{ f.text }}</div>
+    </TransitionGroup>
 
     <nav v-if="session.signedIn" class="tabbar">
       <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span></RouterLink>
