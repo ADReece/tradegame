@@ -20,6 +20,7 @@ const route = useRoute()
 const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
+const bossLive = ref(false)
 const tradesWaiting = ref(0)
 const partyWaiting = ref(0)
 
@@ -41,13 +42,16 @@ watch(() => route.fullPath, () => {
 async function checkRaids() {
   if (!session.signedIn) return
   try {
-    const [r, t, p] = await Promise.all([get<{ events: unknown[] }>('/raids'), get<{ incoming: unknown[] }>('/trades'), get<{ invites: unknown[] }>('/party')])
+    const [r, t, p] = await Promise.all([get<{ events: unknown[]; world: { status: string } | null }>('/raids'), get<{ incoming: unknown[] }>('/trades'), get<{ invites: unknown[] }>('/party')])
     raidLive.value = r.events.length > 0
+    bossLive.value = r.world?.status === 'active'
     tradesWaiting.value = t.incoming.length
     partyWaiting.value = p.invites.length
   } catch { /* the badges are a nicety */ }
 }
 let timer: number | undefined
+// The menu can mount before the session has loaded: check the badges as soon as you're signed in.
+watch(() => session.signedIn, (yes) => yes && checkRaids())
 onMounted(() => {
   checkRaids()
   timer = window.setInterval(checkRaids, 60000)
@@ -110,7 +114,7 @@ async function logout() {
       <div v-for="sec in sections" :key="sec.title" class="nav-section">
         <div class="nav-heading">{{ sec.title }}</div>
         <RouterLink v-for="[to, label, ico] in sec.links" :key="to" :to="to" :class="{ active: isActive(to) }">
-          <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
+          <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/hunt' && bossLive" class="boss-live" title="The world boss is roaming" aria-label="World boss active"><Icon name="boss" /></span><span v-if="to === '/raids' && raidLive" class="boss-live" title="A raid is live" aria-label="Raid live"><Icon name="boss" /></span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
         </RouterLink>
       </div>
       <div class="nav-bottom">
@@ -131,9 +135,9 @@ async function logout() {
     </TransitionGroup>
 
     <nav v-if="session.signedIn" class="tabbar">
-      <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span></RouterLink>
+      <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span><span v-if="bossLive" class="boss-live" aria-label="World boss active"><Icon name="boss" /></span></RouterLink>
       <RouterLink to="/character#bags"><Icon name="bag" /><span>Items</span></RouterLink>
-      <RouterLink to="/raids"><Icon name="boss" /><span>Raids</span></RouterLink>
+      <RouterLink to="/raids"><Icon name="boss" /><span>Raids</span><span v-if="raidLive" class="boss-live" aria-label="Raid live"><Icon name="boss" /></span></RouterLink>
       <RouterLink to="/ranks"><Icon name="skull" /><span>PvP</span></RouterLink>
       <button type="button" @click="navOpen = !navOpen"><Icon name="menu" /><span>More</span></button>
     </nav>

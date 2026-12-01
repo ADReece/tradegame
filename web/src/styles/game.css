@@ -518,3 +518,12 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
   .pet-actions { justify-content: flex-start; }
   .mission-row { grid-template-columns: 1fr; gap: 4px; }
 }
+
+/* A boss is out: a pulsing boss icon on Hunt (world boss) and Raids (live raid). */
+.boss-live { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 999px; background: var(--danger, #e5484d); color: #fff; animation: live-pulse 1.6s ease-in-out infinite; }
+.boss-live .ico { width: .95em; height: .95em; }
+.tabbar a { position: relative; }
+.tabbar .boss-live { position: absolute; top: -4px; left: 50%; margin: 0 0 0 6px; width: 1.35em; height: 1.35em; font-size: .7rem; }
+.tabbar .boss-live .ico { width: .9em; height: .9em; }
+.boss-pill { margin-left: auto; margin-right: 8px; border: 0; cursor: pointer; background: var(--danger, #e5484d); color: #fff; font-weight: 700; font-family: var(--font); animation: live-pulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .boss-live, .boss-pill { animation: none; } }

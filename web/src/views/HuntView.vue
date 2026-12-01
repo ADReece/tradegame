@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import EnemyCard from '../components/EnemyCard.vue'
 import BattleLog from '../components/BattleLog.vue'
 import StatBar from '../components/StatBar.vue'
 import PlayerName from '../components/PlayerName.vue'
+import RaidBossCard from '../components/RaidBossCard.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { onNotice, liveNotices } from '../notices'
+import { useRaids } from '../raids'
 import { n, rarityClass, timeUntil } from '../format'
 import type { ActionResult, Encounter, EncounterSummary, Enemy, InventoryRow } from '../api/types'
 
@@ -40,6 +43,16 @@ const verdict = computed(() => {
   return w >= 90 ? ['Easy prey', 'good'] : w >= 65 ? ['Good odds', 'good'] : w >= 35 ? ['Risky', 'warn'] : ['Too strong for you alone', 'bad']
 })
 const mark = (a: number, b: number) => (a > b ? 'better' : a < b ? 'worse' : '')
+
+// The world boss roams here, below your own hunt.
+const route = useRoute()
+const { data: raids, now, load: loadRaids } = useRaids()
+const boss = computed(() => (raids.value?.world?.status === 'active' ? raids.value.world : null))
+const toBoss = () => document.getElementById('world-boss')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+// Arriving from a "fight it on the Hunt page" link: scroll down once the boss has loaded.
+watch(boss, async (b, before) => {
+  if (b && !before && route.hash === '#world-boss') { await nextTick(); toBoss() }
+})
 
 async function refresh() {
   const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: { id: number; enemy: string; by: string | null } | null; energy?: typeof costs.value }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
@@ -154,7 +167,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="card-head"><h1>Hunting</h1><span class="pill">{{ costs.win === costs.loss ? `${costs.fight} energy a fight` : `Win ${costs.win} · lose ${costs.loss} energy` }} · escape or flee {{ costs.flee }}</span></div>
+  <div class="card-head"><h1>Hunting</h1>
+    <button v-if="boss" type="button" class="pill boss-pill" :title="`${boss.boss.name} is roaming. Jump to the world boss.`" @click="toBoss"><Icon name="boss" /> World boss</button>
+    <span class="pill">{{ costs.win === costs.loss ? `${costs.fight} energy a fight` : `Win ${costs.win} · lose ${costs.loss} energy` }} · escape or flee {{ costs.flee }}</span></div>
 
   <div v-if="loaded && !found" class="card">
     <p class="muted small">Search the wilds for a creature near your level. You'll see what you found and your chances before you decide to fight or flee. Searching is free; rarer creatures hit harder and carry better loot. If one is too much for you, it stays wounded and you can call for help.</p>
@@ -241,4 +256,7 @@ onUnmounted(() => {
       <button class="btn btn-sm" :disabled="busy" @click="join(e.id)"><Icon name="sword" /> Join</button>
     </div>
   </div>
+
+  <RaidBossCard v-if="boss && raids" :raid="boss" :energy-cost="raids.energy_cost" :now="now" @struck="loadRaids" />
+  <p v-else-if="raids && !boss" class="muted small"><Icon name="boss" /> The world boss was driven off. A new one will appear within the hour.</p>
 </template>
