@@ -34,4 +34,39 @@ class BotsAndSchedulerTest extends TestCase
         $this->artisan('game:grant-gold', ['name' => 'Jokr', 'amount' => 10000])->assertSuccessful();
         $this->assertSame(10000, (int) $c->fresh()->gold);
     }
+
+    public function test_bots_in_every_bracket_wear_random_gear_no_rarer_than_rare(): void
+    {
+        $this->artisan('game:seed-bots', ['count' => 2, '--brackets' => 25])->assertSuccessful();
+        $bots = Character::with('equipped.item')->whereHas('user', fn ($q) => $q->where('is_bot', true))->get();
+        $this->assertGreaterThanOrEqual(10, $bots->count(), 'two per bracket, give or take a name clash');
+        foreach ([[1, 25], [26, 50], [126, 150]] as [$lo, $hi]) {
+            $this->assertTrue($bots->contains(fn ($b) => $b->level >= $lo && $b->level <= $hi), "a bot in $lo-$hi");
+        }
+        $slots = [];
+        foreach ($bots as $b) {
+            $this->assertGreaterThanOrEqual(3, $b->equipped->count(), 'weapon, shield and armour at least');
+            foreach ($b->equipped as $e) {
+                $this->assertLessThanOrEqual(3, $e->item->rarity, "{$e->item->name} on a bot");
+                $this->assertTrue($b->meetsRequirement($e->item), "{$b->name()} can wear {$e->item->name}");
+                $slots[$e->slot] = true;
+            }
+            $this->assertSame(0, $b->inventory()->whereHas('item', fn ($q) => $q->where('rarity', '>', 3))->count());
+        }
+        $this->assertArrayHasKey(4, $slots, 'some bots have pets');
+        $this->assertArrayHasKey(6, $slots, 'some bots have trinkets');
+    }
+
+    public function test_bots_never_keep_loot_above_rare(): void
+    {
+        config(['game.hunt.min_win_pct' => 0]);
+        $this->artisan('game:seed-bots', ['count' => 1, 'min' => 60, 'max' => 60])->assertSuccessful();
+        $bot = Character::whereHas('user', fn ($q) => $q->where('is_bot', true))->firstOrFail();
+        $bot->forceFill(['atk' => 5000, 'def' => 5000, 'energy' => 100000, 'max_energy' => 100000])->save();
+        $hunts = app(\App\Services\Game\HuntService::class);
+        for ($i = 0; $i < 40; $i++) {
+            $hunts->hunt($bot->fresh());
+        }
+        $this->assertSame(0, $bot->inventory()->whereHas('item', fn ($q) => $q->where('rarity', '>', 3))->count());
+    }
 }
