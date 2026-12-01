@@ -18,6 +18,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::middleware(['auth:sanctum', 'act-as-discord', 'character', 'throttle:game'])->group(function () {
         Route::post('auth/logout', [V1\AuthController::class, 'logout'])->name('auth.logout');
         Route::get('me', [V1\AuthController::class, 'me'])->name('me');
+        Route::get('tokens', [V1\TokenController::class, 'index'])->name('tokens');
+        Route::post('tokens', [V1\TokenController::class, 'store'])->name('tokens.store');
+        Route::delete('tokens/{token}', [V1\TokenController::class, 'destroy'])->whereNumber('token')->name('tokens.destroy');
 
         Route::get('character', [V1\CharacterController::class, 'show'])->name('character');
         Route::post('character/daily', [V1\CharacterController::class, 'daily'])->name('character.daily');

@@ -2,6 +2,7 @@
 import { useRoute, useRouter } from 'vue-router'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
+import ApiTokens from '../components/ApiTokens.vue'
 
 const session = useSession()
 const router = useRouter()
@@ -33,5 +34,6 @@ async function logout() {
         <a class="btn btn-discord" href="/auth/discord/redirect?intent=link">Link Discord</a>
       </template>
     </div>
+    <ApiTokens />
   </div>
 </template>
