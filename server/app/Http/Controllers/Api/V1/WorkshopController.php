@@ -30,8 +30,10 @@ class WorkshopController extends Controller
             'slot' => ['required_without:item_id', 'nullable', Rule::in(array_keys(Slot::gearPositions()))],
             'item_id' => ['required_without:slot', 'nullable', 'integer'],
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
+            'pet_xp' => ['sometimes', 'integer', 'min:0'],
         ]);
-        $r = $this->workshop->upgrade($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0));
+        $r = $this->workshop->upgrade($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0));
 
         return $this->result($request, [
             'upgrade' => ['outcome' => $r['outcome'], 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold'], 'item' => new ItemResource($r['item'])],

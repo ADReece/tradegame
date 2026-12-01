@@ -52,10 +52,14 @@ class TradeController extends Controller
             'give.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'give.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
             'give.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'give.*.pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
+            'give.*.pet_xp' => ['sometimes', 'integer', 'min:0'],
             'want' => ['array', 'max:'.config('game.trades.max_lines')],
             'want.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'want.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
             'want.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'want.*.pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
+            'want.*.pet_xp' => ['sometimes', 'integer', 'min:0'],
             'give_silver' => ['integer', 'min:0'],
             'want_silver' => ['integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:200'],
@@ -63,7 +67,8 @@ class TradeController extends Controller
         $sum = function (array $lines) {
             $out = [];
             foreach ($lines as $l) {
-                $k = $l['item_id'].':'.(int) ($l['plus'] ?? 0); // the same item at different + levels are separate lines
+                // The same item at different + levels (or pet levels) is a separate line.
+                $k = $l['item_id'].':'.(int) ($l['plus'] ?? 0).':'.(int) ($l['pet_level'] ?? 1).':'.(int) ($l['pet_xp'] ?? 0);
                 $out[$k] = ($out[$k] ?? 0) + $l['quantity'];
             }
 

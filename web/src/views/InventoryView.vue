@@ -11,7 +11,7 @@ import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n, rarityClass, timeAgo } from '../format'
+import { n, rarityClass, timeAgo, copyFields, copyKey, copyName } from '../format'
 import type { ActionResult, InventoryRow, Item, LogEvent } from '../api/types'
 
 type Tab = 'all' | 'gear' | 'use' | 'crates' | 'forge'
@@ -38,12 +38,12 @@ async function loadForge() {
   forge.value = await get('/crates')
 }
 async function use(item: Item) {
-  const r = await run(() => post<ActionResult>(`/inventory/${item.id}/use`, item.use_action === 'Wear' ? { plus: item.plus } : {}))
+  const r = await run(() => post<ActionResult>(`/inventory/${item.id}/use`, item.use_action === 'Wear' ? copyFields(item) : {}))
   if (r) { log.value = r.log; await load() }
 }
 async function salvage(item: Item, quantity = 1) {
-  if (!confirm(`Salvage ${quantity > 1 ? quantity + '× ' : ''}${item.name}${item.plus ? ' +' + item.plus : ''} into dust? This cannot be undone.`)) return
-  const r = await run(() => post<ActionResult & { dust: number }>(`/inventory/${item.id}/salvage`, { quantity, plus: item.plus }))
+  if (!confirm(`Salvage ${quantity > 1 ? quantity + '× ' : ''}${copyName(item)} into dust? This cannot be undone.`)) return
+  const r = await run(() => post<ActionResult & { dust: number }>(`/inventory/${item.id}/salvage`, { quantity, ...copyFields(item) }))
   if (r) { flash.show('success', `Salvaged into ${r.dust} dust.`); await load() }
 }
 async function sellToMerchant(item: Item) {
@@ -78,12 +78,12 @@ onMounted(() => {
   <template v-if="tab !== 'forge'">
     <p v-if="loaded && !shown.length" class="card muted">Nothing here. Go <RouterLink to="/hunt">hunting</RouterLink>.</p>
     <div class="grid">
-      <ItemCard v-for="{ item, quantity, bound, tradeable } in shown" :key="item.id + '+' + item.plus" :item="item" :quantity="quantity">
+      <ItemCard v-for="{ item, quantity, bound, tradeable } in shown" :key="copyKey(item)" :item="item" :quantity="quantity">
         <span v-if="bound" class="pill bound-pill" :title="item.plus ? 'Upgraded weapons, shields and armour are bound to you' : 'Starter pack: usable, but bound to you and cannot be sold'">{{ bound === quantity ? 'Bound' : bound + ' bound' }}</span>
         <button v-if="item.use_action === 'Wear'" class="btn btn-sm" :disabled="busy" @click="use(item)">Equip</button>
         <button v-else-if="item.use_action === 'Consume'" class="btn btn-sm" :disabled="busy" @click="use(item)">Use</button>
         <button v-else-if="item.use_action === 'Open'" class="btn btn-sm" @click="opening = item">Open</button>
-        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id, plus: item.plus || 0 } }" title="List on the auction house">Auction</RouterLink>
+        <RouterLink v-if="tradeable > 0 && item.slot !== 8" class="btn btn-ghost btn-sm" :to="{ path: '/auctions/sell', query: { item: item.id, plus: item.plus || 0, pet_level: item.pet_level ?? 1, pet_xp: item.pet_xp ?? 0 } }" title="List on the auction house">Auction</RouterLink>
         <button v-if="tradeable > 0 && item.sell_value" class="btn btn-ghost btn-sm" :disabled="busy" :title="`Sell one to the merchant for ${item.sell_value} silver`" @click="sellToMerchant(item)">Sell <Icon name="silver" />{{ n(item.sell_value) }}</button>
         <RouterLink v-if="item.use_action === 'Wear'" class="btn btn-ghost btn-sm" to="/workshop" title="Upgrade it at the workshop">Upgrade</RouterLink>
         <button v-if="[1, 2, 3, 4, 6].includes(item.slot)" class="btn btn-ghost btn-sm" :disabled="busy" @click="salvage(item)">Salvage</button>

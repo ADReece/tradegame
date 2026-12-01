@@ -58,12 +58,14 @@ class AuctionController extends Controller
         $data = $request->validate([
             'item_id' => ['required', 'integer', 'exists:items,id'],
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
+            'pet_xp' => ['sometimes', 'integer', 'min:0'],
             'quantity' => ['required', 'integer', 'min:1'],
             'starting_bid' => ['required', 'integer', 'min:1'],
             'buyout' => ['required', 'integer', 'min:2'],
             'hours' => ['required', 'integer', Rule::in(config('game.auction.durations'))],
         ]);
-        $a = $this->auctions->post($this->character($request), Item::findOrFail($data['item_id']), $data['quantity'], $data['starting_bid'], $data['buyout'], $data['hours'], (int) ($data['plus'] ?? 0));
+        $a = $this->auctions->post($this->character($request), Item::findOrFail($data['item_id']), $data['quantity'], $data['starting_bid'], $data['buyout'], $data['hours'], (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0));
 
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))], status: 201);
     }

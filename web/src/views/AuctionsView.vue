@@ -9,7 +9,7 @@ import { del, get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n, rarityClass, timeUntil } from '../format'
+import { n, rarityClass, timeUntil, copyKey, copyName, parseCopyKey } from '../format'
 import type { ActionResult, Auction, InventoryRow, Paginated } from '../api/types'
 
 const route = useRoute()
@@ -50,11 +50,11 @@ async function bid() {
 
 // Sell
 const inventory = ref<InventoryRow[]>([])
-const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), quantity: 1, hours: 24 })
+const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), pet_level: Number(route.query.pet_level ?? 1), pet_xp: Number(route.query.pet_xp ?? 0), quantity: 1, hours: 24 })
 // The select picks a bag row: an item at one upgrade level.
 const sellRow = computed({
-  get: () => (sell.item_id ? `${sell.item_id}:${sell.plus}` : ''),
-  set: (k: string) => { const [id, plus] = k.split(':').map(Number); sell.item_id = id; sell.plus = plus || 0 },
+  get: () => (sell.item_id ? copyKey({ id: sell.item_id, plus: sell.plus, pet_level: sell.pet_level, pet_xp: sell.pet_xp }) : ''),
+  set: (k: string) => { Object.assign(sell, parseCopyKey(k)) },
 })
 // Only what can actually be sold: no keys, no bound starter-pack copies.
 async function loadInventory() {
@@ -66,8 +66,8 @@ async function loadInventory() {
 const query = ref('')
 const listOpen = ref(false)
 const hi = ref(0)
-const rowKey = (i: InventoryRow) => `${i.item.id}:${i.plus ?? 0}`
-const label = (i: InventoryRow) => i.item.name + (i.plus ? ` +${i.plus}` : '')
+const rowKey = (i: InventoryRow) => copyKey(i.item)
+const label = (i: InventoryRow) => copyName(i.item)
 const chosen = computed(() => inventory.value.find((i) => rowKey(i) === sellRow.value) ?? null)
 const matches = computed(() => {
   const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)

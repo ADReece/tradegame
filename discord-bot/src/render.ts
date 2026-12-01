@@ -256,3 +256,16 @@ export function linkedItemEmbed(item: any): EmbedBuilder {
   const lines = [`${item.rarity_name} ${item.slot_name}`, stats, ...(item.effect_lines ?? []), item.description ? `*${esc(item.description)}*` : ''].filter(Boolean)
   return new EmbedBuilder().setTitle(item.name).setColor(RARITY_COLOURS[item.rarity] ?? 0x8a93a6).setDescription(lines.join('\n').slice(0, 4000))
 }
+
+/** Your pets and their missions. */
+export function petsEmbed(v: any): EmbedBuilder {
+  const left = (iso: string) => { const ms = new Date(iso).getTime() - Date.now(); if (ms <= 0) return '**back!**'; const m = Math.ceil(ms / 60000); return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${m}m left` }
+  const away = v.missions.filter((m: any) => m.status !== 'collected')
+  const pets = v.pets.map((p: any) => `${p.where === 'worn' ? '⭐' : '🐾'} **${esc(p.item.name)}**${p.plus ? ` +${p.plus}` : ''} · Lv ${p.pet_level}${p.maxed ? ' (max)' : ` · ${p.pet_xp}/${p.xp_next} xp · train ${p.level_cost} gold`}${p.quantity > 1 ? ` · ×${p.quantity}` : ''}`)
+  return new EmbedBuilder().setTitle('Pets').setColor(0xc77dff)
+    .addFields(
+      { name: `Missions (${away.length}/${v.max_missions})`, value: away.length ? away.map((m: any) => `${esc(m.pet.name)} · ${left(m.ends_at)}`).join('\n') : 'No pets are out.' },
+      { name: 'Your pets', value: (pets.join('\n') || 'No pets yet. They drop while hunting and come from crates.').slice(0, 1024) },
+    )
+    .setFooter({ text: 'Train with /pets action:Train · send spare pets with /pets action:Send' })
+}

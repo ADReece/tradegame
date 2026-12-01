@@ -6,6 +6,10 @@ export interface Item {
   name: string
   /** Workshop upgrade level (0-15); atk/def/hp and effects include it. */
   plus: number
+  /** Pets only (null otherwise): level 1-20, experience toward the next, and how much that needs. Stats include the level. */
+  pet_level?: number | null
+  pet_xp?: number | null
+  pet_xp_next?: number | null
   rarity: number
   rarity_name: string
   slot: number
@@ -30,6 +34,9 @@ export interface InventoryRow {
   quantity: number
   /** Workshop upgrade level of these copies; upgraded copies are bound. */
   plus: number
+  /** Pet level and pet experience of these copies (1 and 0 for anything but pets). */
+  pet_level: number
+  pet_xp: number
   bound: number
   tradeable: number
   item: Item

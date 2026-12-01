@@ -9,7 +9,7 @@ import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n, timeAgo, timeUntil } from '../format'
+import { n, timeAgo, timeUntil, copyKey, parseCopyKey } from '../format'
 import type { ActionResult, InventoryRow, Player, TradeOffer } from '../api/types'
 
 const route = useRoute()
@@ -24,12 +24,12 @@ const players = ref<Player[]>([])
 const mine = ref<InventoryRow[]>([])
 const theirs = ref<InventoryRow[]>([])
 const form = reactive({ to: String(route.query.to ?? ''), give_silver: 0, want_silver: 0, note: '' })
-// Keyed by "itemId:plus": the same item at different upgrade levels is a different line.
+// Keyed by copy (item, +, pet level, pet xp): the same item at different levels is a different line.
 const give = reactive<Record<string, number>>({})
 const want = reactive<Record<string, number>>({})
-const rowKey = (r: InventoryRow) => `${r.item.id}:${r.plus ?? 0}`
+const rowKey = (r: InventoryRow) => copyKey(r.item)
 
-const lines = (sel: Record<string, number>) => Object.entries(sel).filter(([, q]) => q > 0).map(([k, q]) => { const [id, plus] = k.split(':').map(Number); return { item_id: id, plus: plus || 0, quantity: q } })
+const lines = (sel: Record<string, number>) => Object.entries(sel).filter(([, q]) => q > 0).map(([k, q]) => ({ ...parseCopyKey(k), quantity: q }))
 const canSend = computed(() => form.to && (lines(give).length || lines(want).length || form.give_silver > 0 || form.want_silver > 0))
 
 async function load() {

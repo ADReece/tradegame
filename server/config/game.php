@@ -55,6 +55,22 @@ return [
         'min_damage_pct' => 10,
     ],
 
+    // Pets level from 1 to max_level. Each level above 1 adds stat_pct% to the
+    // pet's stats and bonuses (after Workshop upgrades). Levelling up costs
+    // gold_per_level x the target level, less the share of that level's pet
+    // experience (xp_per_level x target) already earned on missions.
+    'pets' => [
+        'max_level' => 20,
+        'stat_pct' => 5,
+        'gold_per_level' => 5,
+        'xp_per_level' => 30,
+        // Missions: allowed lengths (minutes), how many pets can be away at
+        // once, and pet experience per 10 minutes away.
+        'mission_minutes' => [30, 60, 120, 240, 480, 720, 1440],
+        'max_missions' => 3,
+        'xp_per_10_minutes' => 1,
+    ],
+
     // The workshop: upgrade gear from +1 to +15 for gold equal to the level
     // you're aiming for. Each + adds stat_pct% of the item's base attack,
     // defence and HP (at least 1) and effect_pct% to its bonus effects.

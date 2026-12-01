@@ -39,3 +39,10 @@ export const GEAR_SLOTS = ['weapon', 'shield', 'armour', 'pet', 'trinket', 'trin
 export const slotLabel = (s: string) => (s === 'trinket2' ? 'Trinket 2' : s[0].toUpperCase() + s.slice(1))
 
 export const statLabel: Record<string, string> = { atk: 'attack', def: 'defence', level: 'level' }
+
+/** Identifies one kind of copy of an item: its + level and, for pets, pet level and experience. */
+export const copyKey = (i: { id: number; plus: number; pet_level?: number | null; pet_xp?: number | null }) => `${i.id}:${i.plus ?? 0}:${i.pet_level ?? 1}:${i.pet_xp ?? 0}`
+export const copyFields = (i: { plus: number; pet_level?: number | null; pet_xp?: number | null }) => ({ plus: i.plus ?? 0, pet_level: i.pet_level ?? 1, pet_xp: i.pet_xp ?? 0 })
+export const parseCopyKey = (k: string) => { const [item_id, plus, pet_level, pet_xp] = k.split(':').map(Number); return { item_id, plus: plus || 0, pet_level: pet_level || 1, pet_xp: pet_xp || 0 } }
+/** "Lost Puppy +2 (Lv 5)" */
+export const copyName = (i: { name: string; plus: number; pet_level?: number | null }) => i.name + (i.plus ? ` +${i.plus}` : '') + ((i.pet_level ?? 1) > 1 ? ` (Lv ${i.pet_level})` : '')
