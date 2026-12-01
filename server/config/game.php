@@ -42,6 +42,10 @@ return [
         'raid' => 25,
     ],
 
+    /* Hunting never finds a creature you'd have less than this chance (%) to beat
+       from full health; a weaker one turns up instead. Checked with check_fights quick fights. */
+    'hunt' => ['min_win_pct' => 25, 'check_fights' => 60],
+
     // Hunting encounters: a wounded enemy waits this long after the last fight,
     // and others can join (party members always; anyone after a call for help).
     'encounters' => [
@@ -110,6 +114,11 @@ return [
     ],
 
     /* Multiplier on an enemy's hp, attack and rewards by rarity. */
+    /* Hunt creature stats by level (raid bosses keep their own, steeper curve):
+       hp = (hp_base + hp_per_level*L + hp_quad*L^2) * rarity mult,
+       atk = atk_per_level*L * (1 + (rarity mult - 1) * atk_rarity), def = def_per_level*L. */
+    'enemy_curve' => ['hp_base' => 15, 'hp_per_level' => 8, 'hp_quad' => 0.06, 'atk_per_level' => 1.35, 'atk_rarity' => 0.3, 'def_per_level' => 1.1],
+
     'enemy_rarity_mult' => [1 => 1.0, 2 => 1.2, 3 => 1.4, 4 => 1.8, 5 => 2.6, 6 => 4.0],
 
     /* Gear effects (summed across equipped items) and their descriptions. */
@@ -187,8 +196,8 @@ return [
     |   gear, pets, trinkets: (base + per_level * level_req) * rarity multiplier
     */
     'merchant_buys' => [
-        'base' => 8,
-        'per_level' => 4,
+        'base' => 16,
+        'per_level' => 8,
         'rarity_mult' => [0 => 1, 1 => 1, 2 => 1.8, 3 => 3.5, 4 => 7, 5 => 16, 6 => 40],
         'crates' => [1 => 100, 2 => 300, 3 => 800, 4 => 2000],
         'consumables' => ['potion_hp' => 60, 'potion_hp_greater' => 450, 'potion_energy' => 25, 'potion_energy_greater' => 60],

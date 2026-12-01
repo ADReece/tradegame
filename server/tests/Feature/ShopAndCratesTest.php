@@ -101,11 +101,11 @@ class ShopAndCratesTest extends TestCase
     public function test_selling_to_the_merchant(): void
     {
         $c = $this->player(['silver' => 0]);
-        $axe = $this->give($c, 'Iron Axe', 2); // common, level 5: (8 + 4*5) * 1 = 28 each
+        $axe = $this->give($c, 'Iron Axe', 2); // common, level 5: (16 + 8*5) * 1 = 56 each
         $res = $this->actingAsPlayer($c)->getJson('/api/v1/inventory')->json('items');
-        $this->assertSame(28, collect($res)->firstWhere('item.name', 'Iron Axe')['item']['sell_value']);
+        $this->assertSame(56, collect($res)->firstWhere('item.name', 'Iron Axe')['item']['sell_value']);
         $this->postJson('/api/v1/merchant/sell', ['item_id' => $axe->id, 'quantity' => 2])->assertOk()
-            ->assertJsonPath('sold.silver_earned', 56)->assertJsonPath('character.silver', 56);
+            ->assertJsonPath('sold.silver_earned', 112)->assertJsonPath('character.silver', 112);
         $this->assertSame(0, $c->fresh()->quantityOf($axe->id));
         // Potions at about half price; keys and bound starter crates are refused.
         $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('potion_hp'), 'quantity' => 1])->assertOk()->assertJsonPath('sold.silver_earned', 60);
