@@ -110,4 +110,15 @@ class CharacterTest extends TestCase
         $this->assertSame(3, $potion['quantity']);
         $this->assertSame(['Restores 35% of max HP'], $potion['item']['effect_lines']);
     }
+
+    public function test_health_potions_are_always_at_the_top_of_the_inventory(): void
+    {
+        $c = $this->player();
+        $this->give($c, 'potion_energy', 2);
+        $this->give($c, 'potion_hp', 3);
+        $this->give($c, 'potion_hp_greater');
+        $keys = array_column(array_column($this->actingAsPlayer($c)->getJson('/api/v1/inventory')->assertOk()->json('items'), 'item'), 'key');
+        $this->assertSame(['potion_hp_greater', 'potion_hp'], array_slice($keys, 0, 2));
+        $this->assertGreaterThan(2, count($keys), 'the rest still follows');
+    }
 }
