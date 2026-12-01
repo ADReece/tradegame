@@ -246,7 +246,9 @@ export const commands: Command[] = [
     run: async (ctx) => {
       const s = await ctx.api.call(ctx.discordId, 'GET', '/shop')
       const gold = s.gold.map((g: any) => `${itemLine(g.item, g.quantity)} · 🟡 **${n(g.price)}**${g.saving_pct ? ` (save ${g.saving_pct}%)` : ''}`)
-      const silver = s.merchant.map((m: any) => `${itemLine(m.item)} · 🪙 **${n(m.price)}** each`)
+      const silver = s.merchant.map((m: any) => `${itemLine(m.item)} · 🪙 **${n(m.price)}** each` + (m.daily_limited && m.price > m.base_price ? ` (×${m.price / m.base_price} today)` : ''))
+      const d = s.merchant_daily
+      if (d) silver.push(`-# Health potions bought today: ${d.bought_today}. ` + d.tiers.filter((t: any) => t.multiplier > 1).map((t: any) => `×${t.multiplier} ${t.to ? `for ${t.from}–${t.to}` : `from ${t.from}`}`).join(', ') + '. Resets at midnight UTC.')
       return { embeds: [new EmbedBuilder().setTitle('Shop').setColor(0xf4c542).addFields({ name: 'Gold shop', value: gold.join('\n').slice(0, 1024) }, { name: 'Merchant (silver)', value: silver.join('\n').slice(0, 1024) }).setFooter({ text: 'Buy with /buy' })], ephemeral: true }
     },
   },
@@ -267,7 +269,7 @@ export const commands: Command[] = [
       const r = currency === 'gold'
         ? await ctx.api.call(ctx.discordId, 'POST', '/shop/gold', { key, quantity: Number(bundle) })
         : await ctx.api.call(ctx.discordId, 'POST', '/shop/silver', { key, quantity: o.quantity ?? 1 })
-      return ok(`Bought **${esc(r.bought.item.name)}** ×${r.bought.quantity}. You have 🟡 ${n(r.character.gold)} gold and 🪙 ${n(r.character.silver)} silver.`)
+      return ok(`Bought **${esc(r.bought.item.name)}** ×${r.bought.quantity}${r.bought.silver_spent ? ` for 🪙 ${n(r.bought.silver_spent)}` : ''}. You have 🟡 ${n(r.character.gold)} gold and 🪙 ${n(r.character.silver)} silver.`)
     },
   },
   {

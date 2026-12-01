@@ -203,6 +203,13 @@ return [
         'potion_hp_greater' => 900,
     ],
     'merchant_max_qty' => 50,
+    /* Health potions bought from the merchant share a daily count (resets at
+       midnight UTC). Once you've bought more than a tier's threshold today,
+       each further potion costs its price times that tier's multiplier. */
+    'merchant_daily' => [
+        'items' => ['potion_hp', 'potion_hp_greater'],
+        'tiers' => [0 => 1, 20 => 10, 50 => 50],
+    ],
 
     /*
     | What the merchant pays for your items, in silver. Deliberately well below

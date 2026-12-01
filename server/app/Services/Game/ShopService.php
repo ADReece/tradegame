@@ -17,8 +17,61 @@ class ShopService
         private readonly InventoryService $inventory,
     ) {}
 
-    /** Everything the shop sells, for clients to render. */
-    public function catalogue(): array
+    /** Health potions $c has bought from the merchant today (UTC). */
+    public static function potionsToday(Character $c): int
+    {
+        return $c->merchant_potions_on !== null && $c->merchant_potions_on->gte(now()->utc()->startOfDay()) ? (int) $c->merchant_potions_today : 0;
+    }
+
+    /** The price multiplier for the $nth daily-limited potion bought today (1 = the first). */
+    public static function dailyMultiplier(int $nth): int
+    {
+        $mult = 1;
+        foreach (config('game.merchant_daily.tiers') as $after => $m) {
+            if ($nth > $after) {
+                $mult = $m;
+            }
+        }
+
+        return $mult;
+    }
+
+    /** Silver for $qty of an item costing $each, when $already have been bought today. */
+    public static function dailyCost(int $each, int $already, int $qty): int
+    {
+        $cost = 0;
+        for ($i = 1; $i <= $qty; $i++) {
+            $cost += $each * self::dailyMultiplier($already + $i);
+        }
+
+        return $cost;
+    }
+
+    public static function isDailyLimited(string $key): bool
+    {
+        return in_array($key, config('game.merchant_daily.items'), true);
+    }
+
+    /** The daily potion count and price tiers, for clients. */
+    public function dailyInfo(Character $c): array
+    {
+        $tiers = [];
+        $thresholds = array_keys(config('game.merchant_daily.tiers'));
+        foreach (config('game.merchant_daily.tiers') as $after => $mult) {
+            $next = current(array_filter($thresholds, fn ($t) => $t > $after)) ?: null;
+            $tiers[] = ['from' => $after + 1, 'to' => $next, 'multiplier' => $mult];
+        }
+
+        return [
+            'items' => config('game.merchant_daily.items'),
+            'bought_today' => self::potionsToday($c),
+            'tiers' => $tiers,
+            'resets_at' => now()->utc()->addDay()->startOfDay()->toIso8601String(),
+        ];
+    }
+
+    /** Everything the shop sells, for clients to render. Merchant prices are $c's next price today. */
+    public function catalogue(?Character $c = null): array
     {
         $gold = [];
         foreach (config('game.gold_prices') as $key => $bundles) {
@@ -32,7 +85,9 @@ class ShopService
         $merchant = [];
         foreach (config('game.merchant') as $key => $price) {
             if ($item = Item::byKey($key)) {
-                $merchant[] = ['item' => $item, 'price' => $price];
+                $limited = self::isDailyLimited($key);
+                $now = $limited && $c ? $price * self::dailyMultiplier(self::potionsToday($c) + 1) : $price;
+                $merchant[] = ['item' => $item, 'price' => $now, 'base_price' => $price, 'daily_limited' => $limited];
             }
         }
         $packages = [];
@@ -65,13 +120,20 @@ class ShopService
         $each = config("game.merchant.$key") ?? throw new GameException('The merchant does not sell that.');
         $qty = max(1, min(config('game.merchant_max_qty'), $qty));
         $item = Item::byKey($key) ?? throw new GameException('That item is missing.');
-        $cost = $each * $qty;
+        $limited = self::isDailyLimited($key);
 
-        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $cost) {
+        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $each, $limited) {
+            $already = $limited ? self::potionsToday($c) : 0;
+            $cost = $limited ? self::dailyCost($each, $already, $qty) : $each * $qty;
             if ($c->silver < $cost) {
-                throw new GameException('You need '.number_format($cost).' silver for that.');
+                $extra = $limited && $cost > $each * $qty ? ' Health potions cost more once you have bought '.array_keys(config('game.merchant_daily.tiers'))[1].' today.' : '';
+                throw new GameException('You need '.number_format($cost).' silver for that.'.$extra);
             }
             $c->silver -= $cost;
+            if ($limited) {
+                $c->merchant_potions_today = $already + $qty;
+                $c->merchant_potions_on = now()->utc()->toDateString();
+            }
             $c->save();
             $this->inventory->give($c, $item->id, $qty);
 

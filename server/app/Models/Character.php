@@ -29,6 +29,7 @@ class Character extends Model
             'regen_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'daily_claimed_on' => 'date',
+            'merchant_potions_on' => 'date',
             'party_joined_at' => 'datetime',
         ];
     }
