@@ -50,17 +50,80 @@ async function bid() {
 
 // Sell
 const inventory = ref<InventoryRow[]>([])
-const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), quantity: 1, starting_bid: 0, buyout: 0, hours: 24 })
+const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), quantity: 1, hours: 24 })
 // The select picks a bag row: an item at one upgrade level.
 const sellRow = computed({
   get: () => (sell.item_id ? `${sell.item_id}:${sell.plus}` : ''),
   set: (k: string) => { const [id, plus] = k.split(':').map(Number); sell.item_id = id; sell.plus = plus || 0 },
 })
 // Only what can actually be sold: no keys, no bound starter-pack copies.
-async function loadInventory() { inventory.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((i) => i.item.slot !== 8 && i.tradeable > 0) }
+async function loadInventory() {
+  inventory.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((i) => i.item.slot !== 8 && i.tradeable > 0)
+  if (chosen.value) query.value = label(chosen.value) // arrived from the Inventory "Auction" link
+}
+
+// Item typeahead: type to filter your sellable items, pick with the mouse or arrow keys + Enter.
+const query = ref('')
+const listOpen = ref(false)
+const hi = ref(0)
+const rowKey = (i: InventoryRow) => `${i.item.id}:${i.plus ?? 0}`
+const label = (i: InventoryRow) => i.item.name + (i.plus ? ` +${i.plus}` : '')
+const chosen = computed(() => inventory.value.find((i) => rowKey(i) === sellRow.value) ?? null)
+const matches = computed(() => {
+  const words = query.value.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const hay = (i: InventoryRow) => `${label(i)} ${i.item.rarity_name ?? ''} ${i.item.slot_name ?? ''}`.toLowerCase()
+  return inventory.value.filter((i) => words.every((w) => hay(i).includes(w))).slice(0, 12)
+})
+function choose(i: InventoryRow) {
+  sellRow.value = rowKey(i)
+  query.value = label(i)
+  listOpen.value = false
+  sell.quantity = Math.min(Math.max(1, sell.quantity), i.tradeable)
+}
+function typed() {
+  listOpen.value = true
+  hi.value = 0
+  if (chosen.value && query.value !== label(chosen.value)) sell.item_id = 0 // editing the text clears the pick
+}
+function onKey(e: KeyboardEvent) {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    listOpen.value = true
+    const len = matches.value.length
+    if (len) hi.value = (hi.value + (e.key === 'ArrowDown' ? 1 : len - 1)) % len
+  } else if (e.key === 'Enter' && listOpen.value && matches.value[hi.value]) {
+    e.preventDefault()
+    choose(matches.value[hi.value])
+  } else if (e.key === 'Escape') {
+    listOpen.value = false
+  }
+}
+const closeSoon = () => setTimeout(() => (listOpen.value = false), 150) // let a click on a suggestion land first
+
+// Prices can be entered per unit (multiplied by the quantity) or for the whole lot.
+const perUnit = ref(true)
+const price = reactive({ start: 0, buyout: 0 })
+const totals = computed(() => {
+  const q = Math.max(1, sell.quantity || 1)
+  return perUnit.value ? { start: price.start * q, buyout: price.buyout * q } : { start: price.start, buyout: price.buyout }
+})
+const each = (total: number) => n(Math.floor(total / Math.max(1, sell.quantity || 1)))
+watch(perUnit, (unit) => {
+  // Keep the same overall price when switching modes.
+  const q = Math.max(1, sell.quantity || 1)
+  price.start = unit ? Math.max(1, Math.round(price.start / q)) : price.start * q
+  price.buyout = unit ? Math.max(1, Math.round(price.buyout / q)) : price.buyout * q
+})
 async function post_() {
-  const r = await run(() => post<ActionResult>('/auctions', sell))
-  if (r) { flash.show('success', 'Listed. The auctioneer took a 5% fee.'); tab.value = 'mine'; loadMine() }
+  const r = await run(() => post<ActionResult>('/auctions', { ...sell, starting_bid: totals.value.start, buyout: totals.value.buyout }))
+  if (r) {
+    flash.show('success', 'Listed. The auctioneer took a 5% fee.')
+    Object.assign(price, { start: 0, buyout: 0 })
+    sell.item_id = 0
+    query.value = ''
+    tab.value = 'mine'
+    loadMine()
+  }
 }
 
 // Mine
@@ -108,7 +171,7 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
         </div>
         <div class="ah-prices">
           <div><div class="k">{{ a.has_bids ? 'Current bid' : 'Starting bid' }}</div><div class="v"><Icon name="silver" /> {{ n(a.current_bid ?? a.starting_bid) }}</div></div>
-          <div><div class="k">Buyout</div><div class="v"><Icon name="silver" /> {{ n(a.buyout) }}</div></div>
+          <div><div class="k">Buyout</div><div class="v"><Icon name="silver" /> {{ n(a.buyout) }}</div><div v-if="a.quantity > 1" class="muted small">{{ n(Math.floor(a.buyout / a.quantity)) }} each</div></div>
         </div>
         <div class="ah-meta small"><span class="muted">by <PlayerName :name="a.seller" /></span><span :class="new Date(a.ends_at).getTime() - Date.now() < 3600e3 ? 'ah-ending' : 'muted'">{{ timeUntil(a.ends_at) }} left</span></div>
         <div class="ah-actions">
@@ -138,13 +201,36 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
     <h2>Sell an item</h2>
     <p v-if="!inventory.length" class="muted">You have nothing to sell. Starter pack items and upgraded weapons, shields and armour are bound to you.</p>
     <form v-else @submit.prevent="post_">
-      <div class="field"><label>Item</label><select v-model="sellRow" required><option value="" disabled>Choose…</option><option v-for="i in inventory" :key="`${i.item.id}:${i.plus ?? 0}`" :value="`${i.item.id}:${i.plus ?? 0}`">{{ i.item.name }}{{ i.plus ? ` +${i.plus}` : '' }} ({{ i.tradeable }})</option></select></div>
-      <div class="field"><label>Quantity</label><input v-model.number="sell.quantity" type="number" min="1" required /></div>
-      <div class="field"><label>Starting bid (silver)</label><input v-model.number="sell.starting_bid" type="number" min="1" required /></div>
-      <div class="field"><label>Buyout (silver)</label><input v-model.number="sell.buyout" type="number" min="2" required /></div>
+      <div class="field typeahead">
+        <label for="ah-item">Item</label>
+        <div class="typeahead-box">
+        <input id="ah-item" v-model="query" type="text" autocomplete="off" placeholder="Start typing an item name…" role="combobox" :aria-expanded="listOpen" aria-controls="ah-item-list"
+          @input="typed" @focus="listOpen = true" @blur="closeSoon" @keydown="onKey" />
+        <ul v-if="listOpen && matches.length" id="ah-item-list" class="typeahead-list" role="listbox">
+          <li v-for="(i, k) in matches" :key="rowKey(i)" role="option" :aria-selected="k === hi" :class="{ hi: k === hi }" @mousedown.prevent="choose(i)" @mouseenter="hi = k">
+            <ItemTag :item="i.item" /><span class="muted small ta-meta">{{ i.item.rarity ? i.item.rarity_name + ' ' : '' }}{{ i.item.slot_name }} · {{ i.tradeable }} to sell</span>
+          </li>
+        </ul>
+        <div v-else-if="listOpen && query && !chosen" class="typeahead-list typeahead-empty muted small">Nothing you can sell matches “{{ query }}”.</div>
+        </div>
+        <div v-if="chosen" class="small muted">Selected: <b>{{ label(chosen) }}</b> · you can sell up to {{ chosen.tradeable }}</div>
+      </div>
+      <div class="field"><label>Quantity</label><input v-model.number="sell.quantity" type="number" min="1" :max="chosen?.tradeable" required /></div>
+      <div class="field">
+        <label>Price</label>
+        <div class="seg">
+          <button type="button" :class="['btn', 'btn-sm', perUnit ? '' : 'btn-ghost']" @click="perUnit = true">Per unit</button>
+          <button type="button" :class="['btn', 'btn-sm', perUnit ? 'btn-ghost' : '']" @click="perUnit = false">For the lot</button>
+        </div>
+      </div>
+      <div class="field"><label>Starting bid {{ perUnit ? 'each' : 'for the lot' }} (silver)</label><input v-model.number="price.start" type="number" min="1" required />
+        <div v-if="sell.quantity > 1 && price.start" class="small muted">{{ perUnit ? `= ${n(totals.start)} for ${sell.quantity}` : `= ${each(totals.start)} each` }}</div></div>
+      <div class="field"><label>Buyout {{ perUnit ? 'each' : 'for the lot' }} (silver)</label><input v-model.number="price.buyout" type="number" min="1" required />
+        <div v-if="sell.quantity > 1 && price.buyout" class="small muted">{{ perUnit ? `= ${n(totals.buyout)} for ${sell.quantity}` : `= ${each(totals.buyout)} each` }}</div></div>
+      <p v-if="price.start && price.buyout && totals.buyout <= totals.start" class="field-error">The buyout must be higher than the starting bid.</p>
       <div class="field"><label>Duration</label><select v-model.number="sell.hours"><option :value="6">6 hours</option><option :value="12">12 hours</option><option :value="24">24 hours</option><option :value="48">48 hours</option></select></div>
-      <p class="muted small">The auctioneer charges 5% of the buyout up front<template v-if="sell.buyout"> ({{ n(Math.ceil(sell.buyout * 0.05)) }} silver)</template>.</p>
-      <button class="btn btn-block" :disabled="busy || !sell.item_id">Post listing</button>
+      <p class="muted small">The auctioneer charges 5% of the buyout up front<template v-if="totals.buyout"> ({{ n(Math.ceil(totals.buyout * 0.05)) }} silver)</template>.</p>
+      <button class="btn btn-block" :disabled="busy || !sell.item_id || !totals.start || totals.buyout <= totals.start">Post listing</button>
     </form>
   </div>
 

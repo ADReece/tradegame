@@ -5,6 +5,7 @@ import ItemTag from '../components/ItemTag.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
+import { useFlash } from '../stores/flash'
 import { n, slotLabel } from '../format'
 import type { ActionResult, Item } from '../api/types'
 
@@ -14,9 +15,9 @@ interface Workshop { gold: number; max_plus: number; items: Option[] }
 interface Attempt { outcome: 'great' | 'success' | 'fail' | 'broke'; from: number; to: number; gold: number; item: Item }
 
 const session = useSession()
+const flash = useFlash()
 const { busy, run } = useAction()
 const w = ref<Workshop | null>(null)
-const last = ref<Attempt | null>(null)
 const showBags = ref(false)
 
 const worn = computed(() => w.value?.items.filter((o) => o.where === 'worn') ?? [])
@@ -35,7 +36,9 @@ async function upgrade(o: Option) {
   const body = o.where === 'worn' ? { slot: o.slot } : { item_id: o.item.id, plus: o.plus }
   const r = await run(() => post<ActionResult & { upgrade: Attempt; workshop: Workshop }>('/workshop/upgrade', body))
   if (r) {
-    last.value = r.upgrade
+    // A toast, so the rows (and their Upgrade buttons) stay where they are between presses.
+    const kind = ({ great: 'success', success: 'success', fail: 'warning', broke: 'danger' } as const)[r.upgrade.outcome]
+    flash.show(kind, `${message(r.upgrade)} (${r.upgrade.gold} gold)`)
     w.value = r.workshop
   }
 }
@@ -48,7 +51,6 @@ onMounted(async () => {
   <div class="card-head"><h1>Workshop</h1><span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span></div>
   <div class="card">
     <p class="muted small">Upgrade gear up to +{{ w?.max_plus ?? 15 }}. Each try costs gold equal to the level you're aiming for: +1 costs 1 gold, +10 costs 10. Every + adds about 6% to the item's attack, defence and health (at least 1) and strengthens its bonuses. Upgrades can fail, and sometimes succeed dramatically for +2. From +10, a failure knocks the item down a level. Upgraded weapons, shields and armour are bound to you; upgraded pets and trinkets can still be traded and auctioned.</p>
-    <p v-if="last" :class="['workshop-result', 'wr-' + last.outcome]" role="status">{{ message(last) }} <span class="muted small">({{ last.gold }} gold)</span></p>
   </div>
 
   <div v-if="w" class="card">

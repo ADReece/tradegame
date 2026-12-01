@@ -3,7 +3,7 @@ import { defineStore } from 'pinia'
 export interface Flash { id: number; kind: 'success' | 'danger' | 'info' | 'warning'; text: string }
 let seq = 0
 
-/** Short-lived messages shown at the top of the page. */
+/** Short-lived messages, shown as toasts floating over the page (see AppShell). */
 export const useFlash = defineStore('flash', {
   state: () => ({ items: [] as Flash[] }),
   actions: {

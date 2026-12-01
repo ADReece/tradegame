@@ -475,3 +475,27 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .daily-potions { padding: 10px 14px; }
 .daily-steep { border-color: var(--danger); }
 .daily-warn { color: var(--danger); margin-top: 4px; }
+
+/* Toasts ---------------------------------------------------------------- */
+.toasts { position: fixed; top: 72px; right: 16px; z-index: 1000; display: flex; flex-direction: column; gap: 8px; width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+.toast { pointer-events: auto; margin: 0; background-color: var(--panel); box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.toast.flash-info { background-image: linear-gradient(rgba(62,193,255,.14), rgba(62,193,255,.14)); }
+.toast.flash-success { background-image: linear-gradient(rgba(61,220,132,.16), rgba(61,220,132,.16)); }
+.toast.flash-warning { background-image: linear-gradient(rgba(255,159,28,.16), rgba(255,159,28,.16)); }
+.toast.flash-danger { background-image: linear-gradient(rgba(255,77,94,.16), rgba(255,77,94,.16)); }
+.toast-enter-active, .toast-leave-active { transition: opacity .2s ease, transform .2s ease; }
+.toast-enter-from, .toast-leave-to { opacity: 0; transform: translateX(16px); }
+.toast-leave-active { position: absolute; right: 0; width: 100%; }
+.toast-move { transition: transform .2s ease; }
+@media (max-width: 640px) { .toasts { top: 60px; right: 16px; left: 16px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { .toast-enter-active, .toast-leave-active, .toast-move { transition: none; } }
+
+/* Typeahead ------------------------------------------------------------- */
+.typeahead-box { position: relative; }
+.typeahead input { width: 100%; }
+.typeahead-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50; margin: 0; padding: 4px; list-style: none; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 10px 24px rgba(0,0,0,.45); max-height: 320px; overflow-y: auto; }
+.typeahead-list li { padding: 7px 9px; border-radius: 6px; cursor: pointer; }
+.typeahead-list li.hi { background: rgba(255,159,28,.12); }
+.typeahead-empty { padding: 10px 12px; }
+.seg { display: flex; gap: 6px; }
+.ta-meta { margin-left: 8px; }
