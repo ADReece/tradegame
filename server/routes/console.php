@@ -22,5 +22,5 @@ Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('
 Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->name('game:trades')->withoutOverlapping();
 
 // Hourly: bots act, old chat is pruned.
-Schedule::call(fn (BotService $bots) => $bots->act())->hourly()->name('game:bots')->withoutOverlapping();
+Schedule::call(fn (BotService $bots) => $bots->act())->everyTenMinutes()->name('game:bots')->withoutOverlapping();
 Schedule::call(fn (ChatService $chat) => $chat->prune())->hourly()->name('game:chat-prune');

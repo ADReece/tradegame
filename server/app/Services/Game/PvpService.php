@@ -257,8 +257,8 @@ class PvpService
                 'attacker_damage_taken' => $fight['attacker_taken'], 'defender_damage_taken' => $fight['defender_taken'],
                 'silver' => $silver, 'rating_change' => $delta,
                 'revenge_of_id' => $revenge?->id,
-                // Players (not bots) get a window to strike back.
-                'revenge_until' => $d->user->is_bot ? null : now()->addMinutes(config('game.pvp.revenge_minutes')),
+                // A window to strike back. Bots get longer, as they only act every so often.
+                'revenge_until' => now()->addMinutes($d->user->is_bot ? config('game.bots.revenge_minutes') : config('game.pvp.revenge_minutes')),
             ]);
 
             return ['outcome' => $outcome, 'defender' => $d, 'silver' => $silver, 'rating_change' => $outcome === 'loss' ? -$delta : $delta, 'log' => $log, 'record' => $record];
