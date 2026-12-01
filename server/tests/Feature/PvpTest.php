@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\PlayerAttacked;
 use App\Models\AttackLog;
+use App\Models\Character;
 use App\Models\User;
 use App\Services\Game\CharacterService;
 use Illuminate\Broadcasting\BroadcastManager;
@@ -30,8 +31,9 @@ class PvpTest extends TestCase
     public function test_attack_rules(): void
     {
         $a = $this->player(['level' => 10], 'Me');
-        $this->player(['level' => 20], 'Big');
-        $this->actingAsPlayer($a)->postJson('/api/v1/players/Big/attack')->assertUnprocessable()->assertJsonPath('message', 'That player is too far above your level.');
+        $this->player(['level' => 3], 'Small');
+        // Anyone below you can only be counterattacked.
+        $this->actingAsPlayer($a)->postJson('/api/v1/players/Small/attack')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'below your level'));
         $this->postJson('/api/v1/players/Me/attack')->assertUnprocessable()->assertJsonPath('message', 'You cannot attack yourself.');
         $this->postJson('/api/v1/players/Nobody/attack')->assertNotFound();
         $a->update(['energy' => 10]);
@@ -71,9 +73,9 @@ class PvpTest extends TestCase
     public function test_preview_explains_why_you_cannot_attack(): void
     {
         $a = $this->player(['level' => 10], 'Me');
-        $this->player(['level' => 30], 'Giant');
-        $this->actingAsPlayer($a)->getJson('/api/v1/players/Giant/preview')->assertOk()
-            ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'That player is too far above your level.');
+        $this->player(['level' => 9], 'Lower');
+        $this->actingAsPlayer($a)->getJson('/api/v1/players/Lower/preview')->assertOk()
+            ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'That player is below your level. You can only counterattack them after they attack you.');
         $this->getJson('/api/v1/players/Nobody/preview')->assertNotFound();
     }
 
@@ -189,5 +191,19 @@ class PvpTest extends TestCase
         $this->actingAsPlayer($p)->postJson('/api/broadcasting/auth', ['socket_id' => '1.1', 'channel_name' => 'private-discord.alerts'])->assertForbidden();
         Sanctum::actingAs($p->user, ['discord:act']);
         $this->postJson('/api/broadcasting/auth', ['socket_id' => '1.1', 'channel_name' => 'private-discord.alerts'])->assertOk();
+    }
+
+    public function test_you_can_attack_any_higher_level_and_they_can_only_counterattack(): void
+    {
+        $small = $this->player(['level' => 5, 'atk' => 300, 'def' => 300, 'max_hp' => 2000, 'hp' => 2000], 'Small');
+        $giant = $this->player(['level' => 40], 'Giant');
+        $this->actingAsPlayer($giant)->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', false);
+
+        $this->actingAsPlayer($small)->postJson('/api/v1/players/Giant/attack')->assertOk();
+        Character::whereKey($giant->id)->update(['hp' => 100]); // patched up after the fight
+        // Now the giant can strike back, once, as a counterattack.
+        $this->actingAsPlayer($giant->fresh())->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', true);
+        $this->postJson('/api/v1/players/Small/attack')->assertOk();
+        $this->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', false);
     }
 }

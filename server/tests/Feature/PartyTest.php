@@ -51,19 +51,58 @@ class PartyTest extends TestCase
         $this->actingAsPlayer($c)->postJson('/api/v1/party/invite', ['name' => 'bob'])->assertUnprocessable()->assertJsonPath('message', 'bob is already in a party.');
     }
 
-    public function test_party_members_share_experience_from_a_won_hunt(): void
+    public function test_party_members_share_experience_and_silver_from_a_won_hunt(): void
     {
         $hunter = $this->player(['level' => 10, 'atk' => 500, 'def' => 200, 'energy' => 100], 'hunter');
-        $mate = $this->player(['level' => 10], 'mate');
+        $away = $this->player(['level' => 10], 'away');
+        $here = $this->player(['level' => 10], 'here');
         $loner = $this->player(['level' => 10], 'loner');
-        $this->join($hunter, $mate);
+        $this->join($hunter, $away);
+        $this->join($hunter, $here);
+        // "away" last did something an hour ago; "here" is playing right now.
+        Character::whereKey($away->id)->update(['last_seen_at' => now()->subHour()]);
+        Character::whereKey($here->id)->update(['last_seen_at' => now()]);
+        [$away, $here] = [$away->fresh(), $here->fresh()];
         $this->face($hunter->fresh(), Enemy::where('is_boss', false)->orderBy('level')->orderBy('rarity')->first());
 
         $win = $this->actingAsPlayer($hunter)->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'win');
         $xp = $win->json('rewards.xp');
-        $this->assertSame((int) round($xp * 0.6), $mate->fresh()->exp - $mate->exp);
+        $silver = $win->json('rewards.silver');
+        $this->assertSame((int) round($xp * 0.6), $away->fresh()->exp - $away->exp, 'offline members get 60% of the experience');
+        $this->assertSame((int) round($silver * 0.6), $away->fresh()->silver - $away->silver, '... and of the silver');
+        $this->assertSame((int) round($xp * 0.1), $here->fresh()->exp - $here->exp, 'online members get 10%');
+        $this->assertSame((int) round($silver * 0.1), $here->fresh()->silver - $here->silver);
         $this->assertSame($loner->exp, $loner->fresh()->exp);
         $this->assertContains('party', array_column($win->json('log'), 'type'));
+    }
+
+    public function test_party_members_lend_each_other_strength_in_hunts_but_not_pvp(): void
+    {
+        $a = $this->player(['level' => 10, 'atk' => 20, 'def' => 10, 'max_hp' => 200, 'hp' => 200], 'alice');
+        $b = $this->player(['level' => 10, 'atk' => 100, 'def' => 50, 'max_hp' => 1000], 'bob');
+        $this->assertSame(['atk' => 0, 'def' => 0, 'hp' => 0], $a->partyBoon());
+        $this->join($a, $b);
+
+        $b = $b->fresh(['equipped.item']);
+        $boon = $a->fresh()->partyBoon();
+        $this->assertSame((int) floor($b->effectiveAtk() * 0.1), $boon['atk']);
+        $this->assertSame((int) floor($b->effectiveDef() * 0.1), $boon['def']);
+        $this->assertSame((int) floor($b->effectiveMaxHp() * 0.1), $boon['hp']);
+
+        $a = $a->fresh(['equipped.item', 'user']);
+        $hunt = $a->huntCombatant();
+        $this->assertSame($a->effectiveAtk() + $boon['atk'], $hunt->atk);
+        $this->assertSame(200 + $boon['hp'], $hunt->hp);
+        $this->assertSame($a->effectiveAtk(), $a->combatant()->atk, 'PvP uses plain stats');
+
+        // The boon's health takes damage first.
+        $this->assertSame(200, Character::afterBoon(200, 200 + $boon['hp'] - 50, 100, 300));
+        $this->assertSame(150, Character::afterBoon(200, 150, 100, 300));
+        $this->assertSame(0, Character::afterBoon(200, -5, 100, 300));
+
+        $this->face($a, Enemy::where('is_boss', false)->orderBy('level')->first());
+        $view = $this->actingAsPlayer($a)->getJson('/api/v1/hunt')->assertOk();
+        $this->assertSame($boon['atk'], $view->json('encounter.party_boon.atk'));
     }
 
     public function test_the_leader_role_passes_on_and_the_last_one_out_disbands_it(): void

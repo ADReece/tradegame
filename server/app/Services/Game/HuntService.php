@@ -54,7 +54,7 @@ class HuntService
             return $pick;
         }
 
-        $me = $who->combatant();
+        $me = $who->huntCombatant();
         $me = new \App\Game\Combatant($me->name, $me->level, $me->atk, $me->def, $me->maxHp, $me->maxHp, $me->effects);
         $floor = config('game.hunt.min_win_pct');
         if ($this->winPct($me, $pick) >= $floor) {
@@ -155,7 +155,8 @@ class HuntService
     public function view(Character $c, Encounter $e): array
     {
         $enemy = $e->enemy;
-        $me = $c->combatant();
+        $boon = $c->partyBoon();
+        $me = $c->huntCombatant($boon);
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
         for ($i = 0; $i < self::SIMULATIONS; $i++) {
@@ -176,6 +177,7 @@ class HuntService
             'is_public' => $e->is_public,
             'expires_at' => $e->expires_at->toIso8601String(),
             'can_call_help' => $inIt && ! $e->is_public,
+            'party_boon' => array_sum($boon) > 0 ? $boon : null,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::SIMULATIONS, 1), 'simulations' => self::SIMULATIONS],
             'energy' => ['win' => $this->energyCost($me->effects, true), 'loss' => $this->energyCost($me->effects, false), 'draw' => config('game.energy.search'), 'flee' => config('game.energy.search')],
             'can_fight' => $inIt && $this->cannotFight($c) === null,
@@ -399,19 +401,24 @@ class HuntService
             $enemy = $e->enemy;
             $fighter = $e->present()->where('character_id', $c->id)->firstOrFail();
 
-            $me = $c->combatant();
+            $boon = $c->partyBoon();
+            $me = $c->huntCombatant($boon);
+            $hpBefore = (int) $c->hp;
             $foe = $enemy->combatant((int) $e->hp);
             $log = new BattleLog;
             $log->add('start', $e->hp < $e->max_hp
                 ? "You engage the wounded {$enemy->name} (level {$enemy->level}, ".number_format($e->hp).' of '.number_format($e->max_hp).' HP left).'
                 : "You engage the {$enemy->name} (level {$enemy->level}, ".number_format($enemy->hp).' HP).', ['enemy_id' => $enemy->id]);
+            if (array_sum($boon) > 0) {
+                $log->add('info', "Your party lends you strength: +{$boon['atk']} attack, +{$boon['def']} defence, +{$boon['hp']} health.", ['party_boon' => $boon]);
+            }
             ['outcome' => $outcome, 'rounds' => $round] = $this->battle($me, $foe, $enemy->name, $log);
 
             $fighter->increment('damage', $e->hp - max(0, $foe->hp));
             $fighter->increment('bouts');
             $e->hp = max(0, $foe->hp);
-            $c->hp = max(0, $me->hp);
-            $rewards = ['silver' => 0, 'xp' => 0, 'items' => []];
+            $c->hp = Character::afterBoon($hpBefore, $me->hp, $boon['hp'], $c->effectiveMaxHp());
+            $rewards = ['silver' => 0, 'xp' => 0, 'gold' => 0, 'items' => []];
             $helpers = [];
 
             if ($outcome === 'win') {
@@ -445,7 +452,7 @@ class HuntService
 
         $e = $r['encounter'];
         if ($r['outcome'] === 'win') {
-            $earned = [$character->id => $r['rewards']['xp']];
+            $earned = [$character->id => ['xp' => $r['rewards']['xp'], 'silver' => $r['rewards']['silver']]];
             foreach ($r['helpers']['shares'] as $id => $share) {
                 $earned[$id] = $this->rewardHelper($id, $e, $share * $r['helpers']['pool'], $character);
             }
@@ -455,10 +462,10 @@ class HuntService
                 $this->chat->notify($f->character->user, "The {$r['enemy']->name} fell to {$character->name()}'s blow, but you didn't do enough damage to share the spoils.");
                 event(new PlayerNotice($f->character->user, 'encounter', ['event' => 'won', 'by' => $character->name(), 'encounter' => $this->summary($e)]));
             }
-            $earned = array_filter($earned);
-            $shared = $this->parties->shareXp($earned, $r['enemy']->name, $character->name());
+            $earned = array_filter($earned, fn ($x) => $x['xp'] > 0 || $x['silver'] > 0);
+            $shared = $this->parties->shareRewards($earned, $r['enemy']->name, $character->name());
             if ($n = count(array_intersect_key($shared, array_flip(Character::where('party_id', $character->fresh()->party_id ?? 0)->pluck('id')->all())))) {
-                $r['log']->add('party', "Your party shares the experience: {$n} ".($n === 1 ? 'member gains' : 'members gain').' '.config('game.party.xp_share_pct').'% of it.');
+                $r['log']->add('party', "Your party shares the spoils: {$n} ".($n === 1 ? 'member gets' : 'members get').' '.config('game.party.share_offline_pct').'% of your experience and silver if away, '.config('game.party.share_online_pct').'% if playing.');
             }
         } else {
             $this->tellFighters($e, $character, $r['outcome'] === 'loss' ? 'fell' : 'hit');
@@ -505,13 +512,29 @@ class HuntService
         $xp = (int) round($enemy->xp() * (1 + ($effects['xp_pct'] ?? 0) / 100));
         $c->silver += $silver;
         $log->add('silver', number_format($silver).' silver gained.', ['silver' => $silver]);
+        $gold = $this->goldDrop($enemy);
+        if ($gold > 0) {
+            $c->gold += $gold;
+            $log->add('gold', "The {$enemy->name} was carrying ".$gold.' gold!', ['gold' => $gold]);
+        }
         $this->characters->addExp($c, $xp, $log);
 
-        return ['silver' => $silver, 'xp' => $xp, 'items' => $this->loot($c, $enemy, $effects, $log)];
+        return ['silver' => $silver, 'xp' => $xp, 'gold' => $gold, 'items' => $this->loot($c, $enemy, $effects, $log)];
     }
 
-    /** Rewards someone who helped bring the enemy down. Returns the experience they got. */
-    private function rewardHelper(int $id, Encounter $e, float $silver, Character $killer): int
+    /** A little gold, sometimes: more likely and more of it from rarer creatures. */
+    private function goldDrop(Enemy $enemy): int
+    {
+        $cfg = config('game.gold_drops');
+        if (! $this->balance->percent((int) ($cfg['chance_pct'][$enemy->rarity] ?? 0))) {
+            return 0;
+        }
+
+        return $this->balance->rng()->int(1, $cfg['max']) * (int) ($cfg['rarity_mult'][$enemy->rarity] ?? 1);
+    }
+
+    /** Rewards someone who helped bring the enemy down. Returns the experience and silver they got. */
+    private function rewardHelper(int $id, Encounter $e, float $silver, Character $killer): array
     {
         $enemy = $e->enemy;
         [$rewards, $user] = $this->characters->locked($id, function (Character $c) use ($e, $enemy, $silver) {
@@ -528,7 +551,7 @@ class HuntService
         $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.');
         event(new PlayerNotice($user, 'encounter', ['event' => 'won', 'by' => $killer->name(), 'encounter' => $this->summary($e), 'rewards' => $rewards]));
 
-        return $rewards['xp'];
+        return ['xp' => $rewards['xp'], 'silver' => $rewards['silver']];
     }
 
     /**

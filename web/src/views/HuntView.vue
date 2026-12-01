@@ -13,7 +13,7 @@ import { onNotice, liveNotices } from '../notices'
 import { n, rarityClass, timeUntil } from '../format'
 import type { ActionResult, Encounter, EncounterSummary, Enemy, InventoryRow } from '../api/types'
 
-interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; items: Record<string, number> }; encounter: Encounter | null }
+interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; gold?: number; items: Record<string, number> }; encounter: Encounter | null }
 
 const session = useSession()
 const flash = useFlash()
@@ -182,7 +182,7 @@ onUnmounted(() => {
       <div class="small">
         <b :class="{ win: last.outcome === 'win', loss: last.outcome === 'loss' }">{{ { win: 'Victory', loss: 'Beaten back', draw: 'It broke off' }[last.outcome] }}</b>
         in {{ last.rounds }} {{ last.rounds === 1 ? 'round' : 'rounds' }}
-        <template v-if="last.outcome === 'win'"> · <Icon name="silver" /> {{ n(last.rewards.silver) }} · <Icon name="xp" /> {{ n(last.rewards.xp) }} xp</template>
+        <template v-if="last.outcome === 'win'"> · <Icon name="silver" /> {{ n(last.rewards.silver) }} · <Icon name="xp" /> {{ n(last.rewards.xp) }} xp<template v-if="last.rewards.gold"> · <Icon name="gold" /> {{ n(last.rewards.gold) }} gold</template></template>
       </div>
     </EnemyCard>
     <BattleLog :events="last.log" />

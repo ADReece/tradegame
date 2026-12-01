@@ -71,7 +71,7 @@ class BotService
                     break;
                 }
             }
-            $target = Character::where('id', '<>', $bot->id)->whereBetween('level', [$bot->level - config('game.pvp.level_range'), $bot->level + config('game.pvp.level_range')])
+            $target = Character::where('id', '<>', $bot->id)->whereBetween('level', [$bot->level, $bot->level + 5])
                 ->where(fn ($q) => $q->whereNull('shield_until')->orWhere('shield_until', '<', now()))->inRandomOrder()->first();
             if ($target) {
                 try {

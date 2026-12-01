@@ -112,7 +112,7 @@ describe('encounters and parties', () => {
   })
   it('shows the party and invites', () => {
     expect(partyEmbed({ party: null, invites: [] }).toJSON().title).toBe('No party')
-    const e = partyEmbed({ party: { members: [{ name: 'rival', level: 1, hp: 1, max_hp: 2, is_leader: true, online: true, fighting: { enemy: 'Old Treant', hp_pct: 40 } }], max_size: 5, xp_share_pct: 60, invited: ['hero'] }, invites: [] }).toJSON()
+    const e = partyEmbed({ party: { members: [{ name: 'rival', level: 1, hp: 1, max_hp: 2, is_leader: true, online: true, fighting: { enemy: 'Old Treant', hp_pct: 40 } }], max_size: 5, share_offline_pct: 60, share_online_pct: 10, boon_pct: 10, boon: { atk: 3, def: 2, hp: 40 }, invited: ['hero'] }, invites: [] }).toJSON()
     expect(e.title).toBe('Party · 1/5')
     expect(e.description).toContain('🟢 **rival** 👑 · Lv 1 · ❤️ 1/2 · fighting Old Treant (40%)')
     expect(inviteMessage({ id: 7, from: 'rival' }).components[0].toJSON().components.map((b: any) => b.custom_id)).toEqual(['party:accept:7', 'party:decline:7'])

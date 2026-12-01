@@ -104,4 +104,24 @@ class HuntTest extends TestCase
         }
         $this->assertGreaterThanOrEqual(15, $commons, 'most finds stay in the normal window');
     }
+
+    public function test_creatures_sometimes_drop_a_little_gold(): void
+    {
+        $c = $this->player(['level' => 5, 'atk' => 500, 'def' => 300, 'gold' => 0]);
+        $enemy = Enemy::where('is_boss', false)->where('rarity', 1)->orderBy('level')->first();
+
+        config(['game.gold_drops.chance_pct' => [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0, 6 => 0]]);
+        $this->face($c->fresh(), $enemy);
+        $this->actingAsPlayer($c)->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('rewards.gold', 0);
+        $this->assertSame(0, (int) $c->fresh()->gold);
+
+        config(['game.gold_drops.chance_pct' => [1 => 100, 2 => 100, 3 => 100, 4 => 100, 5 => 100, 6 => 100]]);
+        $this->face($c->fresh(), $enemy);
+        $win = $this->postJson('/api/v1/hunt/fight')->assertOk();
+        $gold = $win->json('rewards.gold');
+        $this->assertGreaterThanOrEqual(1, $gold);
+        $this->assertLessThanOrEqual(3, $gold);
+        $this->assertSame($gold, (int) $c->fresh()->gold);
+        $this->assertContains('gold', array_column($win->json('log'), 'type'));
+    }
 }

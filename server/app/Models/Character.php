@@ -113,6 +113,48 @@ class Character extends Model
         return new Combatant($this->name(), $this->level, $this->effectiveAtk(), $this->effectiveDef(), $this->effectiveMaxHp(), $this->hp, $this->effects());
     }
 
+    /**
+     * The party boon: a share (config game.party.boon_pct) of every other
+     * party member's attack, defence and max health, gear included.
+     *
+     * @return array{atk:int, def:int, hp:int}
+     */
+    public function partyBoon(): array
+    {
+        if (! $this->party_id) {
+            return ['atk' => 0, 'def' => 0, 'hp' => 0];
+        }
+        $pct = config('game.party.boon_pct') / 100;
+        $others = static::with('equipped.item')->where('party_id', $this->party_id)->whereKeyNot($this->id)->get();
+
+        return [
+            'atk' => (int) floor($others->sum(fn (self $m) => $m->effectiveAtk()) * $pct),
+            'def' => (int) floor($others->sum(fn (self $m) => $m->effectiveDef()) * $pct),
+            'hp' => (int) floor($others->sum(fn (self $m) => $m->effectiveMaxHp()) * $pct),
+        ];
+    }
+
+    /**
+     * How you fight creatures and raid bosses: with your party boon. The boon's
+     * health sits on top of your own and takes damage first (see afterBoon()).
+     *
+     * @param  array{atk:int, def:int, hp:int}|null  $boon
+     */
+    public function huntCombatant(?array $boon = null): Combatant
+    {
+        $b = $boon ?? $this->partyBoon();
+
+        return new Combatant($this->name(), $this->level, $this->effectiveAtk() + $b['atk'], $this->effectiveDef() + $b['def'], $this->effectiveMaxHp() + $b['hp'], $this->hp > 0 ? $this->hp + $b['hp'] : 0, $this->effects());
+    }
+
+    /** Your real health after a fight fought with $boonHp extra: the boon's health is lost first. */
+    public static function afterBoon(int $before, int $after, int $boonHp, int $maxHp): int
+    {
+        $hp = $after <= $before ? $after : max($before, $after - $boonHp);
+
+        return max(0, min($maxHp, $hp));
+    }
+
     public function isShielded(): bool
     {
         return $this->shield_until !== null && $this->shield_until->isFuture();
