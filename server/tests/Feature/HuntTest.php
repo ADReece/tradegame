@@ -124,4 +124,14 @@ class HuntTest extends TestCase
         $this->assertSame($gold, (int) $c->fresh()->gold);
         $this->assertContains('gold', array_column($win->json('log'), 'type'));
     }
+
+    public function test_characters_above_the_highest_creature_still_find_something(): void
+    {
+        $top = Enemy::where('is_boss', false)->max('level');
+        $hunts = $this->app->make(HuntService::class);
+        // The window is empty up here, so the nearest creature is chosen (this used to fail on the unsigned level column).
+        $this->assertSame($top, $hunts->selectEnemy($top + 40)->level);
+        $c = $this->player(['level' => $top + 40, 'atk' => 5000, 'def' => 5000, 'max_hp' => 50000, 'hp' => 50000]);
+        $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
+    }
 }

@@ -20,6 +20,11 @@ const flash = useFlash()
 const { busy, run } = useAction()
 const found = ref<Encounter | null>(null)
 const last = ref<HuntResult | null>(null)
+/** A fight that ended while you watched: an ally landed the final blow (or it ended elsewhere). */
+interface AllyWin { enemy: Enemy | null; name: string; by: string | null; rewards: { silver: number; xp: number; gold?: number; item_names?: string[] } | null; shared: boolean }
+const allyWin = ref<AllyWin | null>(null)
+// Whether allyWin came from the live notice (which says if you shared the spoils) rather than a later check.
+const liveWon = ref(false)
 const joinable = ref<EncounterSummary[]>([])
 const loaded = ref(false)
 // Health potions you carry, strongest first (the inventory lists them first).
@@ -35,7 +40,15 @@ const verdict = computed(() => {
 const mark = (a: number, b: number) => (a > b ? 'better' : a < b ? 'worse' : '')
 
 async function refresh() {
-  const [h, j] = await Promise.all([get<{ encounter: Encounter | null }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: { id: number; enemy: string; by: string | null } | null }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  // The fight we were showing is over and no live update said so: say who finished it rather than letting it vanish.
+  if (found.value && !h.encounter && !busy.value && !allyWin.value) {
+    const by = h.ended?.id === found.value.id ? h.ended.by : null
+    allyWin.value = { enemy: found.value.enemy, name: found.value.enemy.name, by, rewards: null, shared: false }
+    liveWon.value = false
+    session.refresh().catch(() => {})
+    loadPotions()
+  }
   found.value = h.encounter
   joinable.value = j.encounters
 }
@@ -56,6 +69,7 @@ async function drink(row: InventoryRow) {
 async function search() {
   const r = await run(() => post<ActionResult & { encounter: Encounter }>('/hunt/search'))
   if (r) {
+    allyWin.value = null
     found.value = r.encounter
     last.value = null
   }
@@ -63,6 +77,7 @@ async function search() {
 async function fight() {
   const r = await run(() => post<HuntResult>('/hunt/fight'))
   if (r) {
+    allyWin.value = null
     last.value = r
     found.value = r.encounter
     if (!r.encounter) loadJoinable()
@@ -86,6 +101,7 @@ async function help() {
 async function join(id: number) {
   const r = await run(() => post<ActionResult & { encounter: Encounter }>(`/encounters/${id}/join`))
   if (r) {
+    allyWin.value = null
     found.value = r.encounter
     last.value = null
     joinable.value = joinable.value.filter((e) => e.id !== id)
@@ -106,16 +122,27 @@ onMounted(async () => {
   stop = onNotice(async (note) => {
     if (busy.value) return
     if (note.data.event === 'won') {
+      // Someone else landed the final blow: show it, with what you earned.
+      const d = note.data
+      const same = found.value && found.value.id === d.encounter?.id
+      allyWin.value = { enemy: same ? found.value!.enemy : null, name: d.encounter?.enemy?.name ?? 'creature', by: d.by ?? null, rewards: d.rewards ?? null, shared: !!d.rewards }
+      liveWon.value = true
       found.value = null
+      last.value = null
       session.refresh().catch(() => {})
+      loadPotions()
     } else if (found.value) {
       const h = await get<{ encounter: Encounter | null }>('/hunt')
       found.value = h.encounter
     }
     loadJoinable()
   }, 'encounter')
-  // Without live updates, check in now and then.
-  poll = window.setInterval(() => !document.hidden && !busy.value && (liveNotices() ? loadJoinable() : refresh()), liveNotices() ? 30_000 : 10_000)
+  // Check in now and then: often while a fight is on screen (in case a live update is missed), rarely otherwise.
+  poll = window.setInterval(() => {
+    if (document.hidden || busy.value) return
+    if (found.value || !liveNotices()) refresh()
+    else loadJoinable()
+  }, 10_000)
 })
 onUnmounted(() => {
   stop?.()
@@ -176,6 +203,16 @@ onUnmounted(() => {
       <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
     </div>
     <p v-if="together" class="muted small" style="margin: 8px 0 0">When it falls, everyone who dealt at least a tenth of its health gets full experience and their own loot roll; silver is split by damage dealt.</p>
+  </div>
+
+  <div v-if="allyWin" class="card fight fight-win ally-win" role="status">
+    <EnemyCard v-if="allyWin.enemy" :enemy="allyWin.enemy">
+      <div class="small"><b class="win">Victory</b> · the {{ allyWin.name }} fell{{ allyWin.by ? ` to ${allyWin.by}'s blow` : '' }}.</div>
+    </EnemyCard>
+    <div v-else class="small"><b class="win">Victory</b> · the {{ allyWin.name }} fell{{ allyWin.by ? ` to ${allyWin.by}'s blow` : '' }}.</div>
+    <p v-if="allyWin.rewards" class="small">You earned <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} · <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} xp<template v-if="allyWin.rewards.gold"> · <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template><template v-if="allyWin.rewards.item_names?.length">, plus {{ allyWin.rewards.item_names.join(', ') }}</template>.</p>
+    <p v-else-if="allyWin.by && allyWin.shared === false && allyWin.rewards === null && liveWon" class="small muted">You didn't deal enough damage to share the spoils. Deal at least a tenth of its health to earn experience and loot.</p>
+    <p v-else class="small muted">Anything you earned is already in your bags; the details are in chat.</p>
   </div>
 
   <div v-if="last" :class="['card', 'fight', 'fight-' + last.outcome]">

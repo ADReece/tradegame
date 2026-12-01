@@ -49,7 +49,7 @@ class HuntService
         [$lo, $hi] = Balance::huntLevelWindow($level);
         $rarity = $this->balance->rollHuntRarity();
         $pick = Enemy::where('is_boss', false)->whereBetween('level', [$lo, $hi])->where('rarity', '<=', $rarity)->inRandomOrder()->first()
-            ?? Enemy::where('is_boss', false)->orderByRaw('ABS(level - ?)', [$level])->orderBy('rarity')->firstOrFail();
+            ?? Enemy::where('is_boss', false)->orderByRaw('ABS(CAST(level AS SIGNED) - ?)', [$level])->orderBy('rarity')->firstOrFail(); // level is unsigned: cast so level - $level can go below 0
         if (! $who instanceof Character) {
             return $pick;
         }
@@ -140,6 +140,22 @@ class HuntService
 
             return $this->view($c, $e);
         });
+    }
+
+    /**
+     * A fight you were in that someone else finished in the last few minutes,
+     * so a screen that missed the live update can say who won.
+     *
+     * @return array{id:int, enemy:string, by:?string}|null
+     */
+    public function recentlyEnded(Character $c): ?array
+    {
+        $e = Encounter::with('killer.user', 'enemy')->where('status', 'won')->where('killer_id', '<>', $c->id)
+            ->where('updated_at', '>', now()->subMinutes(5))
+            ->whereIn('id', EncounterFighter::where('character_id', $c->id)->select('encounter_id'))
+            ->latest('updated_at')->first();
+
+        return $e ? ['id' => $e->id, 'enemy' => $e->enemy->name, 'by' => $e->killer?->name()] : null;
     }
 
     /** The fight you are in with your odds, or null. */
@@ -549,7 +565,7 @@ class HuntService
         });
         $items = Item::whereIn('id', array_keys($rewards['items']))->pluck('name')->all();
         $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.');
-        event(new PlayerNotice($user, 'encounter', ['event' => 'won', 'by' => $killer->name(), 'encounter' => $this->summary($e), 'rewards' => $rewards]));
+        event(new PlayerNotice($user, 'encounter', ['event' => 'won', 'by' => $killer->name(), 'encounter' => $this->summary($e), 'rewards' => $rewards + ['item_names' => $items]]));
 
         return ['xp' => $rewards['xp'], 'silver' => $rewards['silver']];
     }
