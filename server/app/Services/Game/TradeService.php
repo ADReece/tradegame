@@ -43,7 +43,8 @@ class TradeService
         if (count($give) > config('game.trades.max_lines') || count($want) > config('game.trades.max_lines')) {
             throw new GameException('Up to '.config('game.trades.max_lines').' different items per side.');
         }
-        $split = fn ($key) => array_map('intval', explode(':', (string) $key)) + [1 => 0];
+        // Keys are "itemId:plus:petLevel:petXp" (or just an item id for a plain copy).
+        $split = fn ($key) => array_map('intval', explode(':', (string) $key)) + [1 => 0, 2 => 1, 3 => 0];
         foreach (array_keys($give + $want) as $key) {
             $item = Item::find($split($key)[0]) ?? throw new GameException('One of those items does not exist.');
             if ($item->slotEnum() === \App\Enums\Slot::Key) {
@@ -59,8 +60,8 @@ class TradeService
                 throw new GameException('You do not have that much silver.');
             }
             foreach ($give as $key => $qty) {
-                [$id, $plus] = $split($key);
-                $this->inventory->take($c, $id, $qty, tradeable: true, plus: $plus); // into escrow
+                [$id, $plus, $lvl, $xp] = $split($key);
+                $this->inventory->take($c, $id, $qty, tradeable: true, plus: $plus, petLevel: $lvl, petXp: $xp); // into escrow
             }
             $c->silver -= max(0, $giveSilver);
             $c->save();
@@ -71,8 +72,8 @@ class TradeService
             ]);
             foreach (['give' => $give, 'want' => $want] as $side => $lines) {
                 foreach ($lines as $key => $qty) {
-                    [$id, $plus] = $split($key);
-                    $offer->lines()->create(['item_id' => $id, 'plus' => $plus, 'side' => $side, 'quantity' => $qty]);
+                    [$id, $plus, $lvl, $xp] = $split($key);
+                    $offer->lines()->create(['item_id' => $id, 'plus' => $plus, 'pet_level' => $lvl, 'pet_xp' => $xp, 'side' => $side, 'quantity' => $qty]);
                 }
             }
 
@@ -100,11 +101,11 @@ class TradeService
                     throw new GameException('You do not have the '.number_format($o->want_silver).' silver they asked for.');
                 }
                 foreach ($o->want() as $line) {
-                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true, plus: (int) $line->plus);
-                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus);
+                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
                 }
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($to, $line->item_id, $line->quantity, plus: (int) $line->plus); // out of escrow
+                    $this->inventory->give($to, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp); // out of escrow
                 }
                 $to->silver = $to->silver - $o->want_silver + $o->give_silver;
                 $from->silver += $o->want_silver;
@@ -157,7 +158,7 @@ class TradeService
             }
             $this->characters->locked($o->from_id, function (Character $from) use ($o) {
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
                 }
                 $from->silver += $o->give_silver;
                 $from->save();
@@ -175,7 +176,7 @@ class TradeService
     public function summary(TradeOffer $o): string
     {
         $side = function ($lines, int $silver) {
-            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$l->item->name.($l->plus > 0 ? " +{$l->plus}" : ''))->all();
+            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$l->item->name.($l->plus > 0 ? " +{$l->plus}" : '').($l->pet_level > 1 ? " (Lv {$l->pet_level})" : ''))->all();
             if ($silver > 0) {
                 $parts[] = number_format($silver).' silver';
             }

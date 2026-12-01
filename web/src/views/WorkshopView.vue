@@ -10,7 +10,7 @@ import { n, slotLabel } from '../format'
 import type { ActionResult, Item } from '../api/types'
 
 interface Odds { great: number; success: number; fail: number; fail_drops: boolean }
-interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number; item: Item; plus: number; maxed: boolean; cost: number | null; odds: Odds | null; next: { plus: number; atk: number; def: number; hp: number; effect_lines: string[] } }
+interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number; item: Item; plus: number; pet_level: number | null; pet_xp: number | null; maxed: boolean; cost: number | null; odds: Odds | null; next: { plus: number; atk: number; def: number; hp: number; effect_lines: string[] } }
 interface Workshop { gold: number; max_plus: number; items: Option[] }
 interface Attempt { outcome: 'great' | 'success' | 'fail' | 'broke'; from: number; to: number; gold: number; item: Item }
 
@@ -23,7 +23,7 @@ const showBags = ref(false)
 const worn = computed(() => w.value?.items.filter((o) => o.where === 'worn') ?? [])
 const bags = computed(() => w.value?.items.filter((o) => o.where === 'bags') ?? [])
 const gold = computed(() => session.character?.gold ?? w.value?.gold ?? 0)
-const key = (o: Option) => `${o.where}-${o.slot ?? o.item.id}-${o.plus}`
+const key = (o: Option) => `${o.where}-${o.slot ?? o.item.id}-${o.plus}-${o.pet_level ?? 1}-${o.pet_xp ?? 0}`
 const message = (a: Attempt) => ({
   great: `💥 A dramatic success! ${a.item.name} leaps to +${a.to}.`,
   success: `🔨 Success. ${a.item.name} is now +${a.to}.`,
@@ -33,7 +33,7 @@ const message = (a: Attempt) => ({
 const gain = (o: Option, stat: 'atk' | 'def' | 'hp') => o.next[stat] - o.item[stat]
 
 async function upgrade(o: Option) {
-  const body = o.where === 'worn' ? { slot: o.slot } : { item_id: o.item.id, plus: o.plus }
+  const body = o.where === 'worn' ? { slot: o.slot } : { item_id: o.item.id, plus: o.plus, pet_level: o.pet_level ?? 1, pet_xp: o.pet_xp ?? 0 }
   const r = await run(() => post<ActionResult & { upgrade: Attempt; workshop: Workshop }>('/workshop/upgrade', body))
   if (r) {
     // A toast, so the rows (and their Upgrade buttons) stay where they are between presses.

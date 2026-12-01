@@ -14,6 +14,11 @@ class Item extends Model
     /** Workshop upgrade level of this copy (0 to 15). Not a column: set by withPlus(). */
     public int $plus = 0;
 
+    /** Pet level of this copy (1 to 20) and pet experience toward the next. Not columns: set by withPet(). */
+    public int $petLevel = 1;
+
+    public int $petXp = 0;
+
     /** This item as a copy upgraded to +$plus. */
     public function withPlus(int $plus): static
     {
@@ -23,10 +28,33 @@ class Item extends Model
         return $copy;
     }
 
-    /** A stat (atk, def, hp) including the upgrade bonus: a share of the base per +, at least 1 per +. */
+    /** This pet as a copy at pet level $level with $xp pet experience (ignored for anything but pets). */
+    public function withPet(int $level, int $xp = 0): static
+    {
+        $copy = clone $this;
+        $copy->petLevel = $this->isPet() ? max(1, $level) : 1;
+        $copy->petXp = $this->isPet() ? max(0, $xp) : 0;
+
+        return $copy;
+    }
+
+    public function isPet(): bool
+    {
+        return $this->slot === \App\Enums\Slot::Pet->value;
+    }
+
+    /** Multiplier from the pet's level: +stat_pct% per level above 1. */
+    public function petMultiplier(): float
+    {
+        return $this->isPet() && $this->petLevel > 1 ? 1 + config('game.pets.stat_pct') * ($this->petLevel - 1) / 100 : 1.0;
+    }
+
+    /** A stat (atk, def, hp) including the upgrade bonus (a share of the base per +, at least 1 per +) and the pet's level. */
     public function stat(string $stat): int
     {
-        return self::upgraded((int) $this->{$stat}, $this->plus, config('game.workshop.stat_pct'));
+        $v = self::upgraded((int) $this->{$stat}, $this->plus, config('game.workshop.stat_pct'));
+
+        return $v > 0 ? (int) round($v * $this->petMultiplier()) : $v;
     }
 
     public static function upgraded(int $base, int $plus, int $pct): int
@@ -64,6 +92,9 @@ class Item extends Model
         // Upgrades strengthen bonus effects a little too, up to each effect's cap.
         if ($this->plus > 0) {
             $fx = array_map(fn (int $v) => $v > 0 ? (int) round($v * (1 + config('game.workshop.effect_pct') * $this->plus / 100)) : $v, $fx);
+        }
+        if ($this->petMultiplier() > 1) {
+            $fx = array_map(fn (int $v) => $v > 0 ? (int) round($v * $this->petMultiplier()) : $v, $fx);
         }
         foreach (config('game.effect_caps') as $k => $cap) {
             if (isset($fx[$k])) {

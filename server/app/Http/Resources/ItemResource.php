@@ -16,6 +16,10 @@ class ItemResource extends JsonResource
             'name' => $this->name,
             // Workshop upgrade level; atk/def/hp and effects below include it.
             'plus' => $this->plus,
+            // Pets only: level (1-20) and experience toward the next; stats and effects include the level.
+            'pet_level' => $this->isPet() ? $this->petLevel : null,
+            'pet_xp' => $this->isPet() ? $this->petXp : null,
+            'pet_xp_next' => $this->isPet() && $this->petLevel < config('game.pets.max_level') ? config('game.pets.xp_per_level') * ($this->petLevel + 1) : null,
             'rarity' => $this->rarity,
             'rarity_name' => $this->rarityEnum()->label(),
             'slot' => $this->slot,

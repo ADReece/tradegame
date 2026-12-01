@@ -499,3 +499,22 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .typeahead-empty { padding: 10px 12px; }
 .seg { display: flex; gap: 6px; }
 .ta-meta { margin-left: 8px; }
+
+/* Pets ------------------------------------------------------------------- */
+.pet-lv { color: var(--xp); font-weight: 700; margin-left: 2px; }
+.pet-row { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.pet-row:last-child { border-bottom: 0; }
+.pet-main > div + div { margin-top: 3px; }
+.pet-actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.pet-actions select { width: auto; min-width: 110px; margin: 0; }
+.pet-xp, .mission-bar { height: 6px; background: var(--bg); border-radius: 3px; overflow: hidden; max-width: 260px; }
+.pet-xp > span { display: block; height: 100%; background: var(--xp); }
+.mission-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(80px, 1fr) auto; gap: 10px; align-items: center; padding: 7px 0; }
+.mission-bar { max-width: none; }
+.mission-bar > span { display: block; height: 100%; background: var(--energy); transition: width .5s; }
+.mission-recent { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); display: grid; gap: 4px; }
+@media (max-width: 640px) {
+  .pet-row { grid-template-columns: 1fr; }
+  .pet-actions { justify-content: flex-start; }
+  .mission-row { grid-template-columns: 1fr; gap: 4px; }
+}

@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, fightsEmbed, huntEmbed, itemLine, n, partyEmbed, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
+import { characterEmbed, crateEmbed, petsEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, fightsEmbed, huntEmbed, itemLine, n, partyEmbed, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -388,11 +388,11 @@ export const commands: Command[] = [
         : o.player ? (await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(String(o.player))}/tradeable`)).items : []
       return filterItems(rows, typed, (i) => i.slot !== 8)
         .filter((r: any) => r.tradeable > 0)
-        .map(({ item, tradeable, plus }: any) => choice(`${item.name}${plus ? ` +${plus}` : ''} ×${tradeable}`, `${item.id}:${plus ?? 0}`))
+        .map(({ item, tradeable, plus, pet_level, pet_xp }: any) => choice(`${item.name}${plus ? ` +${plus}` : ''}${(pet_level ?? 1) > 1 ? ` Lv ${pet_level}` : ''} ×${tradeable}`, `${item.id}:${plus ?? 0}:${pet_level ?? 1}:${pet_xp ?? 0}`))
     },
     run: async (ctx, o) => {
-      // Values are "itemId:plus" (older buttons may send just the id).
-      const line = (v: unknown, q: unknown) => { if (!v) return []; const [id, plus] = String(v).split(':').map(Number); return [{ item_id: id, plus: plus || 0, quantity: Number(q ?? 1) }] }
+      // Values are "itemId:plus:petLevel:petXp" (older ones may send fewer parts).
+      const line = (v: unknown, q: unknown) => { if (!v) return []; const [id, plus, lvl, xp] = String(v).split(':').map(Number); return [{ item_id: id, plus: plus || 0, pet_level: lvl || 1, pet_xp: xp || 0, quantity: Number(q ?? 1) }] }
       const r = await ctx.api.call(ctx.discordId, 'POST', '/trades', {
         to: o.player, give: line(o.give, o.give_quantity), want: line(o.want, o.want_quantity),
         give_silver: o.give_silver ?? 0, want_silver: o.want_silver ?? 0, note: o.note ?? null,
@@ -471,6 +471,46 @@ export const commands: Command[] = [
       const body = o.action === 'give' ? { player: o.player, what: o.what, amount: o.amount ?? 1 } : { player: o.player }
       const r = await ctx.api.call(ctx.discordId, 'POST', `/admin/${o.action}`, body)
       return ok(`✅ ${esc(r.message)}`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('pets').setDescription('Your pets: train them with gold, send them on missions, collect what they bring back')
+      .addStringOption((o) => o.setName('action').setDescription('What to do (default: show your pets)').addChoices(
+        { name: 'Show my pets and missions', value: 'view' }, { name: 'Collect pets that are back', value: 'collect' },
+        { name: 'Train a pet (gold)', value: 'train' }, { name: 'Send a pet on a mission', value: 'send' }))
+      .addStringOption((o) => o.setName('pet').setDescription('Which pet (for train or send)').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('length').setDescription('Mission length (for send)').addChoices(
+        { name: '30 minutes', value: 30 }, { name: '1 hour', value: 60 }, { name: '2 hours', value: 120 }, { name: '4 hours', value: 240 },
+        { name: '8 hours', value: 480 }, { name: '12 hours', value: 720 }, { name: '24 hours', value: 1440 })),
+    autocomplete: async (ctx, f, o) => {
+      const v = await ctx.api.call(ctx.discordId, 'GET', '/pets')
+      return v.pets.filter((p: any) => (o.action !== 'send' || p.where === 'bags') && p.item.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25)
+        .map((p: any) => choice(`${p.item.name}${p.plus ? ` +${p.plus}` : ''} · Lv ${p.pet_level}${p.where === 'worn' ? ' (worn)' : p.quantity > 1 ? ` ×${p.quantity}` : ''}${p.level_cost != null ? ` · train ${p.level_cost} gold` : ''}`,
+          p.where === 'worn' ? 'worn' : `${p.item.id}:${p.plus}:${p.pet_level}:${p.pet_xp}`))
+    },
+    run: async (ctx, o) => {
+      const copy = (v: unknown) => { const [item_id, plus, pet_level, pet_xp] = String(v).split(':').map(Number); return { item_id, plus: plus || 0, pet_level: pet_level || 1, pet_xp: pet_xp || 0 } }
+      if (o.action === 'collect') {
+        const r = await ctx.api.call(ctx.discordId, 'POST', '/pets/missions/collect')
+        if (!r.collected.length) return ok('Nobody is back yet.', [petsEmbed(r.pets)])
+        const lines = r.collected.map((c: any) => {
+          const items = Object.entries(c.rewards.items).map(([id, q]: any) => `${q > 1 ? q + '× ' : ''}${esc(c.rewards.item_names?.[id] ?? 'an item')}`)
+          return `🐾 **${esc(c.pet.name)}** brought back 🪙 ${n(c.rewards.silver)}${c.rewards.gold ? ` · 🟡 ${c.rewards.gold}` : ''}${items.length ? ` · ${items.join(', ')}` : ''} · ✨ ${c.rewards.pet_xp} pet xp${c.rewards.levels_gained ? ` · now **Lv ${c.rewards.pet_level}**!` : ''}`
+        })
+        return ok(lines.join('\n'), [petsEmbed(r.pets)])
+      }
+      if (o.action === 'train') {
+        if (!o.pet) return ok('Choose which pet to train with the `pet` option.')
+        const r = await ctx.api.call(ctx.discordId, 'POST', '/pets/level', o.pet === 'worn' ? { slot: 'pet' } : copy(o.pet))
+        return ok(`🐾 **${esc(r.levelled.item.name)}** is now level **${r.levelled.to}** (${r.levelled.gold} gold, 🟡 ${n(r.character.gold)} left).`, [petsEmbed(r.pets)])
+      }
+      if (o.action === 'send') {
+        if (!o.pet || o.pet === 'worn') return ok('Choose a pet from your bags with the `pet` option (take off your worn pet to send it).')
+        const minutes = Number(o.length ?? 240)
+        const r = await ctx.api.call(ctx.discordId, 'POST', '/pets/missions', { ...copy(o.pet), minutes })
+        return ok(`🐾 Off it goes on a ${minutes < 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} adventure. Collect it with \`/pets action:Collect\` when it's back.`, [petsEmbed(r.pets)])
+      }
+      return ok('', [petsEmbed(await ctx.api.call(ctx.discordId, 'GET', '/pets'))])
     },
   },
 ]

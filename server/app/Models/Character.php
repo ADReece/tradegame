@@ -70,7 +70,7 @@ class Character extends Model
         $this->loadMissing('equipped.item');
         $gear = [];
         foreach ($this->equipped as $e) {
-            $gear[$e->slot] = $e->item->withPlus((int) $e->plus);
+            $gear[$e->slot] = $e->item->withPlus((int) $e->plus)->withPet((int) $e->pet_level, (int) $e->pet_xp);
         }
 
         return $gear;

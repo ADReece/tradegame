@@ -19,20 +19,26 @@ class InventoryService
      * Upgraded copies (+1 and up) are kept apart; upgraded weapons, shields
      * and armour are always bound, upgraded pets and trinkets are not.
      */
-    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0): void
+    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0, int $petLevel = 1, int $petXp = 0): void
     {
         if ($itemId <= 0 || $qty <= 0) {
             return;
         }
         $bound = $bound || ($plus > 0 && ! Item::find($itemId)?->upgradesTradeable());
-        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
+        $row = $this->copy($c, $itemId, $plus, $petLevel, $petXp)->lockForUpdate()->first();
         if ($row) {
             $row->quantity += $qty;
             $row->bound_quantity += $bound ? $qty : 0;
             $row->save();
         } else {
-            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'plus' => $plus, 'quantity' => $qty, 'bound_quantity' => $bound ? $qty : 0]);
+            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'plus' => $plus, 'pet_level' => $petLevel, 'pet_xp' => $petXp, 'quantity' => $qty, 'bound_quantity' => $bound ? $qty : 0]);
         }
+    }
+
+    /** The inventory row for one kind of copy: an item at a + level (and, for pets, a pet level and experience). */
+    private function copy(Character $c, int $itemId, int $plus = 0, int $petLevel = 1, int $petXp = 0)
+    {
+        return InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->where('pet_level', $petLevel)->where('pet_xp', $petXp);
     }
 
     /**
@@ -40,10 +46,14 @@ class InventoryService
      * bound copies first; $tradeable removals (auction listings) may only take
      * unbound copies.
      */
-    public function take(Character $c, int $itemId, int $qty = 1, bool $tradeable = false, int $plus = 0): void
+    public function take(Character $c, int $itemId, int $qty = 1, bool $tradeable = false, int $plus = 0, int $petLevel = 1, int $petXp = 0): void
     {
-        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
+        $row = $this->copy($c, $itemId, $plus, $petLevel, $petXp)->lockForUpdate()->first();
         if (! $row || $row->quantity < $qty || $qty <= 0) {
+            if ($tradeable && $plus === 0 && $petLevel === 1 && $petXp === 0 && Item::find($itemId)?->isPet()
+                && InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where(fn ($q) => $q->where('plus', '>', 0)->orWhere('pet_level', '>', 1)->orWhere('pet_xp', '>', 0))->exists()) {
+                throw new GameException('You only have levelled or upgraded copies of that pet. Choose which one.');
+            }
             if ($tradeable && $plus === 0 && InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', '>', 0)->exists()) {
                 throw new GameException(Item::find($itemId)?->upgradesTradeable()
                     ? 'You only have upgraded copies of that. Choose which + level to trade.'
@@ -71,9 +81,23 @@ class InventoryService
         }
     }
 
-    public function has(Character $c, int $itemId, int $qty = 1, int $plus = 0): bool
+    public function has(Character $c, int $itemId, int $qty = 1, int $plus = 0, int $petLevel = 1, int $petXp = 0): bool
     {
-        return (int) $c->inventory()->where('item_id', $itemId)->where('plus', $plus)->value('quantity') >= $qty;
+        return (int) $this->copy($c, $itemId, $plus, $petLevel, $petXp)->value('quantity') >= $qty;
+    }
+
+    /**
+     * The best copy of an item in the bags (highest +, then pet level, then
+     * pet experience), optionally at a given +. Null if there is none.
+     *
+     * @return array{plus:int, pet_level:int, pet_xp:int}|null
+     */
+    public function bestCopy(Character $c, int $itemId, ?int $plus = null): ?array
+    {
+        $row = $c->inventory()->where('item_id', $itemId)->when($plus !== null, fn ($q) => $q->where('plus', $plus))
+            ->orderByDesc('plus')->orderByDesc('pet_level')->orderByDesc('pet_xp')->first();
+
+        return $row ? ['plus' => (int) $row->plus, 'pet_level' => (int) $row->pet_level, 'pet_xp' => (int) $row->pet_xp] : null;
     }
 
     /** The highest upgrade level of $item in the inventory, or null if there is none. */
@@ -111,7 +135,7 @@ class InventoryService
      * Wears an item from the inventory (its best upgraded copy unless $plus
      * is given), putting whatever was there back in the bags.
      */
-    public function equip(Character $c, Item $item, ?int $plus = null, ?string $position = null): void
+    public function equip(Character $c, Item $item, ?int $plus = null, ?string $position = null, ?int $petLevel = null, ?int $petXp = null): void
     {
         if ($item->useActionEnum() !== UseAction::Wear || ! $item->slotEnum()->isWearable()) {
             throw new GameException('That cannot be equipped.');
@@ -120,15 +144,20 @@ class InventoryService
             $label = ['atk' => 'attack', 'def' => 'defence', 'level' => 'level'][$item->slotEnum()->requirement()];
             throw new GameException("You need {$item->level_req} $label to use {$item->name}.");
         }
-        $plus ??= $this->bestPlus($c, $item->id) ?? 0;
+        if ($petLevel === null || $petXp === null) {
+            $best = $this->bestCopy($c, $item->id, $plus) ?? ['plus' => $plus ?? 0, 'pet_level' => 1, 'pet_xp' => 0];
+            [$plus, $petLevel, $petXp] = [$best['plus'], $best['pet_level'], $best['pet_xp']];
+        }
+        $plus ??= 0;
         $slot = $this->positionFor($c, $item, $position);
-        $this->take($c, $item->id, 1, plus: $plus);
+        $this->take($c, $item->id, 1, plus: $plus, petLevel: $petLevel, petXp: $petXp);
         $current = EquippedItem::where('character_id', $c->id)->where('slot', $slot)->first();
+        $worn = ['item_id' => $item->id, 'plus' => $plus, 'pet_level' => $petLevel, 'pet_xp' => $petXp];
         if ($current) {
-            $this->give($c, $current->item_id, plus: (int) $current->plus);
-            $current->update(['item_id' => $item->id, 'plus' => $plus]);
+            $this->give($c, $current->item_id, plus: (int) $current->plus, petLevel: (int) $current->pet_level, petXp: (int) $current->pet_xp);
+            $current->update($worn);
         } else {
-            EquippedItem::create(['character_id' => $c->id, 'slot' => $slot, 'item_id' => $item->id, 'plus' => $plus]);
+            EquippedItem::create(['character_id' => $c->id, 'slot' => $slot] + $worn);
         }
         $c->unsetRelation('equipped');
         $this->clampHp($c);
@@ -141,7 +170,7 @@ class InventoryService
         if (! $current) {
             throw new GameException('Nothing is equipped there.');
         }
-        $this->give($c, $current->item_id, plus: (int) $current->plus);
+        $this->give($c, $current->item_id, plus: (int) $current->plus, petLevel: (int) $current->pet_level, petXp: (int) $current->pet_xp);
         $current->delete();
         $c->unsetRelation('equipped');
         $this->clampHp($c);
@@ -155,16 +184,19 @@ class InventoryService
     }
 
     /** Uses an item: wears gear, drinks potions. Crates are opened via CrateService. */
-    public function use(Character $c, Item $item, BattleLog $log, ?int $plus = null, ?string $position = null): void
+    public function use(Character $c, Item $item, BattleLog $log, ?int $plus = null, ?string $position = null, ?int $petLevel = null, ?int $petXp = null): void
     {
-        if ($plus !== null ? ! $this->has($c, $item->id, 1, $plus) : $this->bestPlus($c, $item->id) === null) {
+        $exact = $plus !== null && $petLevel !== null;
+        if ($exact ? ! $this->has($c, $item->id, 1, $plus, $petLevel, $petXp ?? 0) : $this->bestCopy($c, $item->id, $plus) === null) {
             throw new GameException('You do not have that item.');
         }
         switch ($item->useActionEnum()) {
             case UseAction::Wear:
-                $plus ??= $this->bestPlus($c, $item->id);
-                $this->equip($c, $item, $plus, $position);
-                $log->add('equip', "{$item->name}".($plus ? " +$plus" : '').' equipped.', ['item_id' => $item->id, 'plus' => $plus]);
+                if (! $exact) {
+                    ['plus' => $plus, 'pet_level' => $petLevel, 'pet_xp' => $petXp] = $this->bestCopy($c, $item->id, $plus);
+                }
+                $this->equip($c, $item, $plus, $position, $petLevel, $petXp ?? 0);
+                $log->add('equip', "{$item->name}".($plus ? " +$plus" : '').($item->isPet() && $petLevel > 1 ? " (Lv $petLevel)" : '').' equipped.', ['item_id' => $item->id, 'plus' => $plus]);
 
                 return;
             case UseAction::Consume:
@@ -200,13 +232,13 @@ class InventoryService
         }
     }
 
-    public function salvage(Character $c, Item $item, int $qty, int $plus = 0): int
+    public function salvage(Character $c, Item $item, int $qty, int $plus = 0, int $petLevel = 1, int $petXp = 0): int
     {
         if (! $item->slotEnum()->isSalvageable()) {
             throw new GameException('Only gear, pets and trinkets can be salvaged.');
         }
         $qty = max(1, $qty);
-        $this->take($c, $item->id, $qty, plus: $plus);
+        $this->take($c, $item->id, $qty, plus: $plus, petLevel: $petLevel, petXp: $petXp);
         $dust = (config('game.salvage_dust')[$item->rarity] ?? 1) * $qty;
         $c->dust += $dust;
         $c->save();

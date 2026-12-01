@@ -38,8 +38,8 @@ class WorkshopService
         }
         $bags = $c->inventory()->with('item')->get()
             ->filter(fn (InventoryItem $r) => $r->item->useActionEnum() === \App\Enums\UseAction::Wear && $r->item->slotEnum()->isWearable())
-            ->sortBy(fn (InventoryItem $r) => sprintf('%d-%02d-%s', 9 - $r->item->rarity, 99 - $r->plus, $r->item->name))
-            ->map(fn (InventoryItem $r) => ['where' => 'bags', 'slot' => null, 'quantity' => (int) $r->quantity] + $this->option($r->item->withPlus((int) $r->plus)))
+            ->sortBy(fn (InventoryItem $r) => sprintf('%d-%02d-%s-%02d', 9 - $r->item->rarity, 99 - $r->plus, $r->item->name, 99 - $r->pet_level))
+            ->map(fn (InventoryItem $r) => ['where' => 'bags', 'slot' => null, 'quantity' => (int) $r->quantity] + $this->option($r->item->withPlus((int) $r->plus)->withPet((int) $r->pet_level, (int) $r->pet_xp)))
             ->values()->all();
 
         return ['gold' => (int) $c->gold, 'max_plus' => config('game.workshop.max_plus'), 'items' => array_merge($worn, $bags)];
@@ -50,11 +50,13 @@ class WorkshopService
     {
         $max = config('game.workshop.max_plus');
         $next = min($max, $item->plus + 1);
-        $after = $item->withPlus($next);
+        $after = $item->withPlus($next); // keeps the pet level
 
         return [
             'item' => $item,
             'plus' => $item->plus,
+            'pet_level' => $item->isPet() ? $item->petLevel : null,
+            'pet_xp' => $item->isPet() ? $item->petXp : null,
             'maxed' => $item->plus >= $max,
             'cost' => $item->plus >= $max ? null : $this->cost($next),
             'odds' => $item->plus >= $max ? null : $this->odds($item->plus),
@@ -83,17 +85,17 @@ class WorkshopService
      *
      * @return array{outcome:string, from:int, to:int, gold:int, item:Item}
      */
-    public function upgrade(Character $character, ?string $slot, ?int $itemId, int $plus = 0): array
+    public function upgrade(Character $character, ?string $slot, ?int $itemId, int $plus = 0, int $petLevel = 1, int $petXp = 0): array
     {
-        $r = $this->characters->locked($character, function (Character $c) use ($slot, $itemId, $plus) {
+        $r = $this->characters->locked($character, function (Character $c) use ($slot, $itemId, $plus, $petLevel, $petXp) {
             if ($slot !== null) {
                 $position = Slot::gearPositions()[$slot] ?? throw new GameException('Unknown gear slot.');
                 $row = EquippedItem::where('character_id', $c->id)->where('slot', $position)->lockForUpdate()->first() ?? throw new GameException('Nothing is equipped there.');
-                $item = $row->item;
+                $item = $row->item->withPet((int) $row->pet_level, (int) $row->pet_xp);
                 $from = (int) $row->plus;
             } else {
-                $item = Item::find($itemId) ?? throw new GameException('Unknown item.');
-                if (! $this->inventory->has($c, $item->id, 1, $plus)) {
+                $item = Item::find($itemId)?->withPet($petLevel, $petXp) ?? throw new GameException('Unknown item.');
+                if (! $this->inventory->has($c, $item->id, 1, $plus, $item->petLevel, $item->petXp)) {
                     throw new GameException('You do not have that item.');
                 }
                 $from = $plus;
@@ -127,9 +129,9 @@ class WorkshopService
                     $this->inventory->clampHp($c);
                 } else {
                     // A bound copy stays bound (using takes bound copies first).
-                    $wasBound = (int) InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)->where('plus', $from)->value('bound_quantity') > 0;
-                    $this->inventory->take($c, $item->id, 1, plus: $from);
-                    $this->inventory->give($c, $item->id, 1, bound: $wasBound, plus: $to);
+                    $wasBound = (int) InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)->where('plus', $from)->where('pet_level', $item->petLevel)->where('pet_xp', $item->petXp)->value('bound_quantity') > 0;
+                    $this->inventory->take($c, $item->id, 1, plus: $from, petLevel: $item->petLevel, petXp: $item->petXp);
+                    $this->inventory->give($c, $item->id, 1, bound: $wasBound, plus: $to, petLevel: $item->petLevel, petXp: $item->petXp);
                 }
             }
             $c->save();

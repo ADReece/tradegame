@@ -54,7 +54,7 @@ class AuctionService
         return $q->orderBy($col, $dir)->orderBy('auctions.id')->paginate($perPage)->withQueryString();
     }
 
-    public function post(Character $c, Item $item, int $qty, int $startingBid, int $buyout, int $hours, int $plus = 0): Auction
+    public function post(Character $c, Item $item, int $qty, int $startingBid, int $buyout, int $hours, int $plus = 0, int $petLevel = 1, int $petXp = 0): Auction
     {
         if ($item->slotEnum() === Slot::Key) {
             throw new GameException('That item cannot be listed.');
@@ -67,16 +67,16 @@ class AuctionService
         }
         $fee = (int) ceil($buyout * config('game.auction.fee_pct'));
 
-        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $startingBid, $buyout, $hours, $fee, $plus) {
+        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $startingBid, $buyout, $hours, $fee, $plus, $petLevel, $petXp) {
             if ($c->silver < $fee) {
                 throw new GameException('You cannot afford the '.number_format($fee).' silver listing fee.');
             }
-            $this->inventory->take($c, $item->id, $qty, tradeable: true, plus: $plus);
+            $this->inventory->take($c, $item->id, $qty, tradeable: true, plus: $plus, petLevel: $petLevel, petXp: $petXp);
             $c->silver -= $fee;
             $c->save();
 
             return Auction::create([
-                'seller_id' => $c->id, 'item_id' => $item->id, 'plus' => $plus, 'quantity' => $qty,
+                'seller_id' => $c->id, 'item_id' => $item->id, 'plus' => $plus, 'pet_level' => $petLevel, 'pet_xp' => $petXp, 'quantity' => $qty,
                 'starting_bid' => $startingBid, 'buyout' => $buyout, 'ends_at' => now()->addHours($hours),
             ]);
         });
@@ -140,7 +140,7 @@ class AuctionService
             }
             $me->decrement('silver', $a->buyout);
             $chars[$a->seller_id]->increment('silver', $a->buyout);
-            $this->inventory->give($me, $a->item_id, $a->quantity, plus: (int) $a->plus);
+            $this->inventory->give($me, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp);
             $a->update(['status' => 'sold', 'high_bidder_id' => $me->id, 'current_bid' => $a->buyout, 'closed_at' => now()]);
 
             return $a;
@@ -161,7 +161,7 @@ class AuctionService
                 throw new GameException('You cannot cancel a listing that has bids.');
             }
             $a->update(['status' => 'cancelled', 'closed_at' => now()]);
-            $this->inventory->give(Character::lockForUpdate()->find($c->id), $a->item_id, $a->quantity, plus: (int) $a->plus);
+            $this->inventory->give(Character::lockForUpdate()->find($c->id), $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp);
         });
     }
 
@@ -179,13 +179,13 @@ class AuctionService
                     $buyer = Character::lockForUpdate()->find($a->high_bidder_id);
                     Character::whereKey($a->seller_id)->increment('silver', $a->current_bid);
                     if ($buyer) {
-                        $this->inventory->give($buyer, $a->item_id, $a->quantity, plus: (int) $a->plus);
+                        $this->inventory->give($buyer, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp);
                     }
                     $a->update(['status' => 'sold', 'closed_at' => now()]);
                 } else {
                     $seller = Character::lockForUpdate()->find($a->seller_id);
                     if ($seller) {
-                        $this->inventory->give($seller, $a->item_id, $a->quantity, plus: (int) $a->plus);
+                        $this->inventory->give($seller, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp);
                     }
                     $a->update(['status' => 'expired', 'closed_at' => now()]);
                 }
