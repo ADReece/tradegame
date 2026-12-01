@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // tradeGame levelling bot: hunts through the public API, trains attack and
 // defence with its silver, heals up (potions or resting), wears upgrades and
-// sells gear it doesn't need.
+// sells gear it doesn't need. Health Potions are only bought at the normal
+// price (the merchant charges far more past 20 a day); after that it rests.
+// Energy Potions in your bags are drunk when you're too tired to hunt.
 // No dependencies; Node 18+.
 //
 //   TG_URL=https://tradegame.example.com TG_NAME=me TG_PASSWORD=... node tools/level-bot.mjs
@@ -16,7 +18,8 @@
 //   --min-win PCT    MIN_WIN        Fight only when the odds of winning are at least this (default 60).
 //                                   Weaker finds are fled from (2 energy).
 //   --heal-below PCT HEAL_BELOW     Drink potions when health drops below this % (default 70).
-//   --stock N        POTION_STOCK   How many Health Potions to buy when you run out (default 3).
+//   --stock N        POTION_STOCK   How many Health Potions to buy when you run out (default 3),
+//                                   never past the daily normal-price limit.
 //                                   Silver goes on training attack and defence first; potions are
 //                                   only bought once you have none left.
 //   --rest           REST=1         Heal by resting (free, 10% a minute) instead of drinking potions.
@@ -103,18 +106,21 @@ function canWear(item) {
   return have >= (item.level_req ?? 0)
 }
 
-/** Wears anything better than what's in its slot. */
+/** Wears anything better than what's in its slot. Trinkets fill both trinket slots, replacing the weaker one. */
 async function equipUpgrades() {
-  for (let pass = 0; pass < 5; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     const items = await inventory()
     let changed = false
     for (const slot of Object.keys(GEAR_SLOTS).map(Number)) {
-      const key = GEAR_SLOTS[slot]
+      // For trinkets, compare against whichever of the two worn trinkets is weaker (or empty).
+      const keys = slot === 6 ? ['trinket', 'trinket2'] : [GEAR_SLOTS[slot]]
+      const key = keys.reduce((a, b) => (score(me.gear[b]) < score(me.gear[a]) ? b : a))
       const best = items.filter((r) => r.item.slot === slot && r.item.use_action === 'Wear' && canWear(r.item)).sort((a, b) => score(b.item) - score(a.item))[0]
       if (best && score(best.item) > score(me.gear[key])) {
-        log(`Equip ${best.item.name} (${RARITY[best.item.rarity]} ${key}, score ${score(best.item).toFixed(0)} vs ${score(me.gear[key]).toFixed(0)} for ${me.gear[key]?.name ?? 'nothing'})`)
+        const name = best.item.name + (best.plus ? ` +${best.plus}` : '')
+        log(`Equip ${name} (${RARITY[best.item.rarity]} ${key}, score ${score(best.item).toFixed(0)} vs ${score(me.gear[key]).toFixed(0)} for ${me.gear[key]?.name ?? 'nothing'})`)
         if (DRY_RUN) continue
-        await api('POST', `/inventory/${best.item.id}/use`)
+        await api('POST', `/inventory/${best.item.id}/use`, { plus: best.plus ?? 0, ...(slot === 6 ? { slot: key } : {}) })
         changed = true
       }
     }
@@ -173,9 +179,15 @@ async function train() {
 async function restock() {
   if (REST) return
   if ((await healthPotions()).length) return
-  const price = (await api('GET', '/shop')).merchant.find((m) => m.item.key === 'potion_hp')?.price
-  if (!price) return
-  const qty = Math.min(POTION_STOCK, Math.floor(me.silver / price), 50)
+  const shop = await api('GET', '/shop')
+  const row = shop.merchant.find((m) => m.item.key === 'potion_hp')
+  if (!row) return
+  const price = row.price
+  // Health potions get much dearer after the first few each day; never pay the surcharge.
+  if (row.base_price && price > row.base_price) return log(`Daily Health Potion limit reached (they cost ${fmt(price)} now, normally ${fmt(row.base_price)}); resting instead`)
+  const cheapLeft = shop.merchant_daily ? Math.max(0, (shop.merchant_daily.tiers.find((t) => t.multiplier > 1)?.from ?? Infinity) - 1 - shop.merchant_daily.bought_today) : Infinity
+  const qty = Math.min(POTION_STOCK, cheapLeft, Math.floor(me.silver / price), 50)
+  if (cheapLeft < 1) return log('Daily Health Potion limit reached; resting instead')
   if (qty < 1) return log(`Can't afford Health Potions (${fmt(price)} silver each, have ${fmt(me.silver)})`)
   await api('POST', '/shop/silver', { key: 'potion_hp', quantity: qty })
   log(`Bought ${qty}× Health Potion for ${fmt(qty * price)} silver`)
@@ -200,6 +212,26 @@ async function healUp() {
   return true
 }
 
+/**
+ * Drinks an Energy Potion from your bags when you're too tired to hunt
+ * (a Greater one only if a small one would be wasted or there's no small one).
+ * Energy potions are never bought: they cost gold. Returns true if it drank one.
+ */
+async function drinkEnergy() {
+  const potions = (await inventory()).filter((r) => r.item.key?.startsWith('potion_energy'))
+  if (!potions.length) return false
+  const missing = me.max_energy - me.energy
+  const small = potions.find((r) => r.item.key === 'potion_energy')
+  const greater = potions.find((r) => r.item.key === 'potion_energy_greater')
+  const pick = (missing >= 100 && greater) || small || greater
+  const before = me.energy
+  await api('POST', `/inventory/${pick.item.id}/use`)
+  await character()
+  stats.energyPotions++
+  log(`Drank ${pick.item.name}: ⚡ ${before} → ${me.energy}/${me.max_energy} (${pick.quantity - 1} left)`)
+  return true
+}
+
 /** Waits for natural regeneration (energy, or health when out of potions). */
 async function waitFor(what, enough) {
   while (!enough()) {
@@ -213,7 +245,7 @@ async function waitFor(what, enough) {
 
 // --- Hunting -----------------------------------------------------------------
 
-const stats = { fights: 0, wins: 0, losses: 0, fled: 0, silver: 0, xp: 0, items: 0, startLevel: 0 }
+const stats = { fights: 0, wins: 0, losses: 0, fled: 0, silver: 0, xp: 0, items: 0, energyPotions: 0, startLevel: 0 }
 
 async function hunt() {
   const encounter = (await api('POST', '/hunt/search')).encounter
@@ -248,7 +280,7 @@ async function hunt() {
 }
 
 function summary() {
-  log(`Done: ${stats.fights} fights (${stats.wins} won, ${stats.losses} lost, ${stats.fled} fled) · +${fmt(stats.silver)} silver · +${fmt(stats.xp)} xp · ${stats.items} items · level ${stats.startLevel} → ${me?.level ?? '?'}`)
+  log(`Done: ${stats.fights} fights (${stats.wins} won, ${stats.losses} lost, ${stats.fled} fled) · +${fmt(stats.silver)} silver · +${fmt(stats.xp)} xp · ${stats.items} items · ${stats.energyPotions} energy potions drunk · level ${stats.startLevel} → ${me?.level ?? '?'}`)
 }
 
 async function main() {
@@ -269,7 +301,7 @@ async function main() {
   while (stats.fights < MAX_HUNTS) {
     try {
       if (!(await healUp())) await waitFor(REST ? 'health (resting)' : 'health (no potions or silver)', () => me.hp >= (me.max_hp * HEAL_BELOW) / 100)
-      if (me.energy < 8) await waitFor('energy', () => me.energy >= 8)
+      if (me.energy < 8 && !(await drinkEnergy())) await waitFor('energy (no energy potions)', () => me.energy >= 8)
       await hunt()
       refusals = 0
     } catch (e) {
