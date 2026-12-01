@@ -69,6 +69,7 @@ const verdict = computed(() => {
           <div><Sigil :name="p.them.name" /> <b>{{ p.them.name }}</b> <span v-if="p.them.is_bot" class="pill">bot</span></div>
         </div>
         <table class="data vs-table">
+          <colgroup><col class="vs-side" /><col class="vs-mid" /><col class="vs-side" /></colgroup>
           <tr v-for="r in rows" :key="r.label">
             <td :class="['num', { better: r.a > r.b }]">{{ n(r.a) }}<small v-if="r.sub" class="muted"> / {{ n(r.sub[0]) }}</small></td>
             <td class="vs-label"><Icon :name="r.icon" /> {{ r.label }}<div v-if="r.note" class="muted small">{{ r.note }}</div></td>
