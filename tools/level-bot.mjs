@@ -7,8 +7,9 @@
 //   TG_URL=https://tradegame.example.com TG_NAME=me TG_PASSWORD=... node tools/level-bot.mjs
 //   TG_TOKEN=1|abc... node tools/level-bot.mjs --keep 4 --min-win 70
 //
-// Sign in with TG_TOKEN (an API token) or TG_NAME + TG_PASSWORD (it makes a
-// token for this run). Every option can be a flag or an environment variable:
+// Sign in with TG_TOKEN (an API token: make one in Settings > API tokens on the
+// site; this is the way in for accounts that log in with Discord) or
+// TG_NAME + TG_PASSWORD (it makes a token for this run). Every option can be a flag or an environment variable:
 //
 //   --keep N         KEEP_RARITY    Never sell gear of this rarity or rarer (default 4 = Epic).
 //                                   1 Common, 2 Uncommon, 3 Rare, 4 Epic, 5 Legendary, 6 Mythic.
