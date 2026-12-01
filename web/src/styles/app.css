@@ -113,3 +113,23 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .aa-head .chat-close { margin-left: auto; }
 .attack-alert .row { gap: 8px; align-items: center; flex-wrap: wrap; }
 .revenge-note { border: 1px solid var(--danger); border-radius: 8px; padding: 6px 10px; margin: 8px 0; }
+
+/* Attack preview (size-up) modal: three fixed columns that wrap instead of
+   stretching the table past the dialog. */
+.attack-preview { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; overflow-x: hidden; }
+.attack-preview .vs-table { table-layout: fixed; width: 100%; }
+.attack-preview .vs-table col.vs-side { width: 38%; }
+.attack-preview .vs-table col.vs-mid { width: 24%; }
+.attack-preview .vs-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: middle; }
+.attack-preview .vs-table td:first-child { text-align: left; }
+.attack-preview .vs-table td:last-child { text-align: right; }
+.attack-preview .vs-table td.vs-label { text-align: center; white-space: normal; }
+.attack-preview .vs-head > div:last-child { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; }
+.attack-preview .vs-head > div:first-child { display: flex; align-items: center; gap: 6px; }
+.attack-preview .stakes > div { margin-top: 4px; }
+.attack-preview .row { flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .attack-preview .vs-table td { padding: 6px 4px; font-size: .85rem; }
+  .attack-preview .vs-table col.vs-side { width: 37%; }
+  .attack-preview .vs-table col.vs-mid { width: 26%; }
+}
