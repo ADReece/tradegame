@@ -19,10 +19,22 @@ class InventoryService
      * Upgraded copies (+1 and up) are kept apart; upgraded weapons, shields
      * and armour are always bound, upgraded pets and trinkets are not.
      */
-    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0, int $petLevel = 1, int $petXp = 0): void
+    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0, ?int $petLevel = null, int $petXp = 0): void
     {
         if ($itemId <= 0 || $qty <= 0) {
             return;
+        }
+        // No pet level given means a new pet (a drop, a crate, the forge...): each arrives a little below its owner's level.
+        if ($petLevel === null) {
+            if (! Item::find($itemId)?->isPet()) {
+                $petLevel = 1;
+            } else {
+                for ($i = 0; $i < $qty; $i++) {
+                    $this->give($c, $itemId, 1, $bound, $plus, max(1, (int) $c->level - random_int(0, config('game.pets.new_below'))), 0);
+                }
+
+                return;
+            }
         }
         $bound = $bound || ($plus > 0 && ! Item::find($itemId)?->upgradesTradeable());
         $row = $this->copy($c, $itemId, $plus, $petLevel, $petXp)->lockForUpdate()->first();
@@ -87,14 +99,16 @@ class InventoryService
     }
 
     /**
-     * The best copy of an item in the bags (highest +, then pet level, then
-     * pet experience), optionally at a given +. Null if there is none.
+     * The best copy of an item in the bags (wearable first, then highest +,
+     * pet level and pet experience), optionally at a given +. Null if none.
      *
      * @return array{plus:int, pet_level:int, pet_xp:int}|null
      */
     public function bestCopy(Character $c, int $itemId, ?int $plus = null): ?array
     {
+        // Copies you can wear first (pets above your level can't be), then the best of those.
         $row = $c->inventory()->where('item_id', $itemId)->when($plus !== null, fn ($q) => $q->where('plus', $plus))
+            ->orderByRaw('CASE WHEN pet_level <= ? THEN 0 ELSE 1 END', [(int) $c->level])
             ->orderByDesc('plus')->orderByDesc('pet_level')->orderByDesc('pet_xp')->first();
 
         return $row ? ['plus' => (int) $row->plus, 'pet_level' => (int) $row->pet_level, 'pet_xp' => (int) $row->pet_xp] : null;
@@ -140,7 +154,7 @@ class InventoryService
         if ($item->useActionEnum() !== UseAction::Wear || ! $item->slotEnum()->isWearable()) {
             throw new GameException('That cannot be equipped.');
         }
-        if (! $c->meetsRequirement($item)) {
+        if (! $item->isPet() && ! $c->meetsRequirement($item)) {
             $label = ['atk' => 'attack', 'def' => 'defence', 'level' => 'level'][$item->slotEnum()->requirement()];
             throw new GameException("You need {$item->level_req} $label to use {$item->name}.");
         }
@@ -149,6 +163,9 @@ class InventoryService
             [$plus, $petLevel, $petXp] = [$best['plus'], $best['pet_level'], $best['pet_xp']];
         }
         $plus ??= 0;
+        if ($item->isPet() && $petLevel > $c->level) {
+            throw new GameException("That {$item->name} is level $petLevel. You can only wear pets up to your own level ({$c->level}).");
+        }
         $slot = $this->positionFor($c, $item, $position);
         $this->take($c, $item->id, 1, plus: $plus, petLevel: $petLevel, petXp: $petXp);
         $current = EquippedItem::where('character_id', $c->id)->where('slot', $slot)->first();

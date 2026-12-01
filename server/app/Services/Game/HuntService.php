@@ -24,6 +24,7 @@ class HuntService
         private readonly InventoryService $inventory,
         private readonly ChatService $chat,
         private readonly PartyService $parties,
+        private readonly PetService $pets,
     ) {}
 
     public function energyCost(array $effects, bool $won): int
@@ -518,6 +519,10 @@ class HuntService
             $log->add('gold', "The {$enemy->name} was carrying ".$gold.' gold!', ['gold' => $gold]);
         }
         $this->characters->addExp($c, $xp, $log);
+        if ($pet = $this->pets->fightXp($c, $xp)) {
+            [$petXp, $grew, $petName, $petLevel] = $pet;
+            $log->add('pet', "Your {$petName} gains ".number_format($petXp).' pet experience'.($grew ? " and grows to level $petLevel!" : '.'), ['pet_xp' => $petXp, 'pet_level' => $petLevel]);
+        }
 
         return ['silver' => $silver, 'xp' => $xp, 'gold' => $gold, 'items' => $this->loot($c, $enemy, $effects, $log)];
     }
