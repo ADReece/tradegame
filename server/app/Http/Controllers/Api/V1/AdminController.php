@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Http\Controllers\Api\V1;
+
+use App\Http\Resources\CharacterResource;
+use App\Models\Character;
+use App\Services\Game\AdminService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+/** Admin tools. Guarded by the 'admin' middleware. */
+class AdminController extends Controller
+{
+    public function __construct(private readonly AdminService $admin) {}
+
+    /** Players (with their health, energy and wallets), what can be given, and the recent log. */
+    public function index(): JsonResponse
+    {
+        $players = Character::with('user:id,name,is_bot,is_admin', 'equipped.item')->get()
+            ->sortBy(fn (Character $c) => [(int) $c->user->is_bot, strtolower($c->user->name)])
+            ->map(fn (Character $c) => [
+                'name' => $c->user->name,
+                'level' => $c->level,
+                'hp' => $c->hp,
+                'max_hp' => $c->effectiveMaxHp(),
+                'energy' => $c->energy,
+                'max_energy' => $c->max_energy,
+                'silver' => (int) $c->silver,
+                'gold' => (int) $c->gold,
+                'is_bot' => (bool) $c->user->is_bot,
+                'is_admin' => (bool) $c->user->is_admin,
+            ])->values();
+
+        return response()->json(['players' => $players, 'giftables' => $this->admin->giftables(), 'limits' => AdminService::LIMITS, 'log' => $this->admin->log()]);
+    }
+
+    public function heal(Request $request): JsonResponse
+    {
+        $c = $this->admin->heal($request->user(), $request->validate(['player' => ['required', 'string']])['player']);
+
+        return $this->done($request, "Healed {$c->name()} to full health and energy.");
+    }
+
+    public function kill(Request $request): JsonResponse
+    {
+        $c = $this->admin->kill($request->user(), $request->validate(['player' => ['required', 'string']])['player']);
+
+        return $this->done($request, "{$c->name()} has been struck down.");
+    }
+
+    public function give(Request $request): JsonResponse
+    {
+        $data = $request->validate(['player' => ['required', 'string'], 'what' => ['required', 'string', 'max:64'], 'amount' => ['required', 'integer', 'min:1']]);
+        $r = $this->admin->give($request->user(), $data['player'], $data['what'], (int) $data['amount']);
+
+        return $this->done($request, 'Gave '.number_format($r['amount'])." × {$r['what']} to {$r['character']->name()}.");
+    }
+
+    private function done(Request $request, string $message): JsonResponse
+    {
+        return response()->json(['message' => $message, 'character' => new CharacterResource($request->user()->character->fresh()->load('user', 'equipped.item')), 'log' => $this->admin->log(5)]);
+    }
+}

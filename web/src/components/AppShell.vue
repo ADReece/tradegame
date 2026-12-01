@@ -58,6 +58,9 @@ onMounted(() => {
     if (note.type === 'party.xp') {
       flash.show('success', `+${n(d.xp)} xp: ${d.from} defeated a ${d.enemy}.`)
       session.refresh().catch(() => {})
+    } else if (note.type === 'admin') {
+      flash.show('info', d.text, 8000)
+      session.refresh().catch(() => {})
     } else if (note.type === 'party.invite') {
       flash.show('info', `${d.from} invited you to their party. Open Party to accept.`, 8000)
       partyWaiting.value++
@@ -108,6 +111,7 @@ async function logout() {
       </RouterLink>
       <div class="nav-bottom">
         <RouterLink v-for="[to, label, ico] in navBottom" :key="to" :to="to" :class="{ active: isActive(to) }"><Icon :name="ico" /><span>{{ label }}</span></RouterLink>
+        <RouterLink v-if="session.user?.is_admin" to="/admin" :class="{ active: isActive('/admin') }"><span class="nav-glyph">★</span><span>Admin</span></RouterLink>
         <RouterLink to="/settings" :class="{ active: isActive('/settings') }"><span class="nav-glyph">⚙</span><span>Settings</span></RouterLink>
         <a class="logout" href="#" @click.prevent="logout">Log out</a>
       </div>
