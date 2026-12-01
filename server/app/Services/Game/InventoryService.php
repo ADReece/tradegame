@@ -14,19 +14,23 @@ use App\Models\Item;
 /** Inventory and gear. Callers hold the character lock (CharacterService::locked). */
 class InventoryService
 {
-    /** Adds items. Bound items (the starter pack) can be used but never traded. */
-    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false): void
+    /**
+     * Adds items. Bound items (the starter pack) can be used but never traded.
+     * Upgraded copies (+1 and up) are kept apart and are always bound.
+     */
+    public function give(Character $c, int $itemId, int $qty = 1, bool $bound = false, int $plus = 0): void
     {
         if ($itemId <= 0 || $qty <= 0) {
             return;
         }
-        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->lockForUpdate()->first();
+        $bound = $bound || $plus > 0;
+        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
         if ($row) {
             $row->quantity += $qty;
             $row->bound_quantity += $bound ? $qty : 0;
             $row->save();
         } else {
-            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'quantity' => $qty, 'bound_quantity' => $bound ? $qty : 0]);
+            InventoryItem::create(['character_id' => $c->id, 'item_id' => $itemId, 'plus' => $plus, 'quantity' => $qty, 'bound_quantity' => $bound ? $qty : 0]);
         }
     }
 
@@ -35,10 +39,13 @@ class InventoryService
      * bound copies first; $tradeable removals (auction listings) may only take
      * unbound copies.
      */
-    public function take(Character $c, int $itemId, int $qty = 1, bool $tradeable = false): void
+    public function take(Character $c, int $itemId, int $qty = 1, bool $tradeable = false, int $plus = 0): void
     {
-        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->lockForUpdate()->first();
+        $row = InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', $plus)->lockForUpdate()->first();
         if (! $row || $row->quantity < $qty || $qty <= 0) {
+            if ($tradeable && $plus === 0 && InventoryItem::where('character_id', $c->id)->where('item_id', $itemId)->where('plus', '>', 0)->exists()) {
+                throw new GameException('Upgraded items are bound to you and cannot be sold or traded.');
+            }
             throw new GameException('You do not have '.($qty > 1 ? 'that many' : 'that item').'.');
         }
         if ($tradeable) {
@@ -59,13 +66,47 @@ class InventoryService
         }
     }
 
-    public function has(Character $c, int $itemId, int $qty = 1): bool
+    public function has(Character $c, int $itemId, int $qty = 1, int $plus = 0): bool
     {
-        return $c->quantityOf($itemId) >= $qty;
+        return (int) $c->inventory()->where('item_id', $itemId)->where('plus', $plus)->value('quantity') >= $qty;
     }
 
-    /** Wears an item from the inventory, returning whatever was in the slot. */
-    public function equip(Character $c, Item $item): void
+    /** The highest upgrade level of $item in the inventory, or null if there is none. */
+    public function bestPlus(Character $c, int $itemId): ?int
+    {
+        $plus = $c->inventory()->where('item_id', $itemId)->max('plus');
+
+        return $plus === null ? null : (int) $plus;
+    }
+
+    /**
+     * Where an item would be worn. Trinkets fill an empty trinket slot first;
+     * with both full, $position ('trinket' or 'trinket2') picks which to
+     * replace (the first by default).
+     */
+    public function positionFor(Character $c, Item $item, ?string $position = null): int
+    {
+        if ($item->slotEnum() !== Slot::Trinket) {
+            return $item->slot;
+        }
+        if ($position !== null) {
+            return Slot::gearPositions()[$position] ?? throw new GameException('Choose trinket or trinket2.');
+        }
+        $worn = $c->gear();
+        foreach ([Slot::Trinket->value, Slot::TRINKET_2] as $p) {
+            if (! isset($worn[$p])) {
+                return $p;
+            }
+        }
+
+        return Slot::Trinket->value;
+    }
+
+    /**
+     * Wears an item from the inventory (its best upgraded copy unless $plus
+     * is given), putting whatever was there back in the bags.
+     */
+    public function equip(Character $c, Item $item, ?int $plus = null, ?string $position = null): void
     {
         if ($item->useActionEnum() !== UseAction::Wear || ! $item->slotEnum()->isWearable()) {
             throw new GameException('That cannot be equipped.');
@@ -74,25 +115,28 @@ class InventoryService
             $label = ['atk' => 'attack', 'def' => 'defence', 'level' => 'level'][$item->slotEnum()->requirement()];
             throw new GameException("You need {$item->level_req} $label to use {$item->name}.");
         }
-        $this->take($c, $item->id);
-        $current = EquippedItem::where('character_id', $c->id)->where('slot', $item->slot)->first();
+        $plus ??= $this->bestPlus($c, $item->id) ?? 0;
+        $slot = $this->positionFor($c, $item, $position);
+        $this->take($c, $item->id, 1, plus: $plus);
+        $current = EquippedItem::where('character_id', $c->id)->where('slot', $slot)->first();
         if ($current) {
-            $this->give($c, $current->item_id);
-            $current->update(['item_id' => $item->id]);
+            $this->give($c, $current->item_id, plus: (int) $current->plus);
+            $current->update(['item_id' => $item->id, 'plus' => $plus]);
         } else {
-            EquippedItem::create(['character_id' => $c->id, 'slot' => $item->slot, 'item_id' => $item->id]);
+            EquippedItem::create(['character_id' => $c->id, 'slot' => $slot, 'item_id' => $item->id, 'plus' => $plus]);
         }
         $c->unsetRelation('equipped');
         $this->clampHp($c);
     }
 
-    public function unequip(Character $c, Slot $slot): void
+    /** Takes off whatever is worn at $position (an equipped slot, see Slot::gearPositions()). */
+    public function unequip(Character $c, int $position): void
     {
-        $current = EquippedItem::where('character_id', $c->id)->where('slot', $slot->value)->first();
+        $current = EquippedItem::where('character_id', $c->id)->where('slot', $position)->first();
         if (! $current) {
             throw new GameException('Nothing is equipped there.');
         }
-        $this->give($c, $current->item_id);
+        $this->give($c, $current->item_id, plus: (int) $current->plus);
         $current->delete();
         $c->unsetRelation('equipped');
         $this->clampHp($c);
@@ -106,15 +150,16 @@ class InventoryService
     }
 
     /** Uses an item: wears gear, drinks potions. Crates are opened via CrateService. */
-    public function use(Character $c, Item $item, BattleLog $log): void
+    public function use(Character $c, Item $item, BattleLog $log, ?int $plus = null, ?string $position = null): void
     {
-        if (! $this->has($c, $item->id)) {
+        if ($plus !== null ? ! $this->has($c, $item->id, 1, $plus) : $this->bestPlus($c, $item->id) === null) {
             throw new GameException('You do not have that item.');
         }
         switch ($item->useActionEnum()) {
             case UseAction::Wear:
-                $this->equip($c, $item);
-                $log->add('equip', "{$item->name} equipped.", ['item_id' => $item->id]);
+                $plus ??= $this->bestPlus($c, $item->id);
+                $this->equip($c, $item, $plus, $position);
+                $log->add('equip', "{$item->name}".($plus ? " +$plus" : '').' equipped.', ['item_id' => $item->id, 'plus' => $plus]);
 
                 return;
             case UseAction::Consume:
@@ -150,13 +195,13 @@ class InventoryService
         }
     }
 
-    public function salvage(Character $c, Item $item, int $qty): int
+    public function salvage(Character $c, Item $item, int $qty, int $plus = 0): int
     {
         if (! $item->slotEnum()->isSalvageable()) {
             throw new GameException('Only gear, pets and trinkets can be salvaged.');
         }
         $qty = max(1, $qty);
-        $this->take($c, $item->id, $qty);
+        $this->take($c, $item->id, $qty, plus: $plus);
         $dust = (config('game.salvage_dust')[$item->rarity] ?? 1) * $qty;
         $c->dust += $dust;
         $c->save();

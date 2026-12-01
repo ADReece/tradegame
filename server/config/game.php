@@ -51,6 +51,25 @@ return [
         'min_damage_pct' => 10,
     ],
 
+    // The workshop: upgrade gear from +1 to +15 for gold equal to the level
+    // you're aiming for. Each + adds stat_pct% of the item's base attack,
+    // defence and HP (at least 1) and effect_pct% to its bonus effects.
+    // Upgraded items are bound to their owner.
+    'workshop' => [
+        'max_plus' => 15,
+        'gold_per_level' => 1,
+        'stat_pct' => 6,
+        'effect_pct' => 4,
+        // Chance (%) to reach each level.
+        'success' => [1 => 95, 2 => 90, 3 => 85, 4 => 78, 5 => 70, 6 => 62, 7 => 54, 8 => 46, 9 => 40, 10 => 34, 11 => 28, 12 => 22, 13 => 16, 14 => 11, 15 => 7],
+        // Share (%) of successes that are dramatic: +2 instead of +1.
+        'great_pct' => 10,
+        // Failing from this level or higher knocks the item down a level.
+        'drop_from' => 10,
+        // Reaching this level or higher is announced in world chat.
+        'announce_from' => 10,
+    ],
+
     // Parties share experience: when one member wins a hunt, every other member
     // gets this share of the experience they earned.
     'party' => [

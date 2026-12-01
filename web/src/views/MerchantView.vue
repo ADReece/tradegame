@@ -61,7 +61,7 @@ async function sell(row: InventoryRow) {
     <p class="muted">The merchant buys almost anything for silver, though other players usually pay more on the auction house. Cache Keys and bound starter items can't be sold.</p>
     <p v-if="!sellable.length" class="card muted">You have nothing the merchant will buy.</p>
     <div class="grid">
-      <ItemCard v-for="row in sellable" :key="row.item.id" :item="row.item" :quantity="row.tradeable">
+      <ItemCard v-for="row in sellable" :key="row.item.id + '+' + row.item.plus" :item="row.item" :quantity="row.tradeable">
         <input v-if="row.tradeable > 1" v-model.number="sellQty[row.item.id]" type="number" min="1" :max="row.tradeable" placeholder="1" style="width: 70px" aria-label="Quantity" />
         <button class="btn btn-sm" :disabled="busy" @click="sell(row)"><Icon name="silver" /> {{ n((row.item.sell_value ?? 0) * Math.min(sellQty[row.item.id] || 1, row.tradeable)) }}</button>
       </ItemCard>

@@ -34,4 +34,8 @@ export function timeAgo(iso: string | null | undefined): string {
 /** Clock time in the viewer's zone, e.g. "Sat 21:00". */
 export const clock = (iso: string) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
 
+/** Where gear is worn, in display order (two trinkets). */
+export const GEAR_SLOTS = ['weapon', 'shield', 'armour', 'pet', 'trinket', 'trinket2'] as const
+export const slotLabel = (s: string) => (s === 'trinket2' ? 'Trinket 2' : s[0].toUpperCase() + s.slice(1))
+
 export const statLabel: Record<string, string> = { atk: 'attack', def: 'defence', level: 'level' }

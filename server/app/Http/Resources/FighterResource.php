@@ -12,9 +12,9 @@ class FighterResource extends JsonResource
     public function toArray(Request $request): array
     {
         $gear = [];
-        foreach (Slot::wearable() as $slot) {
-            $item = $this->gear()[$slot->value] ?? null;
-            $gear[strtolower($slot->name)] = $item ? new ItemResource($item) : null;
+        foreach (Slot::gearPositions() as $name => $position) {
+            $item = $this->gear()[$position] ?? null;
+            $gear[$name] = $item ? new ItemResource($item) : null;
         }
         $fx = $this->effects();
 

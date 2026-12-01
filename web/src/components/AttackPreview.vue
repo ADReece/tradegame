@@ -5,7 +5,7 @@ import Sigil from './Sigil.vue'
 import ItemTag from './ItemTag.vue'
 import { get } from '../api/client'
 import { useFlash } from '../stores/flash'
-import { n, timeUntil } from '../format'
+import { n, timeUntil, GEAR_SLOTS, slotLabel } from '../format'
 import type { GearSlot, Item } from '../api/types'
 
 interface Fighter { name: string; level: number; rating: number; is_bot: boolean; hp: number; max_hp: number; atk: number; def: number; base: { atk: number; def: number; max_hp: number }; gear: Record<GearSlot, Item | null>; effect_lines: string[]; shielded: boolean }
@@ -16,7 +16,7 @@ const props = defineProps<{ name: string; busy?: boolean }>()
 const emit = defineEmits<{ attack: []; close: [] }>()
 const flash = useFlash()
 const p = ref<Preview | null>(null)
-const slots: GearSlot[] = ['weapon', 'shield', 'armour', 'pet', 'trinket']
+const slots: readonly GearSlot[] = GEAR_SLOTS
 
 onMounted(async () => {
   try {
@@ -76,7 +76,7 @@ const verdict = computed(() => {
           </tr>
           <tr v-for="s in slots" :key="s" class="vs-gear">
             <td><ItemTag v-if="p.you.gear[s]" :item="p.you.gear[s]!" /><span v-else class="muted">—</span></td>
-            <td class="vs-label muted small">{{ s[0].toUpperCase() + s.slice(1) }}</td>
+            <td class="vs-label muted small">{{ slotLabel(s) }}</td>
             <td><ItemTag v-if="p.them.gear[s]" :item="p.them.gear[s]!" /><span v-else class="muted">—</span></td>
           </tr>
           <tr v-for="c in combatRows" :key="c.key" class="vs-combat" :title="c.help">

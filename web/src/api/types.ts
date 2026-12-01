@@ -4,6 +4,8 @@ export interface Item {
   id: number
   key: string | null
   name: string
+  /** Workshop upgrade level (0-15); atk/def/hp and effects include it. */
+  plus: number
   rarity: number
   rarity_name: string
   slot: number
@@ -26,12 +28,14 @@ export interface Item {
 /** A stack in your bags. Bound copies (starter pack) can be used but never sold. */
 export interface InventoryRow {
   quantity: number
+  /** Workshop upgrade level of these copies; upgraded copies are bound. */
+  plus: number
   bound: number
   tradeable: number
   item: Item
 }
 
-export type GearSlot = 'weapon' | 'shield' | 'armour' | 'pet' | 'trinket'
+export type GearSlot = 'weapon' | 'shield' | 'armour' | 'pet' | 'trinket' | 'trinket2'
 
 export interface Character {
   id: number

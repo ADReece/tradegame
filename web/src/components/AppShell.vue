@@ -27,7 +27,7 @@ const partyWaiting = ref(0)
 const nav = [
   ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/party', 'Party', 'user'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
   ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'],
-  ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
+  ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
 ] as const
 const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))

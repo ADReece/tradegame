@@ -5,13 +5,13 @@ import ItemCard from '../components/ItemCard.vue'
 import { post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
-import { n, timeUntil } from '../format'
+import { n, timeUntil, GEAR_SLOTS, slotLabel } from '../format'
 import type { ActionResult, GearSlot } from '../api/types'
 
 const session = useSession()
 const { busy, run } = useAction()
 const c = computed(() => session.character)
-const slots: GearSlot[] = ['weapon', 'shield', 'armour', 'pet', 'trinket']
+const slots: readonly GearSlot[] = GEAR_SLOTS
 
 const unequip = (slot: GearSlot) => run(() => post<ActionResult>('/gear/unequip', { slot }))
 </script>
@@ -45,7 +45,7 @@ const unequip = (slot: GearSlot) => run(() => post<ActionResult>('/gear/unequip'
         <ItemCard v-if="c.gear[s]" :item="c.gear[s]!">
           <button class="btn btn-ghost btn-sm" :disabled="busy" @click="unequip(s)">Unequip</button>
         </ItemCard>
-        <div v-else class="card item-card slot-empty"><div class="muted small">{{ s[0].toUpperCase() + s.slice(1) }}</div><div class="muted">Empty</div></div>
+        <div v-else class="card item-card slot-empty"><div class="muted small">{{ slotLabel(s) }}</div><div class="muted">Empty</div></div>
       </template>
     </div>
   </template>

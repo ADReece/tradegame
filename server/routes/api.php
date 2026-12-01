@@ -31,6 +31,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('inventory/{item}/use', [V1\InventoryController::class, 'use'])->name('inventory.use');
         Route::post('inventory/{item}/salvage', [V1\InventoryController::class, 'salvage'])->name('inventory.salvage');
         Route::post('gear/unequip', [V1\InventoryController::class, 'unequip'])->name('gear.unequip');
+        Route::get('workshop', [V1\WorkshopController::class, 'index'])->name('workshop');
+        Route::post('workshop/upgrade', [V1\WorkshopController::class, 'upgrade'])->name('workshop.upgrade');
 
         Route::get('hunt', [V1\HuntController::class, 'show'])->name('hunt.show');
         Route::post('hunt/search', [V1\HuntController::class, 'search'])->name('hunt.search');

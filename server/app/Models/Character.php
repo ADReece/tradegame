@@ -69,7 +69,7 @@ class Character extends Model
         $this->loadMissing('equipped.item');
         $gear = [];
         foreach ($this->equipped as $e) {
-            $gear[$e->slot] = $e->item;
+            $gear[$e->slot] = $e->item->withPlus((int) $e->plus);
         }
 
         return $gear;
@@ -90,7 +90,7 @@ class Character extends Model
 
     public function gearBonus(string $stat): int
     {
-        return array_sum(array_map(fn (Item $i) => (int) $i->{$stat}, $this->gear()));
+        return array_sum(array_map(fn (Item $i) => $i->stat($stat), $this->gear()));
     }
 
     public function effectiveAtk(): int
@@ -130,7 +130,7 @@ class Character extends Model
 
     public function quantityOf(int $itemId): int
     {
-        return (int) $this->inventory()->where('item_id', $itemId)->value('quantity');
+        return (int) $this->inventory()->where('item_id', $itemId)->where('plus', 0)->value('quantity');
     }
 
     /** Can this character wear $item (stat requirement)? */
