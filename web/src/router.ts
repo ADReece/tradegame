@@ -26,6 +26,7 @@ export const router = createRouter({
     { path: '/ranks', component: page('RanksView'), meta: { auth: true } },
     { path: '/raids', component: page('RaidsView'), meta: { auth: true } },
     { path: '/bestiary', component: page('BestiaryView'), meta: { auth: true } },
+    { path: '/admin', component: page('AdminView'), meta: { auth: true, admin: true } },
     { path: '/settings', component: page('SettingsView'), meta: { auth: true } },
     { path: '/:rest(.*)*', component: page('NotFoundView') },
   ],
@@ -36,4 +37,5 @@ router.beforeEach(async (to) => {
   if (!session.loaded) await session.load()
   if (to.meta.auth && !session.signedIn) return to.path === '/' ? '/welcome' : { path: '/login', query: { next: to.fullPath } }
   if (to.meta.guest && session.signedIn) return '/'
+  if (to.meta.admin && !session.user?.is_admin) return '/'
 })

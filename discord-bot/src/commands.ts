@@ -451,6 +451,25 @@ export const commands: Command[] = [
       return ok(`Whispered **${esc(r.message.to)}**: ${esc(r.message.text)}`)
     },
   },
+  {
+    data: new SlashCommandBuilder().setName('admin').setDescription('Admin only: heal, kill or give to a player')
+      .addStringOption((o) => o.setName('action').setDescription('What to do').setRequired(true).addChoices({ name: 'Full heal', value: 'heal' }, { name: 'Kill', value: 'kill' }, { name: 'Give', value: 'give' }))
+      .addStringOption((o) => o.setName('player').setDescription('Player name').setRequired(true).setAutocomplete(true))
+      .addStringOption((o) => o.setName('what').setDescription('For give: silver, gold, a key, crate or potion').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('amount').setDescription('For give: how many (default 1)').setMinValue(1)),
+    autocomplete: async (ctx, f) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/admin')
+      const typed = f.value.toLowerCase()
+      if (f.name === 'what') return r.giftables.filter((g: any) => g.name.toLowerCase().includes(typed)).slice(0, 25).map((g: any) => choice(g.name, g.key))
+      return r.players.filter((p: any) => p.name.toLowerCase().includes(typed)).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.hp}/${p.max_hp} hp${p.is_bot ? ' (bot)' : ''}`, p.name))
+    },
+    run: async (ctx, o) => {
+      if (o.action === 'give' && !o.what) return ok('Say what to give with the `what` option.')
+      const body = o.action === 'give' ? { player: o.player, what: o.what, amount: o.amount ?? 1 } : { player: o.player }
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/admin/${o.action}`, body)
+      return ok(`✅ ${esc(r.message)}`)
+    },
+  },
 ]
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))

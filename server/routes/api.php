@@ -31,6 +31,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('inventory/{item}/use', [V1\InventoryController::class, 'use'])->name('inventory.use');
         Route::post('inventory/{item}/salvage', [V1\InventoryController::class, 'salvage'])->name('inventory.salvage');
         Route::post('gear/unequip', [V1\InventoryController::class, 'unequip'])->name('gear.unequip');
+        Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
+            Route::get('/', [V1\AdminController::class, 'index'])->name('index');
+            Route::post('heal', [V1\AdminController::class, 'heal'])->name('heal');
+            Route::post('kill', [V1\AdminController::class, 'kill'])->name('kill');
+            Route::post('give', [V1\AdminController::class, 'give'])->name('give');
+        });
         Route::get('workshop', [V1\WorkshopController::class, 'index'])->name('workshop');
         Route::post('workshop/upgrade', [V1\WorkshopController::class, 'upgrade'])->name('workshop.upgrade');
 

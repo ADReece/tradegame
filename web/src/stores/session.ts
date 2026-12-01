@@ -3,7 +3,7 @@ import { ApiError, get, post } from '../api/client'
 import type { ActionResult, Character } from '../api/types'
 
 interface MeResponse {
-  user: { id: number; name: string; email: string | null; discord: { username: string; avatar: string | null } | null }
+  user: { id: number; name: string; email: string | null; is_admin: boolean; discord: { username: string; avatar: string | null } | null }
   character: Character
 }
 
