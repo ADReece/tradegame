@@ -1,12 +1,13 @@
 <script setup lang="ts">
+// Your bags (with the Forge), shown on the Character page below your worn gear.
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import Icon from '../components/Icon.vue'
-import ItemArt from '../components/ItemArt.vue'
-import ItemCard from '../components/ItemCard.vue'
-import ItemTag from '../components/ItemTag.vue'
-import BattleLog from '../components/BattleLog.vue'
-import CrateOpener from '../components/CrateOpener.vue'
+import Icon from './Icon.vue'
+import ItemArt from './ItemArt.vue'
+import ItemCard from './ItemCard.vue'
+import ItemTag from './ItemTag.vue'
+import BattleLog from './BattleLog.vue'
+import CrateOpener from './CrateOpener.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
@@ -59,17 +60,19 @@ async function refreshAfterOpen() {
 }
 
 watch(tab, (t) => {
-  router.replace({ query: t === 'all' ? {} : { tab: t } })
+  router.replace({ query: t === 'all' ? {} : { tab: t }, hash: '#bags' })
   if (t === 'forge' && !forge.value) loadForge()
 })
 onMounted(() => {
   load()
   if (tab.value === 'forge') loadForge()
 })
+// The Character page reloads the bags after taking gear off.
+defineExpose({ load })
 </script>
 
 <template>
-  <div class="card-head"><h1>Inventory</h1><span class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span></div>
+  <div id="bags" class="card-head bags-head"><h2>Bags</h2><span class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span></div>
   <div class="tabs">
     <a v-for="[k, l] in [['all', 'Everything'], ['gear', 'Gear'], ['use', 'Potions'], ['crates', 'Crates and keys'], ['forge', 'Forge']]" :key="k" href="#" :class="{ active: tab === k }" @click.prevent="tab = k as Tab">{{ l }}</a>
   </div>

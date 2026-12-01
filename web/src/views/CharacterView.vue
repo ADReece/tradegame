@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import ItemCard from '../components/ItemCard.vue'
+import InventoryPanel from '../components/InventoryPanel.vue'
 import { post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
@@ -13,7 +14,10 @@ const { busy, run } = useAction()
 const c = computed(() => session.character)
 const slots: readonly GearSlot[] = GEAR_SLOTS
 
-const unequip = (slot: GearSlot) => run(() => post<ActionResult>('/gear/unequip', { slot }))
+const bags = ref<InstanceType<typeof InventoryPanel> | null>(null)
+async function unequip(slot: GearSlot) {
+  if (await run(() => post<ActionResult>('/gear/unequip', { slot }))) bags.value?.load()
+}
 </script>
 
 <template>
@@ -48,5 +52,6 @@ const unequip = (slot: GearSlot) => run(() => post<ActionResult>('/gear/unequip'
         <div v-else class="card item-card slot-empty"><div class="muted small">{{ slotLabel(s) }}</div><div class="muted">Empty</div></div>
       </template>
     </div>
+    <InventoryPanel ref="bags" />
   </template>
 </template>

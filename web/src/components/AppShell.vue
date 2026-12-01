@@ -23,11 +23,12 @@ const raidLive = ref(false)
 const tradesWaiting = ref(0)
 const partyWaiting = ref(0)
 
-// Playing the game at the top; shops, reference and account at the bottom.
-const nav = [
-  ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/party', 'Party', 'user'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
-  ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'],
-  ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour'], ['/pets', 'Pets', 'pet'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
+// Grouped by what you're doing; shops, reference and account at the bottom.
+// (Home is the logo.) Your bags are on the Character page.
+const sections = [
+  { title: 'Fight', links: [['/hunt', 'Hunt', 'sword'], ['/raids', 'Raids', 'boss'], ['/ranks', 'Blood Ranks', 'skull']] },
+  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/pets', 'Pets', 'pet'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
+  { title: 'Trading', links: [['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag']] },
 ] as const
 const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
@@ -106,9 +107,12 @@ async function logout() {
     </header>
 
     <nav v-if="session.signedIn" id="sidenav" class="sidenav">
-      <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: isActive(to) }">
-        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
-      </RouterLink>
+      <div v-for="sec in sections" :key="sec.title" class="nav-section">
+        <div class="nav-heading">{{ sec.title }}</div>
+        <RouterLink v-for="[to, label, ico] in sec.links" :key="to" :to="to" :class="{ active: isActive(to) }">
+          <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
+        </RouterLink>
+      </div>
       <div class="nav-bottom">
         <RouterLink v-for="[to, label, ico] in navBottom" :key="to" :to="to" :class="{ active: isActive(to) }"><Icon :name="ico" /><span>{{ label }}</span></RouterLink>
         <RouterLink v-if="session.user?.is_admin" to="/admin" :class="{ active: isActive('/admin') }"><span class="nav-glyph">★</span><span>Admin</span></RouterLink>
@@ -128,7 +132,7 @@ async function logout() {
 
     <nav v-if="session.signedIn" class="tabbar">
       <RouterLink to="/hunt"><Icon name="sword" /><span>Hunt</span></RouterLink>
-      <RouterLink to="/inventory"><Icon name="bag" /><span>Items</span></RouterLink>
+      <RouterLink to="/character#bags"><Icon name="bag" /><span>Items</span></RouterLink>
       <RouterLink to="/raids"><Icon name="boss" /><span>Raids</span></RouterLink>
       <RouterLink to="/ranks"><Icon name="skull" /><span>PvP</span></RouterLink>
       <button type="button" @click="navOpen = !navOpen"><Icon name="menu" /><span>More</span></button>
