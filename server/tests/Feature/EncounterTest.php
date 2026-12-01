@@ -96,6 +96,7 @@ class EncounterTest extends TestCase
         $e->fighters()->where('character_id', $finder->id)->update(['damage' => $enemy->hp - $e->hp]);
         $e->update(['is_public' => true]);
         $before = ['finder' => [$finder->fresh()->exp, $finder->fresh()->silver], 'helper' => [$helper->exp, $helper->silver]];
+        \Illuminate\Support\Facades\Event::fake([\App\Events\PlayerNotice::class]);
 
         $this->actingAsPlayer($helper)->postJson("/api/v1/encounters/{$e->id}/join")->assertOk();
         $win = $this->postJson('/api/v1/hunt/fight')->assertOk();
@@ -113,6 +114,9 @@ class EncounterTest extends TestCase
         $this->assertGreaterThan(0, $win->json('rewards.xp'));
         $this->assertTrue(ChatMessage::where('recipient_id', $finder->user_id)->where('body', 'like', '%fell to helper%You earned%')->exists());
         $this->assertNull($this->actingAsPlayer($finder)->getJson('/api/v1/hunt')->json('encounter'));
+        // The finder's hunt screen is told who won and what they earned (with item names to show).
+        \Illuminate\Support\Facades\Event::assertDispatched(\App\Events\PlayerNotice::class, fn ($n) => $n->user->is($finder->user) && $n->type === 'encounter'
+            && $n->data['event'] === 'won' && $n->data['by'] === 'helper' && $n->data['rewards']['silver'] > 0 && is_array($n->data['rewards']['item_names']));
     }
 
     public function test_a_helper_who_did_too_little_gets_nothing(): void

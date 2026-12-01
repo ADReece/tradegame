@@ -50,4 +50,9 @@ class Encounter extends Model
     {
         return $q->where('status', 'active')->where('expires_at', '>', now());
     }
+
+    public function killer(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Character::class, 'killer_id');
+    }
 }

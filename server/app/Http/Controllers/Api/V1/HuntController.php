@@ -18,7 +18,11 @@ class HuntController extends Controller
     /** The enemy you are facing, if any, with your odds. */
     public function show(Request $request): JsonResponse
     {
-        return $this->result($request, ['encounter' => $this->encounter($this->hunts->current($this->character($request)))]);
+        $c = $this->character($request);
+        $current = $this->hunts->current($c);
+
+        // 'ended': a fight of yours someone else just finished (for screens that missed the live update).
+        return $this->result($request, ['encounter' => $this->encounter($current), 'ended' => $current ? null : $this->hunts->recentlyEnded($c)]);
     }
 
     /** Search the wilds. Free; shows what you found and your odds. Searching again shows the same enemy. */
