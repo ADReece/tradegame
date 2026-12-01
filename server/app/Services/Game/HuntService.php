@@ -37,16 +37,58 @@ class HuntService
     public const SIMULATIONS = 200;
 
     /**
-     * Picks an enemy for a hunt at this level. The rarity roll caps how rare
-     * it can be: anything near your level up to that rarity may turn up.
+     * Picks an enemy for a hunt. The rarity roll caps how rare it can be:
+     * anything near your level up to that rarity may turn up. Given a
+     * character, it also makes sure they could win from full health: if the
+     * find would be hopeless (players who level faster than their gear and
+     * training), a weaker creature they can beat turns up instead.
      */
-    public function selectEnemy(int $level): Enemy
+    public function selectEnemy(Character|int $who): Enemy
     {
+        $level = $who instanceof Character ? $who->level : $who;
         [$lo, $hi] = Balance::huntLevelWindow($level);
         $rarity = $this->balance->rollHuntRarity();
-
-        return Enemy::where('is_boss', false)->whereBetween('level', [$lo, $hi])->where('rarity', '<=', $rarity)->inRandomOrder()->first()
+        $pick = Enemy::where('is_boss', false)->whereBetween('level', [$lo, $hi])->where('rarity', '<=', $rarity)->inRandomOrder()->first()
             ?? Enemy::where('is_boss', false)->orderByRaw('ABS(level - ?)', [$level])->orderBy('rarity')->firstOrFail();
+        if (! $who instanceof Character) {
+            return $pick;
+        }
+
+        $me = $who->combatant();
+        $me = new \App\Game\Combatant($me->name, $me->level, $me->atk, $me->def, $me->maxHp, $me->maxHp, $me->effects);
+        $floor = config('game.hunt.min_win_pct');
+        if ($this->winPct($me, $pick) >= $floor) {
+            return $pick;
+        }
+
+        // Find the highest level of common creature they can still beat (win odds fall as level rises).
+        $levels = Enemy::where('is_boss', false)->where('rarity', 1)->where('level', '<=', $pick->level)->distinct()->orderBy('level')->pluck('level')->all();
+        $best = 0;
+        for ($a = 0, $b = count($levels) - 1; $a <= $b;) {
+            $mid = intdiv($a + $b, 2);
+            $toughest = Enemy::where('is_boss', false)->where('rarity', 1)->where('level', $levels[$mid])->orderByDesc('hp')->orderByDesc('atk')->first();
+            if ($this->winPct($me, $toughest) >= $floor) {
+                $best = $mid;
+                $a = $mid + 1;
+            } else {
+                $b = $mid - 1;
+            }
+        }
+        $top = $levels[$best] ?? 1;
+
+        return Enemy::where('is_boss', false)->where('rarity', 1)->whereBetween('level', [max(1, $top - 2), $top])->inRandomOrder()->first() ?? $pick;
+    }
+
+    /** Rough chance (%) that $me wins against $enemy, by quick simulation. */
+    private function winPct(\App\Game\Combatant $me, Enemy $enemy): int
+    {
+        $n = config('game.hunt.check_fights');
+        $wins = 0;
+        for ($i = 0; $i < $n; $i++) {
+            $wins += $this->battle(clone $me, $enemy->combatant(), $enemy->name)['outcome'] === 'win' ? 1 : 0;
+        }
+
+        return (int) round($wins * 100 / $n);
     }
 
     /** Why $c cannot start a fight right now, or null. */
@@ -89,7 +131,7 @@ class HuntService
                 if ($why = $this->cannotFight($c)) {
                     throw new GameException($why);
                 }
-                $enemy = $this->selectEnemy($c->level);
+                $enemy = $this->selectEnemy($c);
                 $e = Encounter::create(['enemy_id' => $enemy->id, 'finder_id' => $c->id, 'hp' => $enemy->hp, 'max_hp' => $enemy->hp, 'expires_at' => $this->minutes()]);
                 $e->fighters()->create(['character_id' => $c->id]);
                 $c->encounter_id = $e->id;

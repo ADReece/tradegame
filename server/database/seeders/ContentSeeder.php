@@ -49,7 +49,7 @@ class ContentSeeder extends Seeder
         };
 
         $enemy = function (string $name, int $level, int $rarity, string $zone, bool $boss = false, int $bonusXp = 0): void {
-            Enemy::updateOrCreate(['name' => $name], Balance::enemyStats($level, $rarity) + [
+            Enemy::updateOrCreate(['name' => $name], Balance::enemyStats($level, $rarity, $boss) + [
                 'level' => $level, 'rarity' => $rarity, 'zone' => $zone, 'is_boss' => $boss, 'bonus_xp' => $bonusXp,
             ]);
             $this->enemies++;

@@ -30,15 +30,21 @@ final class Balance
         return (int) round((12 * $level + $this->rng->int(0, 6 * $level) + 5) * self::rarityMult($rarity));
     }
 
-    /** @return array{hp:int,atk:int,def:int} */
-    public static function enemyStats(int $level, int $rarity): array
+    /**
+     * Stats for an enemy. Raid bosses keep the original, steeper curve; hunt
+     * creatures use the gentler one in config('game.enemy_curve').
+     *
+     * @return array{hp:int,atk:int,def:int}
+     */
+    public static function enemyStats(int $level, int $rarity, bool $boss = false): array
     {
         $m = self::rarityMult($rarity);
+        $c = $boss ? ['hp_base' => 15, 'hp_per_level' => 9, 'hp_quad' => 0.08, 'atk_per_level' => 1.5, 'atk_rarity' => 0.35, 'def_per_level' => 1.2] : config('game.enemy_curve');
 
         return [
-            'hp' => (int) max(10, round((15 + 9 * $level + 0.08 * $level * $level) * $m)),
-            'atk' => (int) max(1, round(1.5 * $level * (1 + ($m - 1) * 0.35))),
-            'def' => (int) max(1, round(1.2 * $level)),
+            'hp' => (int) max(10, round(($c['hp_base'] + $c['hp_per_level'] * $level + $c['hp_quad'] * $level * $level) * $m)),
+            'atk' => (int) max(1, round($c['atk_per_level'] * $level * (1 + ($m - 1) * $c['atk_rarity']))),
+            'def' => (int) max(1, round($c['def_per_level'] * $level)),
         ];
     }
 

@@ -71,4 +71,37 @@ class HuntTest extends TestCase
             $this->assertSame(1, $hunts->selectEnemy(2)->rarity);
         }
     }
+
+    public function test_a_character_who_outlevels_their_gear_still_finds_creatures_they_can_beat(): void
+    {
+        // Level 40 with no training and only starter gear: everything in their level window is hopeless.
+        $c = $this->player(['level' => 40, 'hp' => 1])->fresh(['equipped.item', 'user']);
+        $hunts = $this->app->make(HuntService::class);
+        $winPct = new \ReflectionMethod($hunts, 'winPct');
+        $me = $c->combatant();
+        $full = new \App\Game\Combatant($me->name, $me->level, $me->atk, $me->def, $me->maxHp, $me->maxHp, $me->effects);
+        [$lo] = \App\Game\Balance::huntLevelWindow(40);
+        $this->assertLessThan(25, $winPct->invoke($hunts, $full, Enemy::where('is_boss', false)->where('rarity', 1)->where('level', $lo)->orderByDesc('hp')->first()), 'fixture: the window is too strong');
+
+        for ($i = 0; $i < 10; $i++) {
+            $e = $hunts->selectEnemy($c);
+            $this->assertLessThan($lo, $e->level);
+            $this->assertGreaterThanOrEqual(20, $winPct->invoke($hunts, $full, $e), "{$e->name} (L{$e->level}) should be beatable from full health");
+        }
+    }
+
+    public function test_well_matched_characters_hunt_in_their_level_window(): void
+    {
+        $c = $this->player(['level' => 10, 'atk' => 12, 'def' => 12, 'max_hp' => 200, 'hp' => 200])->fresh(['equipped.item', 'user']);
+        $hunts = $this->app->make(HuntService::class);
+        [$lo, $hi] = \App\Game\Balance::huntLevelWindow(10);
+        $commons = 0;
+        for ($i = 0; $i < 20; $i++) {
+            $e = $hunts->selectEnemy($c);
+            if ($e->level >= $lo && $e->level <= $hi) {
+                $commons++;
+            }
+        }
+        $this->assertGreaterThanOrEqual(15, $commons, 'most finds stay in the normal window');
+    }
 }
