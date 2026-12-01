@@ -33,6 +33,16 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('hunt/search', [V1\HuntController::class, 'search'])->name('hunt.search');
         Route::post('hunt/fight', [V1\HuntController::class, 'fight'])->name('hunt.fight');
         Route::post('hunt/flee', [V1\HuntController::class, 'flee'])->name('hunt.flee');
+        Route::post('hunt/help', [V1\HuntController::class, 'help'])->name('hunt.help');
+        Route::get('encounters', [V1\HuntController::class, 'joinable'])->name('encounters');
+        Route::post('encounters/{encounter}/join', [V1\HuntController::class, 'join'])->whereNumber('encounter')->name('encounters.join');
+
+        Route::get('party', [V1\PartyController::class, 'show'])->name('party');
+        Route::post('party/invite', [V1\PartyController::class, 'invite'])->name('party.invite');
+        Route::post('party/invites/{invite}/accept', [V1\PartyController::class, 'accept'])->whereNumber('invite')->name('party.accept');
+        Route::post('party/invites/{invite}/decline', [V1\PartyController::class, 'decline'])->whereNumber('invite')->name('party.decline');
+        Route::post('party/leave', [V1\PartyController::class, 'leave'])->name('party.leave');
+        Route::post('party/kick', [V1\PartyController::class, 'kick'])->name('party.kick');
 
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
         Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');

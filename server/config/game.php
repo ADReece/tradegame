@@ -42,6 +42,23 @@ return [
         'raid' => 25,
     ],
 
+    // Hunting encounters: a wounded enemy waits this long after the last fight,
+    // and others can join (party members always; anyone after a call for help).
+    'encounters' => [
+        'minutes' => 30,
+        'max_fighters' => 5,
+        // Helpers must deal this share of its health to earn a reward.
+        'min_damage_pct' => 10,
+    ],
+
+    // Parties share experience: when one member wins a hunt, every other member
+    // gets this share of the experience they earned.
+    'party' => [
+        'max_size' => 5,
+        'xp_share_pct' => 60,
+        'invite_hours' => 1,
+    ],
+
     'regen' => [
         'hp_pct_per_minute' => 10,
         'energy_per_minute' => 3,

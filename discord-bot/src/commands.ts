@@ -2,7 +2,7 @@
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, huntEmbed, itemLine, n, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
+import { characterEmbed, crateEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, fightsEmbed, huntEmbed, itemLine, n, partyEmbed, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -42,29 +42,62 @@ const filterItems = <T extends { item: any }>(items: T[], typed: string, pred: (
 
 // ---------------------------------------------------------------------------
 
-/** Search the wilds: shows what you found and your odds, with Fight and Flee. */
+/** Fight / Call for help / Flee for the encounter you are in. */
+function encounterButtons(e: any) {
+  const together = (e.fighters?.length ?? 1) > 1
+  const wounded = e.hp !== undefined && e.hp < e.max_hp
+  return row(
+    button('hunt:fight', `${wounded ? 'Fight on' : 'Fight'} (${e.energy.win}–${e.energy.loss} energy)`, e.odds.win < 35 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(!e.can_fight),
+    ...(e.can_call_help ? [button('hunt:help', 'Call for help', ButtonStyle.Secondary)] : []),
+    button('hunt:flee', `${together ? 'Leave' : 'Flee'} (${e.energy.flee} energy)`, ButtonStyle.Secondary),
+  )
+}
+
+/** Search the wilds: shows what you found (or the fight you are in) and your odds. */
 const hunt: Handler = async (ctx) => {
   const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/search')
-  const e = r.encounter
-  return {
-    embeds: [encounterEmbed(r)],
-    components: [row(
-      button('hunt:fight', `Fight (${e.energy.win}–${e.energy.loss} energy)`, e.odds.win < 35 ? ButtonStyle.Danger : ButtonStyle.Primary).setDisabled(!e.can_fight),
-      button('hunt:flee', `Flee (${e.energy.flee} energy)`, ButtonStyle.Secondary),
-    )],
-    ephemeral: true,
-  }
+  return { embeds: [encounterEmbed(r)], components: [encounterButtons(r.encounter)], ephemeral: true }
 }
 
 const huntFight = async (ctx: Ctx): Promise<Reply> => {
   const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/fight')
-  return { embeds: [huntEmbed(r)], components: [row(button('hunt', 'Search again'))], ephemeral: true }
+  // A wounded enemy waits for you: offer to fight on or call for help.
+  return { embeds: [huntEmbed(r)], components: [r.encounter ? encounterButtons(r.encounter) : row(button('hunt', 'Search again'), button('fights', 'Fights to join', ButtonStyle.Secondary))], ephemeral: true }
 }
 
 const huntFlee = async (ctx: Ctx): Promise<Reply> => {
   const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/flee')
   return { content: `You slip away from the ${esc(r.fled.name)}. ⚡ ${r.character.energy}/${r.character.max_energy}`, embeds: [], components: [row(button('hunt', 'Search again'))], ephemeral: true }
 }
+
+const huntHelp = async (ctx: Ctx): Promise<Reply> => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', '/hunt/help')
+  return { content: '📯 Your call for help rings out in world chat. Anyone can join now.', embeds: [encounterEmbed(r)], components: [encounterButtons(r.encounter)], ephemeral: true }
+}
+
+/** Fights you can join, each with a Join button. */
+const fights = async (ctx: Ctx): Promise<Reply> => {
+  const list = (await ctx.api.call(ctx.discordId, 'GET', '/encounters')).encounters
+  const top = list.slice(0, 5)
+  return {
+    embeds: [fightsEmbed(list)],
+    components: top.length ? [row(...top.map((e: any) => button(`join:${e.id}`, `Join: ${e.enemy.name}`.slice(0, 80), ButtonStyle.Danger)))] : [],
+    ephemeral: true,
+  }
+}
+
+const joinFight = async (ctx: Ctx, id: number): Promise<Reply> => {
+  const r = await ctx.api.call(ctx.discordId, 'POST', `/encounters/${id}/join`)
+  return { embeds: [encounterEmbed(r)], components: [encounterButtons(r.encounter)], ephemeral: true }
+}
+
+/** Your party with Accept/Decline for invites waiting for you. */
+const partyReply = (v: any, content?: string): Reply => ({
+  content,
+  embeds: [partyEmbed(v)],
+  components: v.invites.slice(0, 2).map((i: any) => row(button(`party:accept:${i.id}`, `Join ${i.from}'s party`.slice(0, 80)), button(`party:decline:${i.id}`, 'Decline', ButtonStyle.Secondary))),
+  ephemeral: true,
+})
 
 const strike = async (ctx: Ctx, raidId: number): Promise<Reply> => {
   const r = await ctx.api.call(ctx.discordId, 'POST', `/raids/${raidId}/strike`)
@@ -116,6 +149,27 @@ export const commands: Command[] = [
   {
     data: new SlashCommandBuilder().setName('hunt').setDescription('Search the wilds: see what you find and your odds, then fight or flee'),
     run: hunt,
+  },
+  {
+    data: new SlashCommandBuilder().setName('fights').setDescription("Fights you can join: your party's, and anyone who called for help"),
+    run: async (ctx) => fights(ctx),
+  },
+  {
+    data: new SlashCommandBuilder().setName('party').setDescription('Your party: members share 60% of the experience from each other\'s hunts')
+      .addStringOption((o) => o.setName('action').setDescription('What to do (default: show your party)').addChoices({ name: 'Show', value: 'show' }, { name: 'Invite a player', value: 'invite' }, { name: 'Leave', value: 'leave' }, { name: 'Remove a player (leader)', value: 'kick' }))
+      .addStringOption((o) => o.setName('player').setDescription('Who to invite or remove').setAutocomplete(true)),
+    autocomplete: async (ctx, f) => {
+      const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
+      return r.players.filter((p: any) => !p.is_bot && !p.is_me && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level}`, p.name))
+    },
+    run: async (ctx, o) => {
+      const action = String(o.action ?? 'show')
+      if ((action === 'invite' || action === 'kick') && !o.player) return ok('Pick a player too.')
+      if (action === 'invite') return partyReply(await ctx.api.call(ctx.discordId, 'POST', '/party/invite', { name: o.player }), `Invite sent to **${esc(String(o.player))}**.`)
+      if (action === 'kick') return partyReply(await ctx.api.call(ctx.discordId, 'POST', '/party/kick', { name: o.player }), `**${esc(String(o.player))}** was removed.`)
+      if (action === 'leave') return partyReply(await ctx.api.call(ctx.discordId, 'POST', '/party/leave'), 'You left the party.')
+      return partyReply(await ctx.api.call(ctx.discordId, 'GET', '/party'))
+    },
   },
   {
     data: new SlashCommandBuilder().setName('daily').setDescription('Claim your daily gold and silver'),
@@ -385,11 +439,17 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "strike:<raid id>", "preview:<player name>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
+/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "hunt:help", "fights", "join:<encounter id>", "party:<accept|decline>:<id>", "strike:<raid id>", "preview:<player name>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
   if (customId === 'hunt:fight') return huntFight(ctx)
   if (customId === 'hunt:flee') return huntFlee(ctx)
+  if (customId === 'hunt:help') return huntHelp(ctx)
+  if (customId === 'fights') return fights(ctx)
+  const j = customId.match(/^join:(\d+)$/)
+  if (j) return joinFight(ctx, Number(j[1]))
+  const pi = customId.match(/^party:(accept|decline):(\d+)$/)
+  if (pi) return partyReply(await ctx.api.call(ctx.discordId, 'POST', `/party/invites/${pi[2]}/${pi[1]}`), pi[1] === 'accept' ? 'You joined the party.' : 'Invite declined.')
   const m = customId.match(/^strike:(\d+)$/)
   if (m) return strike(ctx, Number(m[1]))
   const s = customId.match(/^preview:([A-Za-z0-9_]{3,16})$/)

@@ -37,7 +37,29 @@ class HuntController extends Controller
             'enemy' => new EnemyResource($r['enemy']),
             'rounds' => $r['rounds'],
             'rewards' => $r['rewards'],
+            // Still standing (wounded) after a loss or escape; null once it falls.
+            'encounter' => $this->encounter($r['encounter']),
         ], $r['log']);
+    }
+
+    /** Fights you can join: ones your party is in, and calls for help. */
+    public function joinable(Request $request): JsonResponse
+    {
+        return response()->json(['encounters' => $this->hunts->joinable($this->character($request))]);
+    }
+
+    /** Join someone else's fight. */
+    public function join(Request $request, int $encounter): JsonResponse
+    {
+        return $this->result($request, ['encounter' => $this->encounter($this->hunts->join($this->character($request), $encounter))]);
+    }
+
+    /** Open your fight to everyone and announce it in world chat. */
+    public function help(Request $request): JsonResponse
+    {
+        $this->hunts->callForHelp($this->character($request));
+
+        return $this->result($request, ['encounter' => $this->encounter($this->hunts->current($this->character($request)))]);
     }
 
     /** Walk away from the enemy you found (costs a little energy). */

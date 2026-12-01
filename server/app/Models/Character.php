@@ -29,6 +29,7 @@ class Character extends Model
             'regen_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'daily_claimed_on' => 'date',
+            'party_joined_at' => 'datetime',
         ];
     }
 
@@ -45,6 +46,16 @@ class Character extends Model
     public function equipped(): HasMany
     {
         return $this->hasMany(EquippedItem::class);
+    }
+
+    public function encounter(): BelongsTo
+    {
+        return $this->belongsTo(Encounter::class);
+    }
+
+    public function party(): BelongsTo
+    {
+        return $this->belongsTo(Party::class);
     }
 
     public function name(): string

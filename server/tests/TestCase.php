@@ -39,6 +39,16 @@ abstract class TestCase extends BaseTestCase
         return $this;
     }
 
+    /** Puts $c in an encounter with $enemy, optionally already wounded. */
+    protected function face(Character $c, \App\Models\Enemy $enemy, ?int $hp = null): \App\Models\Encounter
+    {
+        $e = \App\Models\Encounter::create(['enemy_id' => $enemy->id, 'finder_id' => $c->id, 'hp' => $hp ?? $enemy->hp, 'max_hp' => $enemy->hp, 'expires_at' => now()->addMinutes(30)]);
+        $e->fighters()->create(['character_id' => $c->id]);
+        $c->forceFill(['encounter_id' => $e->id])->save();
+
+        return $e;
+    }
+
     protected function give(Character $c, string $key, int $qty = 1): Item
     {
         $item = Item::byKey($key) ?? Item::where('name', $key)->firstOrFail();

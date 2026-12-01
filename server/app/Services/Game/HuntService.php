@@ -9,7 +9,12 @@ use App\Game\Combatant;
 use App\Game\GameException;
 use App\Models\Character;
 use App\Models\Enemy;
+use App\Models\Encounter;
+use App\Models\EncounterFighter;
 use App\Models\Item;
+use App\Enums\Rarity;
+use App\Events\PlayerNotice;
+use Illuminate\Support\Facades\RateLimiter;
 
 class HuntService
 {
@@ -17,6 +22,8 @@ class HuntService
         private readonly Balance $balance,
         private readonly CharacterService $characters,
         private readonly InventoryService $inventory,
+        private readonly ChatService $chat,
+        private readonly PartyService $parties,
     ) {}
 
     public function energyCost(array $effects, bool $won): int
@@ -55,76 +62,244 @@ class HuntService
         return null;
     }
 
+    /** The fight $c is in right now, if it is still going. */
+    public function active(Character $c): ?Encounter
+    {
+        $e = $c->encounter_id ? Encounter::find($c->encounter_id) : null;
+
+        return $e?->isLive() ? $e : null;
+    }
+
+    private function minutes(): \Illuminate\Support\Carbon
+    {
+        return now()->addMinutes(config('game.encounters.minutes'));
+    }
+
     /**
      * Searches the wilds. Finding something is free; you then choose to fight
-     * it or flee. Searching again shows the same enemy until you do.
+     * it or flee. Searching again shows the same enemy (or the fight you
+     * joined) until it is over.
      */
     public function search(Character $character): array
     {
         return $this->characters->locked($character, function (Character $c) {
             $this->characters->regen($c);
-            if (! $c->hunt_enemy_id || ! Enemy::whereKey($c->hunt_enemy_id)->exists()) {
+            $e = $this->active($c);
+            if (! $e) {
                 if ($why = $this->cannotFight($c)) {
                     throw new GameException($why);
                 }
-                $c->hunt_enemy_id = $this->selectEnemy($c->level)->id;
+                $enemy = $this->selectEnemy($c->level);
+                $e = Encounter::create(['enemy_id' => $enemy->id, 'finder_id' => $c->id, 'hp' => $enemy->hp, 'max_hp' => $enemy->hp, 'expires_at' => $this->minutes()]);
+                $e->fighters()->create(['character_id' => $c->id]);
+                $c->encounter_id = $e->id;
                 $c->save();
             }
 
-            return $this->encounter($c);
+            return $this->view($c, $e);
         });
     }
 
-    /** The enemy you are facing with your odds against it, or null. */
+    /** The fight you are in with your odds, or null. */
     public function current(Character $character): ?array
     {
         $c = $this->characters->refresh($character);
+        $e = $this->active($c);
 
-        return $c->hunt_enemy_id && Enemy::whereKey($c->hunt_enemy_id)->exists() ? $this->encounter($c) : null;
+        return $e ? $this->view($c, $e) : null;
     }
 
-    private function encounter(Character $c): array
+    /** A fight as $c sees it: the enemy's health, who is fighting, and $c's odds. */
+    public function view(Character $c, Encounter $e): array
     {
-        $enemy = Enemy::findOrFail($c->hunt_enemy_id);
+        $enemy = $e->enemy;
         $me = $c->combatant();
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
         for ($i = 0; $i < self::SIMULATIONS; $i++) {
-            $r = $this->battle(clone $me, $enemy->combatant(), $enemy->name);
+            $r = $this->battle(clone $me, $enemy->combatant($e->hp), $enemy->name);
             $counts[$r['outcome']]++;
             $rounds += $r['rounds'];
         }
         $pct = fn (int $n) => (int) round($n * 100 / self::SIMULATIONS);
+        $fighters = $this->fighters($e, $c);
+        $inIt = $fighters->contains('is_you', true);
 
         return [
+            'id' => $e->id,
             'enemy' => $enemy,
+            'hp' => (int) $e->hp,
+            'max_hp' => (int) $e->max_hp,
+            'fighters' => $fighters,
+            'is_public' => $e->is_public,
+            'expires_at' => $e->expires_at->toIso8601String(),
+            'can_call_help' => $inIt && ! $e->is_public,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::SIMULATIONS, 1), 'simulations' => self::SIMULATIONS],
             'energy' => ['win' => $this->energyCost($me->effects, true), 'loss' => $this->energyCost($me->effects, false), 'draw' => config('game.energy.search'), 'flee' => config('game.energy.search')],
-            'can_fight' => $this->cannotFight($c) === null,
-            'reason' => $this->cannotFight($c),
+            'can_fight' => $inIt && $this->cannotFight($c) === null,
+            'reason' => $inIt ? $this->cannotFight($c) : 'Join the fight first.',
         ];
     }
 
-    /** Walks away from the enemy you found, for a little energy. */
+    private function fighters(Encounter $e, ?Character $viewer = null): \Illuminate\Support\Collection
+    {
+        return $e->present()->with('character.user', 'character.equipped.item')->orderBy('id')->get()->map(fn (EncounterFighter $f) => [
+            'name' => $f->character->name(),
+            'level' => $f->character->level,
+            'hp' => $f->character->hp,
+            'max_hp' => $f->character->effectiveMaxHp(),
+            'damage' => (int) $f->damage,
+            'is_finder' => $f->character_id === $e->finder_id,
+            'is_you' => $f->character_id === $viewer?->id,
+        ])->values();
+    }
+
+    /** A short summary of a fight for lists and live updates. */
+    public function summary(Encounter $e): array
+    {
+        $e->loadMissing('enemy', 'finder.user');
+
+        return [
+            'id' => $e->id,
+            'enemy' => ['id' => $e->enemy->id, 'name' => $e->enemy->name, 'level' => $e->enemy->level, 'rarity' => $e->enemy->rarity, 'rarity_name' => Rarity::from($e->enemy->rarity)->label()],
+            'hp' => (int) $e->hp,
+            'max_hp' => (int) $e->max_hp,
+            'finder' => $e->finder?->name(),
+            'fighters' => $e->present()->with('character.user')->get()->map(fn (EncounterFighter $f) => $f->character->name())->values(),
+            'is_public' => $e->is_public,
+            'status' => $e->status,
+            'expires_at' => $e->expires_at->toIso8601String(),
+        ];
+    }
+
+    /** Fights $c can join: ones a party-mate is in, and calls for help. */
+    public function joinable(Character $c): array
+    {
+        $c->refresh();
+        $mates = $c->party_id ? Character::where('party_id', $c->party_id)->where('id', '<>', $c->id)->pluck('id') : collect();
+
+        return Encounter::live()->with('enemy', 'finder.user')->withCount('present')
+            ->where(fn ($q) => $q->where('is_public', true)->orWhereHas('present', fn ($f) => $f->whereIn('character_id', $mates)))
+            ->whereDoesntHave('present', fn ($f) => $f->where('character_id', $c->id))
+            ->latest('id')->limit(20)->get()
+            ->filter(fn (Encounter $e) => $e->present_count < config('game.encounters.max_fighters'))
+            ->map(fn (Encounter $e) => $this->summary($e) + ['party' => $mates->contains($e->finder_id) || $e->present()->whereIn('character_id', $mates)->exists()])
+            ->values()->all();
+    }
+
+    /** Joins someone else's fight. */
+    public function join(Character $character, int $encounterId): array
+    {
+        $r = $this->characters->locked($character, function (Character $c) use ($encounterId) {
+            $this->characters->regen($c);
+            if ($this->active($c)?->id === $encounterId) {
+                return [$c, Encounter::find($encounterId), false];
+            }
+            if ($this->active($c)) {
+                throw new GameException('You are already in a fight. Finish it or flee first.');
+            }
+            $e = Encounter::lockForUpdate()->find($encounterId);
+            if (! $e || ! $e->isLive()) {
+                throw new GameException('That fight is over.');
+            }
+            $mates = $c->party_id ? Character::where('party_id', $c->party_id)->pluck('id') : collect();
+            if (! $e->is_public && ! $e->present()->whereIn('character_id', $mates)->exists()) {
+                throw new GameException('You can join fights your party is in, or ones someone has called for help with.');
+            }
+            if ($e->present()->count() >= config('game.encounters.max_fighters')) {
+                throw new GameException('That fight is full.');
+            }
+            $f = $e->fighters()->firstOrNew(['character_id' => $c->id]);
+            $f->left_at = null;
+            $f->save();
+            $e->update(['expires_at' => $this->minutes()]);
+            $c->encounter_id = $e->id;
+            $c->last_seen_at = now();
+            $c->save();
+
+            return [$c, $e, true];
+        });
+        [$c, $e, $joined] = $r;
+        if ($joined) {
+            $this->tellFighters($e, $c, 'joined');
+            if ($e->finder_id !== $c->id && ($finder = $e->finder()->with('user')->first()) && $e->present()->where('character_id', $finder->id)->exists()) {
+                $this->chat->notify($finder->user, "{$c->name()} joined your fight against the {$e->enemy->name}!");
+            }
+        }
+
+        return $this->view($c->fresh(), $e->fresh());
+    }
+
+    /**
+     * Opens your fight to everyone and announces it in world chat. Party
+     * members can always join; this brings in anyone else.
+     */
+    public function callForHelp(Character $character): Encounter
+    {
+        $key = 'hunt-help:'.$character->id;
+        if (RateLimiter::tooManyAttempts($key, 1)) {
+            throw new GameException('You called for help a moment ago. Give them a minute to arrive.');
+        }
+        $e = $this->characters->locked($character, function (Character $c) {
+            $e = $this->active($c) ?? throw new GameException('You are not facing anything. Search the wilds first.');
+            if ($e->is_public) {
+                throw new GameException('You have already called for help with this fight.');
+            }
+            $e->update(['is_public' => true, 'expires_at' => $this->minutes()]);
+
+            return $e;
+        });
+        RateLimiter::hit($key, 120);
+        $enemy = $e->enemy;
+        $rarity = Rarity::from($enemy->rarity)->label();
+        $left = (int) floor($e->hp * 100 / max(1, $e->max_hp));
+        $user = $character->user()->first();
+        $this->chat->system("📯 {$user->name} calls for help against ".CrateService::article($rarity)." {$rarity} {$enemy->name} (level {$enemy->level}, {$left}% health left)! Join from the Hunt page.", null, $user);
+        $this->tellFighters($e, $character, 'help');
+
+        return $e;
+    }
+
+    /** Leaves the fight, for a little energy. The enemy stays for anyone still in it. */
     public function flee(Character $character): Enemy
     {
-        return $this->characters->locked($character, function (Character $c) {
+        $e = $this->characters->locked($character, function (Character $c) {
             $this->characters->regen($c);
-            $enemy = $c->hunt_enemy_id ? Enemy::find($c->hunt_enemy_id) : null;
-            if (! $enemy) {
-                throw new GameException('You are not facing anything. Search the wilds first.');
-            }
+            $e = $this->active($c) ?? throw new GameException('You are not facing anything. Search the wilds first.');
             $cost = config('game.energy.search');
             if ($c->energy < $cost) {
                 throw new GameException("You need $cost energy to slip away. Rest a while or drink an energy potion.");
             }
             $c->energy -= $cost;
-            $c->hunt_enemy_id = null;
-            $c->last_seen_at = now();
-            $c->save();
+            $this->leave($c, $e);
 
-            return $enemy;
+            return $e;
         });
+        $this->tellFighters($e, $character, 'left');
+
+        return $e->enemy;
+    }
+
+    /** Takes $c out of $e (inside their lock); the last one out ends it. */
+    private function leave(Character $c, Encounter $e): void
+    {
+        $e->fighters()->where('character_id', $c->id)->update(['left_at' => now()]);
+        if (! $e->present()->exists()) {
+            $e->update(['status' => 'gone']);
+        }
+        $c->encounter_id = null;
+        $c->last_seen_at = now();
+        $c->save();
+    }
+
+    /** Lets everyone else in the fight know something happened. */
+    private function tellFighters(Encounter $e, Character $by, string $what, array $extra = []): void
+    {
+        $summary = $this->summary($e->fresh());
+        $ids = $e->present()->where('character_id', '<>', $by->id)->pluck('character_id');
+        foreach (Character::with('user')->whereIn('id', $ids)->get() as $f) {
+            event(new PlayerNotice($f->user, 'encounter', ['event' => $what, 'by' => $by->name(), 'encounter' => $summary] + $extra));
+        }
     }
 
     /**
@@ -162,68 +337,171 @@ class HuntService
     }
 
     /**
-     * Fights the enemy you found with search(). Returns the outcome, the
-     * enemy, rewards and the round-by-round log.
+     * Fights the enemy in your encounter, picking up from whatever health it
+     * has left. If it survives it waits, wounded, for you or your allies. When
+     * it falls, everyone who did their share is rewarded and party-mates get
+     * shared experience.
      */
     public function fight(Character $character): array
     {
-        return $this->characters->locked($character, function (Character $c) {
+        $r = $this->characters->locked($character, function (Character $c) {
             $this->characters->regen($c);
-            $enemy = $c->hunt_enemy_id ? Enemy::find($c->hunt_enemy_id) : null;
-            if (! $enemy) {
-                throw new GameException('You are not facing anything. Search the wilds first.');
-            }
+            $e = $this->active($c) ?? throw new GameException('You are not facing anything. Search the wilds first.');
             if ($why = $this->cannotFight($c)) {
                 throw new GameException($why);
             }
+            $e = Encounter::lockForUpdate()->find($e->id);
+            if (! $e->isLive()) {
+                throw new GameException('That fight is over.');
+            }
+            $enemy = $e->enemy;
+            $fighter = $e->present()->where('character_id', $c->id)->firstOrFail();
 
             $me = $c->combatant();
-            $foe = $enemy->combatant();
+            $foe = $enemy->combatant((int) $e->hp);
             $log = new BattleLog;
-            $log->add('start', "You engage the {$enemy->name} (level {$enemy->level}, ".number_format($enemy->hp).' HP).', ['enemy_id' => $enemy->id]);
+            $log->add('start', $e->hp < $e->max_hp
+                ? "You engage the wounded {$enemy->name} (level {$enemy->level}, ".number_format($e->hp).' of '.number_format($e->max_hp).' HP left).'
+                : "You engage the {$enemy->name} (level {$enemy->level}, ".number_format($enemy->hp).' HP).', ['enemy_id' => $enemy->id]);
             ['outcome' => $outcome, 'rounds' => $round] = $this->battle($me, $foe, $enemy->name, $log);
 
+            $fighter->increment('damage', $e->hp - max(0, $foe->hp));
+            $fighter->increment('bouts');
+            $e->hp = max(0, $foe->hp);
             $c->hp = max(0, $me->hp);
-            $c->hunt_enemy_id = null;
             $rewards = ['silver' => 0, 'xp' => 0, 'items' => []];
+            $helpers = [];
 
             if ($outcome === 'win') {
+                $e->status = 'won';
+                $e->killer_id = $c->id;
+                $e->save();
                 $log->add('win', "Victory! You defeated the {$enemy->name} in $round ".($round === 1 ? 'round' : 'rounds').'.');
-                $silver = $this->balance->enemySilver($enemy->level, $enemy->rarity);
-                if ($this->balance->rng()->int(1, 100) === 100) {
-                    $silver *= 20;
-                    $log->add('jackpot', "Jackpot! The {$enemy->name} was carrying a fortune.");
-                }
-                $silver = (int) round($silver * (1 + $me->effect('silver_pct') / 100));
-                $xp = (int) round($enemy->xp() * (1 + $me->effect('xp_pct') / 100));
-                $c->silver += $silver;
-                $log->add('silver', number_format($silver).' silver gained.', ['silver' => $silver]);
-                $this->characters->addExp($c, $xp, $log);
-                $rewards = ['silver' => $silver, 'xp' => $xp, 'items' => $this->loot($c, $enemy, $me->effects, $log)];
+                [$shares, $pool] = $this->spoils($e, $c, $log);
+                $rewards = $this->reward($c, $enemy, $shares[$c->id] * $pool, $me->effects, $log);
+                unset($shares[$c->id]);
+                $helpers = ['shares' => $shares, 'pool' => $pool];
+                $c->encounter_id = null;
                 $c->energy = max(0, $c->energy - $this->energyCost($me->effects, true));
-            } elseif ($outcome === 'loss') {
-                $log->add('loss', "Defeat. The {$enemy->name} leaves you for dead. You limp away with nothing.");
-                $c->energy = max(0, $c->energy - $this->energyCost($me->effects, false));
             } else {
-                $log->add('draw', "The {$enemy->name} breaks off and escapes into the wilds.");
-                $c->energy = max(0, $c->energy - config('game.energy.search'));
+                $e->expires_at = $this->minutes();
+                $e->save();
+                $left = number_format($e->hp).' of '.number_format($e->max_hp).' HP';
+                if ($outcome === 'loss') {
+                    $log->add('loss', "Defeat. The {$enemy->name} leaves you for dead, but it is wounded ($left left). Heal up and fight on, or call for help.");
+                    $c->energy = max(0, $c->energy - $this->energyCost($me->effects, false));
+                } else {
+                    $log->add('draw', "The {$enemy->name} breaks off, wounded ($left left). It's still nearby.");
+                    $c->energy = max(0, $c->energy - config('game.energy.search'));
+                }
             }
             $c->last_seen_at = now();
             $c->save();
 
-            return ['outcome' => $outcome, 'enemy' => $enemy, 'rounds' => $round, 'rewards' => $rewards, 'log' => $log];
+            return ['outcome' => $outcome, 'enemy' => $enemy, 'rounds' => $round, 'rewards' => $rewards, 'log' => $log, 'encounter' => $e, 'helpers' => $helpers];
         });
+
+        $e = $r['encounter'];
+        if ($r['outcome'] === 'win') {
+            $earned = [$character->id => $r['rewards']['xp']];
+            foreach ($r['helpers']['shares'] as $id => $share) {
+                $earned[$id] = $this->rewardHelper($id, $e, $share * $r['helpers']['pool'], $character);
+            }
+            // Fighters who did too little to share the spoils.
+            foreach ($e->present()->whereNotIn('character_id', array_keys($earned))->with('character.user')->get() as $f) {
+                Character::whereKey($f->character_id)->where('encounter_id', $e->id)->update(['encounter_id' => null]);
+                $this->chat->notify($f->character->user, "The {$r['enemy']->name} fell to {$character->name()}'s blow, but you didn't do enough damage to share the spoils.");
+                event(new PlayerNotice($f->character->user, 'encounter', ['event' => 'won', 'by' => $character->name(), 'encounter' => $this->summary($e)]));
+            }
+            $earned = array_filter($earned);
+            $shared = $this->parties->shareXp($earned, $r['enemy']->name, $character->name());
+            if ($n = count(array_intersect_key($shared, array_flip(Character::where('party_id', $character->fresh()->party_id ?? 0)->pluck('id')->all())))) {
+                $r['log']->add('party', "Your party shares the experience: {$n} ".($n === 1 ? 'member gains' : 'members gain').' '.config('game.party.xp_share_pct').'% of it.');
+            }
+        } else {
+            $this->tellFighters($e, $character, $r['outcome'] === 'loss' ? 'fell' : 'hit');
+        }
+        unset($r['helpers']);
+        $r['encounter'] = $r['outcome'] === 'win' ? null : $this->view($character->fresh(), $e->fresh());
+
+        return $r;
     }
 
     /**
-     * Searches and fights straight away, whatever turns up. Used by bots and
-     * tests; players see what they found first.
+     * Who shares the spoils and how much silver there is. The killer and the
+     * finder always do; others must have dealt a fair share of its health.
+     * Silver is split by damage dealt.
+     *
+     * @return array{0: array<int,float>, 1: int} [character id => share, silver pool]
+     */
+    private function spoils(Encounter $e, Character $killer, BattleLog $log): array
+    {
+        $min = (int) ceil($e->max_hp * config('game.encounters.min_damage_pct') / 100);
+        $in = $e->present()->get()->filter(fn (EncounterFighter $f) => $f->character_id === $killer->id || $f->character_id === $e->finder_id || $f->damage >= $min);
+        $total = max(1, (int) $in->sum('damage'));
+        $shares = [];
+        foreach ($in as $f) {
+            $shares[$f->character_id] = $in->count() === 1 ? 1.0 : $f->damage / $total;
+        }
+        $enemy = $e->enemy;
+        $pool = $this->balance->enemySilver($enemy->level, $enemy->rarity);
+        if ($this->balance->rng()->int(1, 100) === 100) {
+            $pool *= 20;
+            $log->add('jackpot', "Jackpot! The {$enemy->name} was carrying a fortune.");
+        }
+        if (count($shares) > 1) {
+            $log->add('share', 'The spoils are shared between '.count($shares).' fighters. Silver is split by damage dealt; everyone gets full experience and their own loot.');
+        }
+
+        return [$shares, $pool];
+    }
+
+    /** Silver (scaled by bonuses), experience and a loot roll. Call inside the character's lock. */
+    private function reward(Character $c, Enemy $enemy, float $silver, array $effects, BattleLog $log): array
+    {
+        $silver = (int) round($silver * (1 + ($effects['silver_pct'] ?? 0) / 100));
+        $xp = (int) round($enemy->xp() * (1 + ($effects['xp_pct'] ?? 0) / 100));
+        $c->silver += $silver;
+        $log->add('silver', number_format($silver).' silver gained.', ['silver' => $silver]);
+        $this->characters->addExp($c, $xp, $log);
+
+        return ['silver' => $silver, 'xp' => $xp, 'items' => $this->loot($c, $enemy, $effects, $log)];
+    }
+
+    /** Rewards someone who helped bring the enemy down. Returns the experience they got. */
+    private function rewardHelper(int $id, Encounter $e, float $silver, Character $killer): int
+    {
+        $enemy = $e->enemy;
+        [$rewards, $user] = $this->characters->locked($id, function (Character $c) use ($e, $enemy, $silver) {
+            $log = new BattleLog;
+            $rewards = $this->reward($c, $enemy, $silver, $c->effects(), $log);
+            if ($c->encounter_id === $e->id) {
+                $c->encounter_id = null;
+            }
+            $c->save();
+
+            return [$rewards, $c->user];
+        });
+        $items = Item::whereIn('id', array_keys($rewards['items']))->pluck('name')->all();
+        $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.');
+        event(new PlayerNotice($user, 'encounter', ['event' => 'won', 'by' => $killer->name(), 'encounter' => $this->summary($e), 'rewards' => $rewards]));
+
+        return $rewards['xp'];
+    }
+
+    /**
+     * Searches and fights straight away, whatever turns up, then walks away
+     * if it survives. Used by bots and tests; players see what they found first.
      */
     public function hunt(Character $character): array
     {
         $this->search($character);
+        $r = $this->fight($character);
+        if ($r['outcome'] !== 'win') {
+            $this->characters->locked($character, fn (Character $c) => ($e = $this->active($c)) ? $this->leave($c, $e) : null);
+        }
 
-        return $this->fight($character);
+        return $r;
     }
 
     /** Rolls and grants loot after a win. Returns [item_id => qty]. */

@@ -1,38 +1,42 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import EnemyCard from '../components/EnemyCard.vue'
 import BattleLog from '../components/BattleLog.vue'
+import StatBar from '../components/StatBar.vue'
+import PlayerName from '../components/PlayerName.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n } from '../format'
-import type { ActionResult, Enemy } from '../api/types'
+import { onNotice, liveNotices } from '../notices'
+import { n, rarityClass, timeUntil } from '../format'
+import type { ActionResult, Encounter, EncounterSummary, Enemy } from '../api/types'
 
-interface Encounter {
-  enemy: Enemy
-  odds: { win: number; loss: number; draw: number; average_rounds: number; simulations: number }
-  energy: { win: number; loss: number; draw: number; flee: number }
-  can_fight: boolean
-  reason: string | null
-}
-interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; items: Record<string, number> } }
+interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; items: Record<string, number> }; encounter: Encounter | null }
 
 const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
 const found = ref<Encounter | null>(null)
 const last = ref<HuntResult | null>(null)
+const joinable = ref<EncounterSummary[]>([])
 const loaded = ref(false)
 
 const me = computed(() => session.character)
+const wounded = computed(() => !!found.value && found.value.hp < found.value.max_hp)
+const together = computed(() => (found.value?.fighters.length ?? 0) > 1)
 const verdict = computed(() => {
   const w = found.value?.odds.win ?? 0
-  return w >= 90 ? ['Easy prey', 'good'] : w >= 65 ? ['Good odds', 'good'] : w >= 35 ? ['Risky', 'warn'] : ['Too strong for you', 'bad']
+  return w >= 90 ? ['Easy prey', 'good'] : w >= 65 ? ['Good odds', 'good'] : w >= 35 ? ['Risky', 'warn'] : ['Too strong for you alone', 'bad']
 })
 const mark = (a: number, b: number) => (a > b ? 'better' : a < b ? 'worse' : '')
 
+async function refresh() {
+  const [h, j] = await Promise.all([get<{ encounter: Encounter | null }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  found.value = h.encounter
+  joinable.value = j.encounters
+}
 async function search() {
   const r = await run(() => post<ActionResult & { encounter: Encounter }>('/hunt/search'))
   if (r) {
@@ -44,19 +48,62 @@ async function fight() {
   const r = await run(() => post<HuntResult>('/hunt/fight'))
   if (r) {
     last.value = r
-    found.value = null
+    found.value = r.encounter
+    if (!r.encounter) loadJoinable()
   }
 }
 async function flee() {
   const r = await run(() => post<ActionResult & { fled: Enemy }>('/hunt/flee'))
   if (r) {
-    flash.show('info', `You slip away from the ${r.fled.name}.`)
+    flash.show('info', together.value ? `You leave the fight against the ${r.fled.name} to the others.` : `You slip away from the ${r.fled.name}.`)
     found.value = null
+    loadJoinable()
   }
 }
+async function help() {
+  const r = await run(() => post<ActionResult & { encounter: Encounter }>('/hunt/help'))
+  if (r) {
+    found.value = r.encounter
+    flash.show('success', 'Your call for help rings out in world chat.')
+  }
+}
+async function join(id: number) {
+  const r = await run(() => post<ActionResult & { encounter: Encounter }>(`/encounters/${id}/join`))
+  if (r) {
+    found.value = r.encounter
+    last.value = null
+    joinable.value = joinable.value.filter((e) => e.id !== id)
+  } else loadJoinable()
+}
+async function loadJoinable() {
+  try {
+    joinable.value = (await get<{ encounters: EncounterSummary[] }>('/encounters')).encounters
+  } catch { /* the list is a nicety */ }
+}
+
+// Someone joined, hit or finished your fight: catch up.
+let stop: (() => void) | undefined
+let poll: number | undefined
 onMounted(async () => {
-  found.value = (await get<{ encounter: Encounter | null }>('/hunt')).encounter
+  await refresh()
   loaded.value = true
+  stop = onNotice(async (note) => {
+    if (busy.value) return
+    if (note.data.event === 'won') {
+      found.value = null
+      session.refresh().catch(() => {})
+    } else if (found.value) {
+      const h = await get<{ encounter: Encounter | null }>('/hunt')
+      found.value = h.encounter
+    }
+    loadJoinable()
+  }, 'encounter')
+  // Without live updates, check in now and then.
+  poll = window.setInterval(() => !document.hidden && !busy.value && (liveNotices() ? loadJoinable() : refresh()), liveNotices() ? 30_000 : 10_000)
+})
+onUnmounted(() => {
+  stop?.()
+  clearInterval(poll)
 })
 </script>
 
@@ -64,7 +111,7 @@ onMounted(async () => {
   <div class="card-head"><h1>Hunting</h1><span class="pill">Win 5 · lose 8 · escape or flee 2 energy</span></div>
 
   <div v-if="loaded && !found" class="card">
-    <p class="muted small">Search the wilds for a creature near your level. You'll see what you found and your chances before you decide to fight or flee. Searching is free; rarer creatures hit harder and carry better loot.</p>
+    <p class="muted small">Search the wilds for a creature near your level. You'll see what you found and your chances before you decide to fight or flee. Searching is free; rarer creatures hit harder and carry better loot. If one is too much for you, it stays wounded and you can call for help.</p>
     <button class="btn btn-lg" :disabled="busy || !me || me.hp <= 0 || me.energy < 5" @click="search">
       <Icon name="sword" /> {{ busy ? 'Searching…' : last ? 'Search again' : 'Search the wilds' }}
     </button>
@@ -73,11 +120,20 @@ onMounted(async () => {
   </div>
 
   <div v-if="found" :class="['card', 'encounter', 'verdict-' + verdict[1]]">
-    <div class="muted small">You found…</div>
+    <div class="muted small">{{ together ? 'Fighting together…' : wounded ? 'Still facing…' : 'You found…' }}</div>
     <EnemyCard :enemy="found.enemy" />
+    <StatBar :cur="found.hp" :max="found.max_hp" kind="hp" :label="`${found.enemy.name}'s health`" class="enemy-hp" />
+    <div v-if="together || found.is_public" class="fighters small">
+      <div v-for="f in found.fighters" :key="f.name" class="fighter">
+        <PlayerName :name="f.name" /> <span class="muted">Lv {{ f.level }}</span>
+        <span v-if="f.is_finder" class="pill">found it</span>
+        <span class="muted">· <Icon name="hp" /> {{ n(f.hp) }}/{{ n(f.max_hp) }} · {{ n(f.damage) }} damage dealt</span>
+      </div>
+      <div v-if="found.is_public" class="muted">Open to anyone who answers the call · ends {{ timeUntil(found.expires_at) }} after the last blow</div>
+    </div>
     <table v-if="me" class="data compare">
       <tr><th></th><th>You</th><th>{{ found.enemy.name }}</th></tr>
-      <tr><td><Icon name="hp" /> Health</td><td :class="mark(me.hp, found.enemy.hp)">{{ n(me.hp) }}<small class="muted"> / {{ n(me.max_hp) }}</small></td><td :class="mark(found.enemy.hp, me.hp)">{{ n(found.enemy.hp) }}</td></tr>
+      <tr><td><Icon name="hp" /> Health</td><td :class="mark(me.hp, found.hp)">{{ n(me.hp) }}<small class="muted"> / {{ n(me.max_hp) }}</small></td><td :class="mark(found.hp, me.hp)">{{ n(found.hp) }}<small v-if="wounded" class="muted"> / {{ n(found.max_hp) }}</small></td></tr>
       <tr><td><Icon name="atk" /> Attack</td><td :class="mark(me.atk, found.enemy.atk)">{{ n(me.atk) }}</td><td :class="mark(found.enemy.atk, me.atk)">{{ n(found.enemy.atk) }}</td></tr>
       <tr><td><Icon name="def" /> Defence</td><td :class="mark(me.def, found.enemy.def)">{{ n(me.def) }}</td><td :class="mark(found.enemy.def, me.def)">{{ n(found.enemy.def) }}</td></tr>
       <tr><td>Level</td><td :class="mark(me.level, found.enemy.level)">{{ me.level }}</td><td :class="mark(found.enemy.level, me.level)">{{ found.enemy.level }}</td></tr>
@@ -87,24 +143,39 @@ onMounted(async () => {
       <span class="o-draw" :style="{ width: found.odds.draw + '%' }">{{ found.odds.draw >= 12 ? found.odds.draw + '% escape' : '' }}</span>
       <span class="o-loss" :style="{ width: found.odds.loss + '%' }">{{ found.odds.loss >= 12 ? found.odds.loss + '% loss' : '' }}</span>
     </div>
-    <p class="small"><b :class="'v-' + verdict[1]">{{ verdict[0] }}</b> <span class="muted">· {{ found.odds.win }}% win, {{ found.odds.loss }}% loss, {{ found.odds.draw }}% it escapes, from {{ found.odds.simulations }} simulated fights at your current health.</span></p>
+    <p class="small"><b :class="'v-' + verdict[1]">{{ verdict[0] }}</b> <span class="muted">· {{ found.odds.win }}% you finish it, {{ found.odds.loss }}% it beats you, {{ found.odds.draw }}% it breaks off, from {{ found.odds.simulations }} simulated fights at your current health{{ wounded ? ' against its remaining health' : '' }}. Whatever damage you deal stays dealt.</span></p>
     <p v-if="me && me.hp < me.max_hp * 0.5" class="small v-warn">You're hurt. Drinking a health potion first will improve your odds.</p>
     <div class="row">
-      <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> Fight <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
-      <button class="btn btn-ghost" :disabled="busy || (me?.energy ?? 0) < found.energy.flee" @click="flee">Flee <small>({{ found.energy.flee }} energy)</small></button>
+      <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
+      <button v-if="found.can_call_help" class="btn btn-ghost" :disabled="busy" title="Announce it in world chat so anyone can join. Your party can always join." @click="help"><Icon name="chat" /> Call for help</button>
+      <button class="btn btn-ghost" :disabled="busy || (me?.energy ?? 0) < found.energy.flee" @click="flee">{{ together ? 'Leave' : 'Flee' }} <small>({{ found.energy.flee }} energy)</small></button>
       <RouterLink to="/inventory" class="btn btn-ghost btn-sm">Potions</RouterLink>
     </div>
     <p v-if="!found.can_fight" class="field-error">{{ found.reason }}</p>
+    <p v-if="together" class="muted small" style="margin: 8px 0 0">When it falls, everyone who dealt at least a tenth of its health gets full experience and their own loot roll; silver is split by damage dealt.</p>
   </div>
 
   <div v-if="last" :class="['card', 'fight', 'fight-' + last.outcome]">
     <EnemyCard :enemy="last.enemy">
       <div class="small">
-        <b :class="{ win: last.outcome === 'win', loss: last.outcome === 'loss' }">{{ { win: 'Victory', loss: 'Defeat', draw: 'It escaped' }[last.outcome] }}</b>
+        <b :class="{ win: last.outcome === 'win', loss: last.outcome === 'loss' }">{{ { win: 'Victory', loss: 'Beaten back', draw: 'It broke off' }[last.outcome] }}</b>
         in {{ last.rounds }} {{ last.rounds === 1 ? 'round' : 'rounds' }}
         <template v-if="last.outcome === 'win'"> · <Icon name="silver" /> {{ n(last.rewards.silver) }} · <Icon name="xp" /> {{ n(last.rewards.xp) }} xp</template>
       </div>
     </EnemyCard>
     <BattleLog :events="last.log" />
+  </div>
+
+  <div v-if="loaded && !found && joinable.length" class="card">
+    <div class="card-head"><h2>Fights you can join</h2></div>
+    <p class="muted small">Your party's fights, and anyone who called for help. Deal at least a tenth of its health to share the spoils.</p>
+    <div v-for="e in joinable" :key="e.id" class="joinable row">
+      <div class="grow">
+        <b>{{ e.enemy.name }}</b> <span :class="['badge', rarityClass(e.enemy.rarity)]">{{ e.enemy.rarity_name }}</span> <span class="muted small">Lv {{ e.enemy.level }}</span>
+        <span v-if="e.party" class="pill">party</span>
+        <div class="muted small">{{ e.fighters.join(', ') }} · <Icon name="hp" /> {{ n(e.hp) }} / {{ n(e.max_hp) }}</div>
+      </div>
+      <button class="btn btn-sm" :disabled="busy" @click="join(e.id)"><Icon name="sword" /> Join</button>
+    </div>
   </div>
 </template>

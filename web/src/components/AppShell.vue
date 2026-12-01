@@ -7,6 +7,7 @@ import StatBar from './StatBar.vue'
 import ChatDock from './ChatDock.vue'
 import PlayerMenu from './PlayerMenu.vue'
 import AttackAlert from './AttackAlert.vue'
+import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import { get } from '../api/client'
@@ -20,24 +21,29 @@ const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
 const tradesWaiting = ref(0)
+const partyWaiting = ref(0)
 
 // Playing the game at the top; shops, reference and account at the bottom.
 const nav = [
-  ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
+  ['/', 'Home', 'home'], ['/hunt', 'Hunt', 'sword'], ['/party', 'Party', 'user'], ['/character', 'Character', 'user'], ['/inventory', 'Inventory', 'bag'],
   ['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag'],
   ['/training', 'Training', 'atk'], ['/ranks', 'Blood Ranks', 'skull'], ['/raids', 'Raids', 'boss'],
 ] as const
 const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
-watch(() => route.fullPath, () => (navOpen.value = false))
+watch(() => route.fullPath, () => {
+  navOpen.value = false
+  if (route.path === '/party') setTimeout(checkRaids, 1500)
+})
 
 async function checkRaids() {
   if (!session.signedIn) return
   try {
-    const [r, t] = await Promise.all([get<{ events: unknown[] }>('/raids'), get<{ incoming: unknown[] }>('/trades')])
+    const [r, t, p] = await Promise.all([get<{ events: unknown[] }>('/raids'), get<{ incoming: unknown[] }>('/trades'), get<{ invites: unknown[] }>('/party')])
     raidLive.value = r.events.length > 0
     tradesWaiting.value = t.incoming.length
+    partyWaiting.value = p.invites.length
   } catch { /* the badges are a nicety */ }
 }
 let timer: number | undefined
@@ -45,6 +51,25 @@ onMounted(() => {
   checkRaids()
   timer = window.setInterval(checkRaids, 60000)
   realtime()?.channel('raids').listen('.raid.updated', checkRaids)
+  // Fights and party news, wherever you are in the game.
+  if (session.user) startNotices(session.user.id)
+  onNotice((note) => {
+    const d = note.data
+    if (note.type === 'party.xp') {
+      flash.show('success', `+${n(d.xp)} xp: ${d.from} defeated a ${d.enemy}.`)
+      session.refresh().catch(() => {})
+    } else if (note.type === 'party.invite') {
+      flash.show('info', `${d.from} invited you to their party. Open Party to accept.`, 8000)
+      partyWaiting.value++
+    } else if (note.type === 'encounter' && route.path !== '/hunt') {
+      const e = d.encounter
+      if (d.event === 'joined') flash.show('info', `${d.by} joined your fight against the ${e.enemy.name}.`)
+      else if (d.event === 'won') {
+        flash.show('success', `The ${e.enemy.name} fell to ${d.by}!` + (d.rewards ? ` +${n(d.rewards.silver)} silver, +${n(d.rewards.xp)} xp.` : ''))
+        session.refresh().catch(() => {})
+      }
+    }
+  })
   // Regeneration happens server-side every minute; refresh the bars to match.
   window.setInterval(() => session.signedIn && !document.hidden && session.refresh().catch(() => {}), 60000)
 })
@@ -79,7 +104,7 @@ async function logout() {
 
     <nav v-if="session.signedIn" id="sidenav" class="sidenav">
       <RouterLink v-for="[to, label, ico] in nav" :key="to" :to="to" :class="{ active: isActive(to) }">
-        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span>
+        <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/raids' && raidLive" class="live-pill">Live</span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
       </RouterLink>
       <div class="nav-bottom">
         <RouterLink v-for="[to, label, ico] in navBottom" :key="to" :to="to" :class="{ active: isActive(to) }"><Icon :name="ico" /><span>{{ label }}</span></RouterLink>
