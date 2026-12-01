@@ -11,7 +11,7 @@ import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { onNotice, liveNotices } from '../notices'
 import { n, rarityClass, timeUntil } from '../format'
-import type { ActionResult, Encounter, EncounterSummary, Enemy } from '../api/types'
+import type { ActionResult, Encounter, EncounterSummary, Enemy, InventoryRow } from '../api/types'
 
 interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; items: Record<string, number> }; encounter: Encounter | null }
 
@@ -22,6 +22,8 @@ const found = ref<Encounter | null>(null)
 const last = ref<HuntResult | null>(null)
 const joinable = ref<EncounterSummary[]>([])
 const loaded = ref(false)
+// Health potions you carry, strongest first (the inventory lists them first).
+const potions = ref<InventoryRow[]>([])
 
 const me = computed(() => session.character)
 const wounded = computed(() => !!found.value && found.value.hp < found.value.max_hp)
@@ -36,6 +38,20 @@ async function refresh() {
   const [h, j] = await Promise.all([get<{ encounter: Encounter | null }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
   found.value = h.encounter
   joinable.value = j.encounters
+}
+async function loadPotions() {
+  try {
+    potions.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((r) => r.item.key?.startsWith('potion_hp'))
+  } catch { /* the shortcut is a nicety */ }
+}
+/** Drink a health potion without leaving the fight screen; the odds update. */
+async function drink(row: InventoryRow) {
+  const r = await run(() => post<ActionResult>(`/inventory/${row.item.id}/use`))
+  if (r) {
+    flash.show('success', `You drink a ${row.item.name}.`)
+    const [h] = await Promise.all([get<{ encounter: Encounter | null }>('/hunt'), loadPotions()])
+    found.value = h.encounter
+  }
 }
 async function search() {
   const r = await run(() => post<ActionResult & { encounter: Encounter }>('/hunt/search'))
@@ -85,7 +101,7 @@ async function loadJoinable() {
 let stop: (() => void) | undefined
 let poll: number | undefined
 onMounted(async () => {
-  await refresh()
+  await Promise.all([refresh(), loadPotions()])
   loaded.value = true
   stop = onNotice(async (note) => {
     if (busy.value) return
@@ -144,7 +160,13 @@ onUnmounted(() => {
       <span class="o-loss" :style="{ width: found.odds.loss + '%' }">{{ found.odds.loss >= 12 ? found.odds.loss + '% loss' : '' }}</span>
     </div>
     <p class="small"><b :class="'v-' + verdict[1]">{{ verdict[0] }}</b> <span class="muted">· {{ found.odds.win }}% you finish it, {{ found.odds.loss }}% it beats you, {{ found.odds.draw }}% it breaks off, from {{ found.odds.simulations }} simulated fights at your current health{{ wounded ? ' against its remaining health' : '' }}. Whatever damage you deal stays dealt.</span></p>
-    <p v-if="me && me.hp < me.max_hp * 0.5" class="small v-warn">You're hurt. Drinking a health potion first will improve your odds.</p>
+    <div v-if="me && me.hp < me.max_hp" class="row potion-row small">
+      <span :class="me.hp < me.max_hp * 0.5 ? 'v-warn' : 'muted'">{{ me.hp < me.max_hp * 0.5 ? "You're hurt." : 'Not at full health.' }}</span>
+      <button v-for="p in potions" :key="p.item.id" class="btn btn-ghost btn-sm potion-btn" :disabled="busy" :title="`Drink ${p.item.name}`" @click="drink(p)">
+        <Icon name="potion" /> {{ p.item.name }} <small class="muted">×{{ p.quantity }}</small>
+      </button>
+      <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
+    </div>
     <div class="row">
       <button :class="['btn', found.odds.win < 35 ? 'btn-danger' : '']" :disabled="busy || !found.can_fight" @click="fight"><Icon name="sword" /> {{ wounded ? 'Fight on' : 'Fight' }} <small>({{ found.energy.win }}–{{ found.energy.loss }} energy)</small></button>
       <button v-if="found.can_call_help" class="btn btn-ghost" :disabled="busy" title="Announce it in world chat so anyone can join. Your party can always join." @click="help"><Icon name="chat" /> Call for help</button>

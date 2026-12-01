@@ -23,8 +23,16 @@ class InventoryController extends Controller
     /** Everything in your bags, gear first. */
     public function index(Request $request): JsonResponse
     {
+        // Health potions always come first (strongest first) so they're quick to
+        // find mid-hunt; then by slot, rarest and highest level first.
         $rows = $this->character($request)->inventory()->with('item')->get()
-            ->sortBy(fn ($r) => sprintf('%02d-%d-%05d-%s', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name))->values();
+            ->sortBy(function ($r) {
+                $heal = $r->item->slot === Slot::Consumable->value ? (int) ($r->item->effects['hp_pct'] ?? 0) : 0;
+
+                return $heal > 0
+                    ? sprintf('0-%03d-%s', 999 - $heal, $r->item->name)
+                    : sprintf('1-%02d-%d-%05d-%s', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name);
+            })->values();
 
         return response()->json(['items' => InventoryItemResource::collection($rows)]);
     }

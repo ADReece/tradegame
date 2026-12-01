@@ -443,3 +443,5 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
 .dot-on { background: #3ecf6e; }
 .dot-off { background: var(--muted, #777); opacity: .5; }
+.potion-row { margin: 4px 0 10px; }
+.potion-btn .ico { color: var(--danger, #ff4d5e); }
