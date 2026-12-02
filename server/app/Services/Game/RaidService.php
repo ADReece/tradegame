@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Events\RaidAnnounced;
 use App\Events\RaidUpdated;
 use App\Game\Balance;
 use App\Game\BattleLog;
@@ -38,6 +39,7 @@ class RaidService
         if ($r) {
             if ($r->ends_at->isPast()) {
                 $r->update(['status' => 'expired', 'ended_at' => $r->ends_at]);
+                event(RaidAnnounced::of('escaped', $r));
 
                 return $this->spawnWorld();
             }
@@ -67,6 +69,7 @@ class RaidService
         $raid = Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => now(), 'ends_at' => now()->addDays(config('game.raids.world.days'))]);
         $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}). It stays for ".config('game.raids.world.days').' days, or until it falls.');
         event(RaidUpdated::from($raid));
+        event(RaidAnnounced::of('spawned', $raid));
 
         return $raid;
     }
@@ -124,6 +127,7 @@ class RaidService
             $r->update(['status' => 'expired', 'ended_at' => $r->ends_at]);
             $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.");
             event(RaidUpdated::from($r->refresh()));
+            event(RaidAnnounced::of('escaped', $r));
         }
         $now = CarbonImmutable::now();
         foreach ($this->slots($now, $now) as $s) {
@@ -169,6 +173,7 @@ class RaidService
         }
         $this->chat->system("⚔ {$ev['label']} has begun: {$boss->name} (Lv {$boss->level}) has appeared! You have {$ev['minutes']} minutes to bring it down.");
         event(RaidUpdated::from($raid));
+        event(RaidAnnounced::of('spawned', $raid));
 
         return $raid;
     }
@@ -271,16 +276,24 @@ class RaidService
             'tier' => Item::idByKey(config('game.crate_tiers.'.Balance::crateTierForLevel($boss->level).'.key')),
         ];
         $chars = Character::whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $names = Item::whereIn('id', array_values($ids))->pluck('name', 'id');
+        $loot = [];
         foreach ($rows->values() as $i => $row) {
             $rank = $i + 1;
             $c = $chars[$row->character_id] ?? null;
             if (! $c) {
                 continue;
             }
-            $c->silver += (int) round($pot * $row->damage / $totalDmg + 100 * $boss->level * $mult);
-            $this->characters->addExp($c, (int) round(($boss->xp() * $row->damage / $totalDmg + 20 * $boss->level) * $mult));
+            $silver = (int) round($pot * $row->damage / $totalDmg + 100 * $boss->level * $mult);
+            $xp = (int) round(($boss->xp() * $row->damage / $totalDmg + 20 * $boss->level) * $mult);
+            $c->silver += $silver;
+            $this->characters->addExp($c, $xp);
             $c->save();
-            $give = fn (string $k, int $n = 1) => $this->inventory->give($c, $ids[$k], $n);
+            $got = [];
+            $give = function (string $k, int $n = 1) use ($c, $ids, &$got) {
+                $this->inventory->give($c, $ids[$k], $n);
+                $got[$ids[$k]] = ($got[$ids[$k]] ?? 0) + $n;
+            };
             if ($rank === 1) {
                 $give('gilded', $weekly ? 2 : 1);
                 $give('key', $weekly ? 3 : 2);
@@ -298,7 +311,12 @@ class RaidService
                     $give('key');
                 }
             }
+            $loot[] = [
+                'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => $silver, 'xp' => $xp,
+                'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
+            ];
         }
+        event(RaidAnnounced::of('slain', $r, $loot));
         $log->add('slain', "The {$boss->name} has been slain! Rewards have been handed out to every raider.");
         if ($r->isEvent()) {
             $top = $rows->first() ? ($chars[$rows->first()->character_id]?->name() ?? '') : '';
