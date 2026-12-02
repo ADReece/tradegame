@@ -462,8 +462,9 @@ class HuntService
                 $e->save();
                 $left = number_format($e->hp).' of '.number_format($e->max_hp).' HP';
                 if ($outcome === 'loss') {
-                    $log->add('loss', "Defeat. The {$enemy->name} leaves you for dead, but it is wounded ($left left). Heal up and fight on, or call for help.");
-                    $c->energy = max(0, $c->energy - $this->energyCost($me->effects, false));
+                    // Dying in a hunt costs all your energy: rest or drink a potion before you go again.
+                    $c->energy = 0;
+                    $log->add('loss', "Defeat. The {$enemy->name} leaves you for dead, but it is wounded ($left left). You have no energy left: rest or drink an energy potion, then fight on or call for help.", ['energy' => 0]);
                 } else {
                     $log->add('draw', "The {$enemy->name} breaks off, wounded ($left left). It's still nearby.");
                     $c->energy = max(0, $c->energy - config('game.energy.search'));

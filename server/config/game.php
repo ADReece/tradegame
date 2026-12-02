@@ -12,6 +12,18 @@
 return [
 
     'level_cap' => 150,
+
+    /*
+    | Levelling. Each level needs level_mult x (20 L^1.75 + 30 L) experience,
+    | so with regeneration at 3 energy a minute you run out of energy at
+    | least once every level unless you drink potions. A level-up tops your
+    | energy up by level_up_energy_pct% of your maximum (once per level
+    | gained) and fully heals you.
+    */
+    'leveling' => [
+        'level_mult' => 3,
+        'level_up_energy_pct' => 20,
+    ],
     'max_rounds' => 30,
     'pvp_max_rounds' => 50,
 

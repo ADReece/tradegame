@@ -135,6 +135,16 @@ class HuntTest extends TestCase
         $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
     }
 
+    public function test_dying_in_a_hunt_drains_all_your_energy(): void
+    {
+        $c = $this->player(['level' => 1, 'atk' => 1, 'def' => 0, 'max_hp' => 1, 'hp' => 1, 'energy' => 100]);
+        $this->actingAsPlayer($c);
+        $this->face($c->fresh(), Enemy::where('is_boss', false)->orderByDesc('level')->first());
+        $res = $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'loss');
+        $this->assertSame(0, (int) $c->fresh()->energy);
+        $this->assertSame(0, $res->json('character.energy'));
+    }
+
     public function test_a_fight_costs_ten_energy(): void
     {
         $c = $this->player(['level' => 5, 'atk' => 500, 'def' => 300, 'energy' => 100]);
