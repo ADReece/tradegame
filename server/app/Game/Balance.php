@@ -32,20 +32,43 @@ final class Balance
 
     /**
      * Stats for an enemy. Raid bosses keep the original, steeper curve; hunt
-     * creatures use the gentler one in config('game.enemy_curve').
+     * creatures use config('game.enemy_curve'), sized to the gear tier you can
+     * wear at their level (see the config for the shape).
      *
      * @return array{hp:int,atk:int,def:int}
      */
     public static function enemyStats(int $level, int $rarity, bool $boss = false): array
     {
-        $m = self::rarityMult($rarity);
-        $c = $boss ? ['hp_base' => 15, 'hp_per_level' => 9, 'hp_quad' => 0.08, 'atk_per_level' => 1.5, 'atk_rarity' => 0.35, 'def_per_level' => 1.2] : config('game.enemy_curve');
+        if ($boss) {
+            $m = self::rarityMult($rarity);
+            $c = ['hp_base' => 15, 'hp_per_level' => 9, 'hp_quad' => 0.08, 'atk_base' => 0, 'atk_per_level' => 1.5, 'atk_rarity' => 0.35, 'def_per_level' => 1.2];
+            $L = $level;
+            $bm = $m;
+        } else {
+            $m = (float) (config('game.hunt_rarity_mult')[$rarity] ?? 1.0);
+            $c = config('game.enemy_curve');
+            $L = $level - $c['tier_weight'] * ($level - self::gearTierLevel($level));
+            $bm = $m ** $c['base_pow'];
+        }
 
         return [
-            'hp' => (int) max(10, round(($c['hp_base'] + $c['hp_per_level'] * $level + $c['hp_quad'] * $level * $level) * $m)),
-            'atk' => (int) max(1, round($c['atk_per_level'] * $level * (1 + ($m - 1) * $c['atk_rarity']))),
-            'def' => (int) max(1, round($c['def_per_level'] * $level)),
+            'hp' => (int) max(10, round($c['hp_base'] * $bm + ($c['hp_per_level'] * $L + $c['hp_quad'] * $L * $L) * $m)),
+            'atk' => (int) max(1, round(($c['atk_base'] * $bm / $m + $c['atk_per_level'] * $L) * (1 + ($m - 1) * $c['atk_rarity']))),
+            'def' => (int) max(1, round($c['def_per_level'] * $L)),
         ];
+    }
+
+    /** The level the best gear tier wearable at $level starts at. */
+    public static function gearTierLevel(int $level): int
+    {
+        $tier = 1;
+        foreach (config('game.gear_tier_levels') as $t) {
+            if ($t <= $level) {
+                $tier = $t;
+            }
+        }
+
+        return $tier;
     }
 
     /** Chance (0..1) that a PvP swing from $att connects with $def. */
@@ -104,7 +127,26 @@ final class Balance
         return new Hit((int) max(1, round($dmg)), $crit, result: $blocked ? 'block' : 'hit');
     }
 
-    /** One blow from $att to $def (hunting and raids). */
+    /** One blow from $att to $def in a hunt (see config game.hunt_combat). */
+    public function rollHuntDamage(Combatant $att, Combatant $def): Hit
+    {
+        if ($def->effect('dodge_pct') > 0 && $this->rng->int(1, 100) <= min(50, $def->effect('dodge_pct'))) {
+            return new Hit(0, dodged: true);
+        }
+        $c = config('game.hunt_combat');
+        $gap = max($c['gap_min_pct'], min($c['gap_max_pct'], 100 + $c['level_gap_pct'] * ($att->level - $def->level))) / 100;
+        $k = $c['armour_base'] + $c['armour_per_level'] * $att->level;
+        $dmg = ($att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $c['level_add'] * $att->level) * $gap * $k / ($k + max(0, $def->def));
+        $crit = false;
+        if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
+            $dmg *= 1.6;
+            $crit = true;
+        }
+
+        return new Hit((int) max(1, round($dmg)), $crit);
+    }
+
+    /** One blow from $att to $def in a raid. */
     public function rollDamage(Combatant $att, Combatant $def, float $mult = 1.0): Hit
     {
         if ($def->effect('dodge_pct') > 0 && $this->rng->int(1, 100) <= min(50, $def->effect('dodge_pct'))) {
