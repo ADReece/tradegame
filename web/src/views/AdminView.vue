@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import AdminNav from '../components/AdminNav.vue'
 import Icon from '../components/Icon.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
@@ -51,7 +52,7 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="card-head"><h1>Admin</h1></div>
+  <AdminNav />
   <p class="muted">Heal, strike down or give to any player. They get a private message saying what happened, and every action is logged below. Gifted items are bound, so they can't be sold on.</p>
 
   <div v-if="data" class="card">

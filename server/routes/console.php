@@ -6,6 +6,7 @@ use App\Services\Game\AuctionService;
 use App\Services\Game\BotService;
 use App\Services\Game\CharacterService;
 use App\Services\Game\ChatService;
+use App\Services\Game\InsightService;
 use App\Services\Game\RaidService;
 use App\Services\Game\TradeService;
 use Illuminate\Support\Facades\Schedule;
@@ -24,3 +25,7 @@ Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->n
 // Hourly: bots act, old chat is pruned.
 Schedule::call(fn (BotService $bots) => $bots->act())->everyTwoMinutes()->name('game:bots')->withoutOverlapping();
 Schedule::call(fn (ChatService $chat) => $chat->prune())->hourly()->name('game:chat-prune');
+
+// Admin insights: an hourly economy snapshot; bot turn logs and old snapshots pruned daily.
+Schedule::call(fn (InsightService $insights) => $insights->snapshot())->hourly()->name('game:economy-snapshot');
+Schedule::call(fn (InsightService $insights) => $insights->prune())->daily()->name('game:insights-prune');

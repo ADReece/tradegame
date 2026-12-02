@@ -134,7 +134,9 @@ class BotService
         $ids = $wronged->merge(Character::whereHas('user', $isBot)->whereNotIn('id', $wronged)->inRandomOrder()->limit(max(0, $count - $wronged->count()))->pluck('id'));
         foreach ($ids as $id) {
             try {
-                $this->turn(Character::findOrFail($id));
+                $did = $this->turn(Character::findOrFail($id));
+                // Kept a week for the admin Bots page.
+                \App\Models\BotTurn::create(['character_id' => $id, 'actions' => $did, 'skipped' => $this->skipped ?: null, 'created_at' => now()]);
             } catch (\Throwable $e) {
                 report($e); // one bot's bad turn mustn't stop the rest
             }

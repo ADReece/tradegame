@@ -43,6 +43,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('heal', [V1\AdminController::class, 'heal'])->name('heal');
             Route::post('kill', [V1\AdminController::class, 'kill'])->name('kill');
             Route::post('give', [V1\AdminController::class, 'give'])->name('give');
+            Route::get('insights/crates', [V1\AdminInsightController::class, 'crates'])->name('insights.crates');
+            Route::get('insights/economy', [V1\AdminInsightController::class, 'economy'])->name('insights.economy');
+            Route::get('insights/levelling', [V1\AdminInsightController::class, 'levelling'])->name('insights.levelling');
+            Route::get('insights/bots', [V1\AdminInsightController::class, 'bots'])->name('insights.bots');
+            Route::get('raids', [V1\AdminInsightController::class, 'raids'])->name('raids');
+            Route::post('raids/world', [V1\AdminInsightController::class, 'summonWorld'])->name('raids.world');
+            Route::post('raids/event', [V1\AdminInsightController::class, 'startEvent'])->name('raids.event');
+            Route::post('raids/{raid}/end', [V1\AdminInsightController::class, 'endRaid'])->whereNumber('raid')->name('raids.end');
         });
         Route::get('pets', [V1\PetController::class, 'index'])->name('pets');
         Route::post('pets/level', [V1\PetController::class, 'level'])->name('pets.level');
