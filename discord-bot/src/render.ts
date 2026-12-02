@@ -94,7 +94,7 @@ export function fightsEmbed(list: any[]): EmbedBuilder {
 export function partyEmbed(v: any): EmbedBuilder {
   const embed = new EmbedBuilder().setColor(0x3b9eff)
   if (!v.party) {
-    embed.setTitle('No party').setDescription('In a party, whenever anyone wins a hunt, members who are away get 60% of the experience and silver, and members who are playing get 10% plus a boon of 10% of their party-mates\' stats. Start one with `/party invite`.')
+    embed.setTitle('No party').setDescription('In a party, whenever anyone wins a hunt, members who are playing get 30% of the experience and silver, and members who are away get 10%, plus a boon of 10% of their party-mates\' stats. Start one with `/party invite`.')
   } else {
     const p = v.party
     embed.setTitle(`Party · ${p.members.length}/${p.max_size}`)

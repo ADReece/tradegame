@@ -16,6 +16,11 @@ class CrateOpening extends Model
         return $this->belongsTo(Item::class);
     }
 
+    public function crate(): BelongsTo
+    {
+        return $this->belongsTo(Item::class, 'crate_item_id');
+    }
+
     public function character(): BelongsTo
     {
         return $this->belongsTo(Character::class);

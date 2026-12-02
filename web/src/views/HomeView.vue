@@ -1,16 +1,32 @@
 <script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import Icon from '../components/Icon.vue'
-import { post } from '../api/client'
+import PlayerName from '../components/PlayerName.vue'
+import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n } from '../format'
+import { n, rarityClass, timeUntil } from '../format'
 import type { ActionResult } from '../api/types'
 
 const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
+
+interface Leader { name: string; level: number; value: number; is_me: boolean }
+interface Pull { name: string; is_me: boolean; item: string; rarity: number; rarity_name: string; crate: string; at: string }
+interface Board { day: string; resets_at: string; xp: Leader[]; rating: Leader[]; pulls: Pull[] }
+const board = ref<Board | null>(null)
+const now = ref(Date.now())
+let timer: number | undefined
+const loadBoard = async () => { try { board.value = await get<Board>('/leaderboard/daily') } catch { /* the board is a nicety */ } }
+onMounted(() => {
+  loadBoard()
+  // Keep it fresh while the page is open.
+  timer = window.setInterval(() => { now.value = Date.now(); if (!document.hidden) loadBoard() }, 60000)
+})
+onUnmounted(() => clearInterval(timer))
 
 async function claim() {
   const r = await run(() => post<ActionResult & { reward: { gold: number; silver: number } }>('/character/daily'))
@@ -27,6 +43,26 @@ async function claim() {
       <RouterLink :to="{ path: '/character', query: { tab: 'crates' }, hash: '#bags' }" class="btn btn-ghost"><Icon name="crate" /> Open crates</RouterLink>
     </div>
   </div>
+  <div v-if="board" class="card daily-board">
+    <div class="card-head"><h2>Today's leaders</h2><span class="muted small">Resets in {{ timeUntil(board.resets_at, now) }} (midnight UTC)</span></div>
+    <div class="board-cols">
+      <div>
+        <h3><Icon name="xp" /> Experience gained</h3>
+        <p v-if="!board.xp.length" class="muted small">Nobody has earned any experience yet today.</p>
+        <table v-else class="data"><tr v-for="(r, i) in board.xp" :key="r.name" :class="{ 'my-row': r.is_me }"><td class="muted">{{ i + 1 }}</td><td><PlayerName :name="r.name" /> <small class="muted">Lv {{ r.level }}</small></td><td class="num">{{ n(r.value) }}</td></tr></table>
+      </div>
+      <div>
+        <h3><Icon name="skull" /> Rating gained</h3>
+        <p v-if="!board.rating.length" class="muted small">No one has gained rating in the Blood Ranks yet today.</p>
+        <table v-else class="data"><tr v-for="(r, i) in board.rating" :key="r.name" :class="{ 'my-row': r.is_me }"><td class="muted">{{ i + 1 }}</td><td><PlayerName :name="r.name" /></td><td class="num">+{{ n(r.value) }}</td></tr></table>
+      </div>
+      <div>
+        <h3><Icon name="crate" /> Pulls of the day</h3>
+        <p v-if="!board.pulls.length" class="muted small">No crates opened yet today.</p>
+        <table v-else class="data"><tr v-for="(p, i) in board.pulls" :key="i" :class="{ 'my-row': p.is_me }"><td><span :class="['badge', rarityClass(p.rarity)]">{{ p.rarity_name }}</span> <b>{{ p.item }}</b><div class="muted small"><PlayerName :name="p.name" /> · {{ p.crate }}</div></td></tr></table>
+      </div>
+    </div>
+  </div>
   <div v-if="session.character" class="grid-2">
     <div class="card">
       <h2>Your standing</h2>
@@ -40,7 +76,7 @@ async function claim() {
     <div class="card">
       <h2>How to play</h2>
       <ul class="small">
-        <li><b>Hunt</b> costs 2 energy to search and 5 to fight. Losing costs 8. Energy and health come back over time.</li>
+        <li><b>Hunt</b>: searching is free and a fight costs 10 energy. If you're left for dead you lose all your energy. Energy and health come back over time.</li>
         <li>Tap any item or creature name to see its stats. Equip gear from your <RouterLink to="/character#bags">bags</RouterLink> on the Character page.</li>
         <li>Creatures sometimes drop <b>crates</b>. Open them from your <RouterLink :to="{ path: '/character', query: { tab: 'crates' }, hash: '#bags' }">bags</RouterLink> with keys from the <RouterLink to="/shop">shop</RouterLink>.</li>
         <li><b>Blood Ranks</b> cost 30 energy. Winners take 15% of the loser's silver. Beaten players are shielded for an hour. New players are shielded for their first 48 hours, until they attack someone.</li>

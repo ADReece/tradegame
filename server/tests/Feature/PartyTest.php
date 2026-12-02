@@ -68,10 +68,10 @@ class PartyTest extends TestCase
         $win = $this->actingAsPlayer($hunter)->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'win');
         $xp = $win->json('rewards.xp');
         $silver = $win->json('rewards.silver');
-        $this->assertSame((int) round($xp * 0.6), $away->fresh()->exp - $away->exp, 'offline members get 60% of the experience');
-        $this->assertSame((int) round($silver * 0.6), $away->fresh()->silver - $away->silver, '... and of the silver');
-        $this->assertSame((int) round($xp * 0.1), $here->fresh()->exp - $here->exp, 'online members get 10%');
-        $this->assertSame((int) round($silver * 0.1), $here->fresh()->silver - $here->silver);
+        $this->assertSame((int) round($xp * 0.1), $away->fresh()->exp - $away->exp, 'offline members get 10% of the experience');
+        $this->assertSame((int) round($silver * 0.1), $away->fresh()->silver - $away->silver, '... and of the silver');
+        $this->assertSame((int) round($xp * 0.3), $here->fresh()->exp - $here->exp, 'online members get 30%');
+        $this->assertSame((int) round($silver * 0.3), $here->fresh()->silver - $here->silver);
         $this->assertSame($loner->exp, $loner->fresh()->exp);
         $this->assertContains('party', array_column($win->json('log'), 'type'));
     }

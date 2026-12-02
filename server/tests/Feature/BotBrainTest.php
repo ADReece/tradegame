@@ -18,7 +18,7 @@ class BotBrainTest extends TestCase
     {
         parent::setUp();
         // Deterministic turns: no hunting, no random trading unless a test turns it on.
-        config(['game.bots' => array_merge(config('game.bots'), ['hunts' => 0, 'attack_pct' => 0, 'buy_auction_pct' => 0, 'exchange_pct' => 0, 'auction_pct' => 0])]);
+        config(['game.bots' => array_merge(config('game.bots'), ['hunts' => 0, 'attack_pct' => 0, 'buy_auction_pct' => 0, 'exchange_pct' => 0, 'auction_pct' => 0, 'energy_potion_pct' => 0, 'help_pct' => 0, 'raid_pct' => 0, 'world_boss_pct' => 0, 'workshop_pct' => 0, 'pet_level_pct' => 0, 'pet_mission_pct' => 0])]);
     }
 
     private function bot(int $level = 10, array $stats = []): Character
@@ -134,5 +134,74 @@ class BotBrainTest extends TestCase
         $this->assertSame(1, app(BotService::class)->act(1));
         $this->assertSame(0, \App\Models\InventoryItem::whereIn('character_id', Character::whereHas('user', fn ($q) => $q->where('is_bot', true))->select('id'))
             ->whereHas('item', fn ($q) => $q->where('rarity', '>', 3))->count(), 'still nothing above Rare');
+    }
+
+    public function test_a_bot_claims_its_daily_reward_and_opens_crates_it_has_keys_for(): void
+    {
+        $bot = $this->bot(10);
+        $crate = Item::where('key', 'crate_hunter')->firstOrFail();
+        app(CharacterService::class)->locked($bot, function ($c) use ($crate) {
+            app(InventoryService::class)->give($c, $crate->id, 2);
+            app(InventoryService::class)->give($c, Item::idByKey('key_cache'), 1);
+        });
+        $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
+        $this->assertStringContainsString('claimed daily', $did);
+        $this->assertStringContainsString('opened crates', $did);
+        $this->assertSame(0, $bot->fresh()->quantityOf(Item::idByKey('key_cache')), 'used its key');
+        $this->assertFalse($bot->fresh()->dailyAvailable());
+    }
+
+    public function test_a_bot_short_of_gold_but_rich_in_silver_buys_gold_on_the_exchange(): void
+    {
+        $seller = $this->player(['gold' => 100], 'goldseller');
+        app(\App\Services\Game\ExchangeService::class)->place($seller, 'sell', 150, 50);
+        $bot = $this->bot(10, ['silver' => 20000, 'gold' => 0, 'daily_claimed_on' => now()->utc()->toDateString()]);
+
+        $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
+        $this->assertStringContainsString('traded gold', $did);
+        $this->assertGreaterThan(0, (int) $bot->fresh()->gold, 'it bought gold from the cheapest ask');
+        $this->assertLessThan(20000, (int) $bot->fresh()->silver);
+    }
+
+    public function test_a_bot_rich_in_gold_but_short_of_silver_sells_gold(): void
+    {
+        $buyer = $this->player(['silver' => 100000], 'goldbuyer');
+        app(\App\Services\Game\ExchangeService::class)->place($buyer, 'buy', 150, 40);
+        $bot = $this->bot(10, ['silver' => 0, 'gold' => 500, 'daily_claimed_on' => now()->utc()->toDateString()]);
+
+        $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
+        $this->assertStringContainsString('traded gold', $did);
+        $this->assertLessThan(500, (int) $bot->fresh()->gold);
+        $this->assertGreaterThan(0, (int) $bot->fresh()->silver, 'it sold to the best bid');
+    }
+
+    public function test_a_bot_strikes_a_live_raid_and_sends_spare_pets_on_missions(): void
+    {
+        config(['game.bots.raid_pct' => 100, 'game.bots.pet_mission_pct' => 100]);
+        $boss = \App\Models\Enemy::where('is_boss', true)->orderBy('level')->firstOrFail();
+        $raid = \App\Models\Raid::create(['status' => 'active', 'kind' => 'daily', 'scheduled_for' => now()->startOfMinute(), 'enemy_id' => $boss->id, 'max_hp' => 100000, 'hp' => 100000, 'starts_at' => now(), 'ends_at' => now()->addHour()]);
+        $bot = $this->bot(10, ['energy' => 100, 'max_hp' => 500, 'hp' => 500]);
+        $pet = Item::where('slot', \App\Enums\Slot::Pet->value)->where('rarity', '<=', 3)->orderBy('id')->firstOrFail();
+        app(CharacterService::class)->locked($bot, fn ($c) => app(InventoryService::class)->give($c, $pet->id, 2, petLevel: 5));
+
+        $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
+        $this->assertStringContainsString('struck a boss', $did);
+        $this->assertLessThan(100000, (int) $raid->fresh()->hp);
+        $this->assertStringContainsString('sent a pet on a mission', $did);
+        $this->assertSame(1, \App\Models\PetMission::where('character_id', $bot->id)->where('status', 'away')->count());
+    }
+
+    public function test_a_bot_answers_a_call_for_help(): void
+    {
+        config(['game.bots.help_pct' => 100]);
+        $finder = $this->player(['level' => 10, 'energy' => 100], 'caller');
+        $enemy = \App\Models\Enemy::where('is_boss', false)->where('level', '<=', 10)->orderByDesc('level')->firstOrFail();
+        $e = $this->face($finder, $enemy);
+        $e->update(['is_public' => true]);
+        $bot = $this->bot(10, ['atk' => 400, 'def' => 300, 'max_hp' => 3000, 'hp' => 3000, 'energy' => 100]);
+
+        $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
+        $this->assertStringContainsString('helped in a fight', $did);
+        $this->assertTrue($e->fighters()->where('character_id', $bot->id)->exists());
     }
 }

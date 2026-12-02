@@ -155,7 +155,7 @@ export const commands: Command[] = [
     run: async (ctx) => fights(ctx),
   },
   {
-    data: new SlashCommandBuilder().setName('party').setDescription('Your party: members share 60% of the experience from each other\'s hunts')
+    data: new SlashCommandBuilder().setName('party').setDescription('Your party: members share the experience and silver from each other\'s hunts')
       .addStringOption((o) => o.setName('action').setDescription('What to do (default: show your party)').addChoices({ name: 'Show', value: 'show' }, { name: 'Invite a player', value: 'invite' }, { name: 'Leave', value: 'leave' }, { name: 'Remove a player (leader)', value: 'kick' }))
       .addStringOption((o) => o.setName('player').setDescription('Who to invite or remove').setAutocomplete(true)),
     autocomplete: async (ctx, f) => {

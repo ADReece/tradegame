@@ -18,12 +18,16 @@ use App\Models\User;
 use Illuminate\Support\Str;
 
 /**
- * Wandering bots that make the world feel alive. Each turn a bot heals,
- * hunts, wears any upgrades it found, sells what it doesn't need (to the
- * merchant or on the auction house), buys upgrades from the auction house,
- * trains, trades a little gold on the exchange, and picks a fight: revenge
- * first, otherwise someone at or a little above its level it can probably
- * beat, preferring real players. Tunable in config('game.bots').
+ * Wandering bots that make the world feel alive. They play like players do,
+ * each action only when it makes sense: claim the daily reward, collect and
+ * send pets on missions, heal, hunt while they have the energy (drinking an
+ * energy potion now and then), answer calls for help and join their party's
+ * fights, strike a live raid or the world boss, open crates they have keys
+ * for, wear upgrades, upgrade gear and pets in the workshop with spare gold,
+ * sell what they don't need (merchant or auction house), buy upgrades at
+ * auction, train, restock potions, trade gold, accept party invites, and pick
+ * a fight: revenge first, otherwise someone at or a little above their level
+ * they can probably beat, preferring real players. Tunable in config('game.bots').
  */
 class BotService
 {
@@ -43,6 +47,11 @@ class BotService
         private readonly ShopService $shop,
         private readonly AuctionService $auctions,
         private readonly ExchangeService $exchange,
+        private readonly CrateService $crates,
+        private readonly PetService $pets,
+        private readonly RaidService $raids,
+        private readonly PartyService $parties,
+        private readonly WorkshopService $workshop,
     ) {}
 
     /** @return list<string> names created */
@@ -155,9 +164,20 @@ class BotService
             }
         };
 
+        $step('claimed daily', fn () => $bot->fresh()->dailyAvailable() && $this->characters->claimDaily($bot->fresh()));
+        $step('accepted party invite', fn () => $this->acceptInvite($bot));
+        $step('collected pets', fn () => count($this->pets->collect($bot->fresh())));
         $step('healed', fn () => $this->heal($bot));
+        $step('drank energy', fn () => $this->energise($bot));
+        $step('helped in a fight', fn () => $this->help($bot));
+        $step('struck a boss', fn () => $this->raid($bot));
+        // Hunt while there's energy for it (up to `hunts` fights), stopping after a loss.
         for ($i = 0; $i < $cfg['hunts']; $i++) {
             $c = $bot->fresh();
+            $this->characters->regen($c);
+            if ($c->energy < $this->hunts->energyCosts($c)['fight']) {
+                break;
+            }
             if ($c->hp < $c->effectiveMaxHp() * 0.4) {
                 $step('healed', fn () => $this->heal($bot));
                 if ($bot->fresh()->hp < $c->effectiveMaxHp() * 0.4) {
@@ -174,11 +194,16 @@ class BotService
                 break;
             }
         }
+        $step('opened crates', fn () => $this->openCrates($bot));
         $step('equipped', fn () => $this->equipUpgrades($bot));
         $step('bought at auction', fn () => $this->buyFromAuction($bot));
         $step('equipped', fn () => $this->equipUpgrades($bot));
+        // Missions pick from spare pets, so they go before the merchant sale.
+        $step('sent a pet on a mission', fn () => $this->sendPet($bot));
         $step('sold', fn () => $this->sellJunk($bot));
         $step('trained', fn () => $this->train($bot));
+        $step('upgraded gear', fn () => $this->upgradeGear($bot));
+        $step('levelled pet', fn () => $this->levelPet($bot));
         $step('restocked', fn () => $this->restock($bot));
         $step('traded gold', fn () => $this->tradeGold($bot));
         $step('attacked', fn () => $this->fight($bot));
@@ -361,29 +386,64 @@ class BotService
     }
 
     /**
-     * A little gold trading near the market price: sells a few gold above it,
-     * or bids a little below. Old unfilled orders are cancelled first.
+     * Gold trading on the exchange, when it makes sense:
+     * - short of gold for the workshop or its pet but rich in silver: buys
+     *   gold, taking the cheapest asks up to a little over the market price;
+     * - rich in gold but short of silver (for potions and training): sells
+     *   some, to the best bids down to a little under the market price;
+     * - otherwise, now and then, a small order near the market price.
+     * Old unfilled orders are cancelled first.
      */
     private function tradeGold(Character $bot): bool
     {
         $cfg = config('game.bots');
-        $c = $bot->fresh();
+        $c = $bot->fresh(['equipped.item']);
         foreach (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->where('created_at', '<', now()->subDay())->get() as $old) {
             $this->exchange->cancel($c, $old);
             $c->refresh();
         }
-        if (random_int(1, 100) > $cfg['exchange_pct'] || ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= $cfg['max_orders']) {
+        if (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= $cfg['max_orders']) {
             return false;
         }
         $ref = self::goldPrice();
-        if ($c->gold >= 10 && random_int(0, 1)) {
-            $qty = random_int(3, min(25, intdiv((int) $c->gold, 2)));
+        $book = $this->exchange->book();
+        // Gold it would like for its next workshop attempts and pet level.
+        $wantGold = 4 * (int) ($c->equipped->min('plus') + 1) + ($c->equipped->first(fn (EquippedItem $e) => $e->item->isPet())?->pet_level ?? 0) + 10;
+        // Silver it would like for potions and training.
+        $wantSilver = 10 * (int) config('game.merchant.potion_hp') + 50 * $c->level;
+
+        if ($c->gold < $wantGold && $c->silver > $wantSilver + 3 * $ref) {
+            $ask = $book['asks'][0]['price'] ?? null;
+            $price = $ask !== null && $ask <= $ref * 1.15 ? $ask : (int) round($ref * random_int(95, 102) / 100);
+            $qty = min($wantGold - (int) $c->gold, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
+            if ($qty >= 1) {
+                $this->exchange->place($c, 'buy', max(1, $price), $qty);
+
+                return true;
+            }
+        }
+        if ($c->gold > $wantGold * 3 && $c->silver < $wantSilver) {
+            $bid = $book['bids'][0]['price'] ?? null;
+            $price = $bid !== null && $bid >= $ref * 0.85 ? $bid : (int) round($ref * random_int(100, 110) / 100);
+            $qty = min((int) $c->gold - $wantGold * 2, (int) ceil(($wantSilver - $c->silver) / max(1, $price)) + 2);
+            if ($qty >= 1) {
+                $this->exchange->place($c, 'sell', max(1, $price), $qty);
+
+                return true;
+            }
+        }
+        if (random_int(1, 100) > $cfg['exchange_pct']) {
+            return false;
+        }
+        // Market making: a small order a little either side of the market price.
+        if ($c->gold > $wantGold + 3 && random_int(0, 1)) {
+            $qty = random_int(1, min(25, max(1, intdiv((int) $c->gold - $wantGold, 2))));
             $this->exchange->place($c, 'sell', max(1, (int) round($ref * random_int(105, 125) / 100)), $qty);
 
             return true;
         }
         $price = max(1, (int) round($ref * random_int(80, 98) / 100));
-        $qty = min(random_int(2, 10), intdiv((int) floor($c->silver * 0.3), $price));
+        $qty = min(random_int(2, 10), intdiv((int) floor(max(0, $c->silver - $wantSilver) * 0.3), $price));
         if ($qty < 1) {
             return false;
         }
@@ -405,6 +465,164 @@ class BotService
      * at or up to five levels above it, preferring real players, whom it
      * has a fair chance of beating.
      */
+    /** A player (or bot) invited this bot to their party: it joins if it isn't in one. */
+    private function acceptInvite(Character $bot): bool
+    {
+        $c = $bot->fresh();
+        $invite = \App\Models\PartyInvite::where('character_id', $c->id)->where('created_at', '>', now()->subHours(config('game.party.invite_hours')))->latest('id')->first();
+        if (! $invite || $c->party_id) {
+            return false;
+        }
+        $this->parties->accept($c, $invite->id);
+
+        return true;
+    }
+
+    /** Out of energy for a fight, with an energy potion in the bags: sometimes drinks one. */
+    private function energise(Character $bot): bool
+    {
+        $c = $bot->fresh();
+        $this->characters->regen($c);
+        if ($c->energy >= $this->hunts->energyCosts($c)['fight'] || random_int(1, 100) > config('game.bots.energy_potion_pct')) {
+            return false;
+        }
+        $row = $c->inventory()->with('item')->get()->sortBy(fn (InventoryItem $r) => $r->item->key === 'potion_energy' ? 0 : 1)
+            ->first(fn (InventoryItem $r) => str_starts_with((string) $r->item->key, 'potion_energy'));
+        if (! $row) {
+            return false;
+        }
+        $this->characters->locked($c, fn (Character $l) => $this->inventory->use($l, $row->item, new BattleLog));
+
+        return true;
+    }
+
+    /**
+     * Joins a party-mate's fight or answers a call for help, when the odds
+     * with everyone together look fair, and strikes once.
+     */
+    private function help(Character $bot): bool
+    {
+        $c = $bot->fresh();
+        if ($c->encounter_id || $c->hp < $c->effectiveMaxHp() * 0.5 || random_int(1, 100) > config('game.bots.help_pct')) {
+            return false;
+        }
+        $this->characters->regen($c);
+        if ($c->energy < $this->hunts->energyCosts($c)['fight']) {
+            return false;
+        }
+        $open = collect($this->hunts->joinable($c))->filter(fn ($e) => abs(($e['enemy']['level'] ?? $c->level) - $c->level) <= 8)->sortByDesc('party')->first();
+        if (! $open) {
+            return false;
+        }
+        $view = $this->hunts->join($c, $open['id']);
+        // The odds already count everyone else in the fight.
+        if (($view['odds']['win'] ?? 0) < config('game.bots.min_win_pct')) {
+            $this->hunts->flee($c->fresh());
+
+            return false;
+        }
+        $r = $this->hunts->fight($c->fresh());
+        if ($r['outcome'] === 'draw') {
+            $this->hunts->flee($c->fresh()); // leave it to the others
+        }
+
+        return true;
+    }
+
+    /** Strikes a live raid (usually) or the world boss (sometimes), with energy and health to spare. */
+    private function raid(Character $bot): bool
+    {
+        $c = $bot->fresh();
+        $this->characters->regen($c);
+        $cost = config('game.energy.raid');
+        if ($c->energy < $cost || $c->hp < $c->effectiveMaxHp() * 0.5) {
+            return false;
+        }
+        $event = $this->raids->activeEvents()->first();
+        $target = $event && random_int(1, 100) <= config('game.bots.raid_pct') ? $event
+            : (random_int(1, 100) <= config('game.bots.world_boss_pct') ? $this->raids->world() : null);
+        if (! $target || ! $target->isActive()) {
+            return false;
+        }
+        $this->raids->strike($c, $target);
+
+        return true;
+    }
+
+    /** Opens crates it has keys for (a few at a time). */
+    private function openCrates(Character $bot): int
+    {
+        $c = $bot->fresh();
+        $keys = $c->quantityOf(Item::idByKey('key_cache'));
+        $n = 0;
+        foreach ($c->inventory()->with('item')->get() as $r) {
+            if ($keys <= 0 || $n >= 3) {
+                break;
+            }
+            if ($r->item->slotEnum() !== Slot::Crate) {
+                continue;
+            }
+            $open = min((int) $r->quantity, $keys, 3 - $n);
+            $this->crates->open($c->fresh(), $r->item, $open);
+            $keys -= $open;
+            $n += $open;
+        }
+
+        return $n;
+    }
+
+    /**
+     * With plenty of spare gold, one workshop attempt on its least upgraded
+     * worn piece, only while a failure can't knock it down a level.
+     */
+    private function upgradeGear(Character $bot): bool
+    {
+        $c = $bot->fresh(['equipped.item']);
+        if (random_int(1, 100) > config('game.bots.workshop_pct')) {
+            return false;
+        }
+        $safe = config('game.workshop.drop_from') - 1;
+        $pick = collect(\App\Enums\Slot::gearPositions())->map(fn ($pos, $name) => [$name, $c->equipped->firstWhere('slot', $pos)])
+            ->filter(fn ($x) => $x[1] && $x[1]->plus < $safe)->sortBy(fn ($x) => $x[1]->plus)->first();
+        if (! $pick || $c->gold < $this->workshop->cost($pick[1]->plus + 1) * 4) {
+            return false;
+        }
+        $this->workshop->upgrade($c, $pick[0], null);
+
+        return true;
+    }
+
+    /** Levels its worn pet with gold when it can easily afford it. */
+    private function levelPet(Character $bot): bool
+    {
+        $c = $bot->fresh(['equipped.item']);
+        $pet = $c->equipped->first(fn (EquippedItem $e) => $e->item->isPet());
+        if (! $pet || $pet->pet_level >= $c->level || random_int(1, 100) > config('game.bots.pet_level_pct') || $c->gold < ($pet->pet_level + 1) * 4) {
+            return false;
+        }
+        $this->pets->levelUp($c, true);
+
+        return true;
+    }
+
+    /** Sends a spare pet from its bags on a mission when a slot is free. */
+    private function sendPet(Character $bot): bool
+    {
+        $c = $bot->fresh();
+        if (random_int(1, 100) > config('game.bots.pet_mission_pct')
+            || \App\Models\PetMission::where('character_id', $c->id)->where('status', 'away')->count() >= config('game.pets.max_missions')) {
+            return false;
+        }
+        $row = $c->inventory()->with('item')->get()->first(fn (InventoryItem $r) => $r->item->isPet() && $r->pet_level <= $c->level);
+        if (! $row) {
+            return false;
+        }
+        $minutes = collect(config('game.pets.mission_minutes'))->random();
+        $this->pets->send($c, $row->item_id, (int) $row->plus, (int) $row->pet_level, (int) $row->pet_xp, $minutes);
+
+        return true;
+    }
+
     private function fight(Character $bot): bool
     {
         $cfg = config('game.bots');

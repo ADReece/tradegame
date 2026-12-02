@@ -62,7 +62,7 @@ onUnmounted(() => {
   <div class="card">
     <p v-if="!view?.party" class="muted small">Hunt with friends. In a party, whenever anyone wins a hunt, members who are away get 60% of the experience and silver they earned, and members who are playing get 10%. While you play, your party also lends you 10% of their attack, defence and health in hunts and raids. You can join each other's fights from the Hunt page without calling for help. Invite someone to start a party.</p>
     <template v-else>
-      <p class="muted small">Whenever one of you wins a hunt, members who are away get {{ view.party.share_offline_pct }}% of the experience and silver, and members who are playing get {{ view.party.share_online_pct }}%. Join each other's fights from here or the Hunt page.</p>
+      <p class="muted small">Whenever one of you wins a hunt, members who are playing get {{ view.party.share_online_pct }}% of the experience and silver, and members who are away get {{ view.party.share_offline_pct }}%. Join each other's fights from here or the Hunt page.</p>
       <p v-if="view.party.boon.atk || view.party.boon.def || view.party.boon.hp" class="small party-boon">Party boon in hunts and raids: <Icon name="atk" /> +{{ n(view.party.boon.atk) }} · <Icon name="def" /> +{{ n(view.party.boon.def) }} · <Icon name="hp" /> +{{ n(view.party.boon.hp) }} <span class="muted">({{ view.party.boon_pct }}% of your party-mates' stats)</span></p>
     </template>
 

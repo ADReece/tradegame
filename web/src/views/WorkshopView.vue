@@ -32,6 +32,19 @@ const message = (a: Attempt) => ({
 })[a.outcome]
 const gain = (o: Option, stat: 'atk' | 'def' | 'hp') => o.next[stat] - o.item[stat]
 
+// The upgrade animation: which row it plays on (stable across the + changing) and how it went.
+interface Fx { key: string; kind: Attempt['outcome']; text: string; n: number }
+const fx = ref<Fx | null>(null)
+let fxTimer: number | undefined
+const fxKey = (o: Option) => (o.where === 'worn' ? `w-${o.slot}` : `b-${o.item.id}-${o.pet_level ?? 1}`)
+const sparks = (kind: Attempt['outcome']) => ({ great: 18, success: 10, fail: 0, broke: 8 })[kind]
+function play(o: Option, a: Attempt) {
+  clearTimeout(fxTimer)
+  const text = ({ great: `+${a.to}!!`, success: `+${a.to}`, fail: 'Fail', broke: `−1 → +${a.to}` })[a.outcome]
+  fx.value = { key: fxKey(o), kind: a.outcome, text, n: (fx.value?.n ?? 0) + 1 }
+  fxTimer = window.setTimeout(() => (fx.value = null), a.outcome === 'great' ? 2200 : 1600)
+}
+
 async function upgrade(o: Option) {
   const body = o.where === 'worn' ? { slot: o.slot } : { item_id: o.item.id, plus: o.plus, pet_level: o.pet_level ?? 1, pet_xp: o.pet_xp ?? 0 }
   const r = await run(() => post<ActionResult & { upgrade: Attempt; workshop: Workshop }>('/workshop/upgrade', body))
@@ -39,6 +52,7 @@ async function upgrade(o: Option) {
     // A toast, so the rows (and their Upgrade buttons) stay where they are between presses.
     const kind = ({ great: 'success', success: 'success', fail: 'warning', broke: 'danger' } as const)[r.upgrade.outcome]
     flash.show(kind, `${message(r.upgrade)} (${r.upgrade.gold} gold)`)
+    play(o, r.upgrade)
     w.value = r.workshop
   }
 }
@@ -56,7 +70,8 @@ onMounted(async () => {
   <div v-if="w" class="card">
     <h2>Worn gear</h2>
     <p v-if="!worn.length" class="muted small">You aren't wearing anything. Equip gear from your inventory first.</p>
-    <div v-for="o in worn" :key="key(o)" class="workshop-row">
+    <div v-for="o in worn" :key="key(o)" :class="['workshop-row', fx && fx.key === fxKey(o) ? 'wr-fx-' + fx.kind : '']">
+      <div v-if="fx && fx.key === fxKey(o)" :key="fx.n" :class="['wfx', 'wfx-' + fx.kind]" aria-hidden="true"><span class="wfx-ring"></span><span v-for="i in sparks(fx.kind)" :key="i" class="wfx-spark" :style="{ '--a': (i * 360) / sparks(fx.kind) + 'deg', '--d': 40 + (i % 3) * 22 + 'px' }"></span><b class="wfx-text">{{ fx.text }}</b></div>
       <div class="wr-item">
         <div class="muted small">{{ slotLabel(o.slot ?? '') }}</div>
         <ItemTag :item="o.item" />
@@ -86,7 +101,8 @@ onMounted(async () => {
   <div v-if="w && bags.length" class="card">
     <div class="card-head"><h2>Gear in your bags</h2><button class="btn btn-ghost btn-sm" @click="showBags = !showBags">{{ showBags ? 'Hide' : `Show ${bags.length}` }}</button></div>
     <template v-if="showBags">
-      <div v-for="o in bags" :key="key(o)" class="workshop-row">
+      <div v-for="o in bags" :key="key(o)" :class="['workshop-row', fx && fx.key === fxKey(o) ? 'wr-fx-' + fx.kind : '']">
+        <div v-if="fx && fx.key === fxKey(o)" :key="fx.n" :class="['wfx', 'wfx-' + fx.kind]" aria-hidden="true"><span class="wfx-ring"></span><span v-for="i in sparks(fx.kind)" :key="i" class="wfx-spark" :style="{ '--a': (i * 360) / sparks(fx.kind) + 'deg', '--d': 40 + (i % 3) * 22 + 'px' }"></span><b class="wfx-text">{{ fx.text }}</b></div>
         <div class="wr-item"><ItemTag :item="o.item" /><span v-if="o.quantity > 1" class="muted small"> ×{{ o.quantity }}</span></div>
         <div v-if="o.odds" class="wr-odds muted small">{{ o.odds.great + o.odds.success }}% to reach +{{ o.next.plus }}{{ o.odds.fail_drops ? ', or drops a level' : '' }}</div>
         <div class="wr-act">

@@ -7,6 +7,7 @@ import StatBar from './StatBar.vue'
 import ChatDock from './ChatDock.vue'
 import PlayerMenu from './PlayerMenu.vue'
 import AttackAlert from './AttackAlert.vue'
+import NotificationBell from './NotificationBell.vue'
 import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
@@ -106,6 +107,7 @@ async function logout() {
           <span title="Dust"><Icon name="dust" /> {{ n(session.character.dust) }}</span>
         </div>
       </div>
+      <NotificationBell v-if="session.signedIn" />
       <button v-if="session.signedIn" class="nav-toggle" type="button" aria-label="Menu" @click="navOpen = !navOpen"><Icon name="menu" /></button>
       <nav v-else class="guest-links"><RouterLink to="/login" class="btn btn-ghost">Log in</RouterLink> <RouterLink to="/register" class="btn">Create account</RouterLink></nav>
     </header>

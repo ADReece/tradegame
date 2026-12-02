@@ -124,6 +124,7 @@ class CharacterService
             return;
         }
         $log?->add('xp', number_format($xp).' experience gained.', ['xp' => $xp]);
+        app(DailyBoardService::class)->addXp($c, $xp);
         $exp = $c->exp + $xp;
         $level = $c->level;
         $cap = config('game.level_cap');

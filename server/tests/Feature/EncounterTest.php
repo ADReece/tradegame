@@ -176,4 +176,25 @@ class EncounterTest extends TestCase
         }
         $this->assertSame(0, Encounter::where('status', 'active')->whereHas('present', fn ($q) => $q->where('character_id', $bot->id))->count());
     }
+
+    public function test_everyone_in_the_fight_strikes_together_and_counts_in_the_odds(): void
+    {
+        $enemy = \App\Models\Enemy::where('is_boss', false)->where('level', '<=', 12)->orderByDesc('level')->orderByDesc('rarity')->first();
+        $finder = $this->player(['level' => 10, 'atk' => 12, 'def' => 10, 'max_hp' => 120, 'hp' => 120, 'energy' => 100], 'finder');
+        $ally = $this->player(['level' => 10, 'atk' => 60, 'def' => 40, 'max_hp' => 400, 'hp' => 400, 'energy' => 100], 'ally');
+        $e = $this->face($finder, $enemy);
+        $e->update(['is_public' => true]);
+        $alone = $this->actingAsPlayer($finder)->getJson('/api/v1/hunt')->json('encounter.odds.win');
+
+        $this->actingAsPlayer($ally)->postJson("/api/v1/encounters/{$e->id}/join")->assertOk();
+        $together = $this->actingAsPlayer($finder)->getJson('/api/v1/hunt')->json('encounter.odds.win');
+        $this->assertGreaterThan($alone, $together, 'a strong ally raises your chance to win');
+
+        $res = $this->postJson('/api/v1/hunt/fight')->assertOk();
+        $messages = implode("\n", array_column($res->json('log'), 'message'));
+        $this->assertStringContainsString('Fighting alongside ally', $messages);
+        $this->assertStringContainsString('ally hits for', $messages, 'the ally strikes in the same combat log');
+        $this->assertGreaterThan(0, (int) $e->fighters()->where('character_id', $ally->id)->value('damage'));
+        $this->assertSame(100, (int) $ally->fresh()->energy, "the ally didn't act, so spends no energy");
+    }
 }

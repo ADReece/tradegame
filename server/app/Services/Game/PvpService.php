@@ -248,6 +248,12 @@ class PvpService
             } else {
                 $log->add('draw', 'Neither of you could land the final blow. A draw.');
             }
+            if ($delta !== 0) {
+                // Today's rating leaderboard: what each side gained or lost.
+                $gain = $outcome === 'win' ? $delta : -$delta;
+                app(DailyBoardService::class)->addRating($a, $gain);
+                app(DailyBoardService::class)->addRating($d, -$gain);
+            }
             $a->last_seen_at = now();
             $a->save();
             $d->save();
