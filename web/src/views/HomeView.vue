@@ -9,6 +9,7 @@ import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, rarityClass, timeUntil } from '../format'
 import type { ActionResult } from '../api/types'
+import { BOT_INVITE_URL } from '../discord'
 
 const session = useSession()
 const flash = useFlash()
@@ -41,6 +42,7 @@ async function claim() {
       <button v-if="session.character.daily_available" class="btn" :disabled="busy" @click="claim"><Icon name="gold" /> Claim daily reward</button>
       <RouterLink to="/hunt" class="btn btn-ghost"><Icon name="sword" /> Go hunting</RouterLink>
       <RouterLink :to="{ path: '/character', query: { tab: 'crates' }, hash: '#bags' }" class="btn btn-ghost"><Icon name="crate" /> Open crates</RouterLink>
+      <a class="btn btn-discord" :href="BOT_INVITE_URL" target="_blank" rel="noopener">Add the bot to your Discord</a>
     </div>
   </div>
   <div v-if="board" class="card daily-board">
@@ -82,6 +84,12 @@ async function claim() {
         <li><b>Blood Ranks</b> cost 30 energy. Winners take 15% of the loser's silver. Beaten players are shielded for an hour. New players are shielded for their first 48 hours, until they attack someone.</li>
         <li>Playing on Discord? Link your account in <RouterLink to="/settings">Settings</RouterLink> and use the bot's slash commands.</li>
       </ul>
+    </div>
+    <div class="card">
+      <h2>Bring tradeGame to your Discord</h2>
+      <p class="small">Add the bot to a server you manage. Everyone there can play with slash commands, and raids and world bosses are posted with buttons to strike them and the loot when they fall.</p>
+      <p class="small muted">After adding it, run <code>/setup channel</code> to choose where it posts. You need the Manage Server permission.</p>
+      <a class="btn btn-discord" :href="BOT_INVITE_URL" target="_blank" rel="noopener">Add the bot to your server</a>
     </div>
   </div>
 </template>
