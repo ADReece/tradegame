@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Events\RaidAnnounced;
 use App\Events\RaidUpdated;
 use App\Game\Balance;
@@ -67,7 +68,7 @@ class RaidService
         $hp = $boss->hp * max(3, min(40, $players));
 
         $raid = Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => now(), 'ends_at' => now()->addDays(config('game.raids.world.days'))]);
-        $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}). It stays for ".config('game.raids.world.days').' days, or until it falls.');
+        $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}). It stays for ".config('game.raids.world.days').' days, or until it falls.', links: [Mention::enemy($boss)]);
         event(RaidUpdated::from($raid));
         event(RaidAnnounced::of('spawned', $raid));
 
@@ -125,7 +126,7 @@ class RaidService
         $expired = Raid::where('kind', '<>', 'world')->where('status', 'active')->where('ends_at', '<', now())->get();
         foreach ($expired as $r) {
             $r->update(['status' => 'expired', 'ended_at' => $r->ends_at]);
-            $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.");
+            $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.", links: [Mention::enemy($r->enemy)]);
             event(RaidUpdated::from($r->refresh()));
             event(RaidAnnounced::of('escaped', $r));
         }
@@ -171,7 +172,7 @@ class RaidService
         } catch (QueryException) {
             return Raid::where('kind', $kind)->where('scheduled_for', $start)->first(); // another process won the race
         }
-        $this->chat->system("⚔ {$ev['label']} has begun: {$boss->name} (Lv {$boss->level}) has appeared! You have {$ev['minutes']} minutes to bring it down.");
+        $this->chat->system("⚔ {$ev['label']} has begun: {$boss->name} (Lv {$boss->level}) has appeared! You have {$ev['minutes']} minutes to bring it down.", links: [Mention::enemy($boss)]);
         event(RaidUpdated::from($raid));
         event(RaidAnnounced::of('spawned', $raid));
 
@@ -319,8 +320,10 @@ class RaidService
         event(RaidAnnounced::of('slain', $r, $loot));
         $log->add('slain', "The {$boss->name} has been slain! Rewards have been handed out to every raider.");
         if ($r->isEvent()) {
-            $top = $rows->first() ? ($chars[$rows->first()->character_id]?->name() ?? '') : '';
-            $this->chat->system("🏆 {$r->label()}: {$boss->name} has been slain by {$rows->count()} ".($rows->count() === 1 ? 'raider' : 'raiders').($top !== '' ? ". Top damage: $top." : '.'));
+            $topChar = $rows->first() ? ($chars[$rows->first()->character_id] ?? null) : null;
+            $top = $topChar?->name() ?? '';
+            $this->chat->system("🏆 {$r->label()}: {$boss->name} has been slain by {$rows->count()} ".($rows->count() === 1 ? 'raider' : 'raiders').($top !== '' ? ". Top damage: $top." : '.'),
+                links: array_filter([Mention::enemy($boss), $topChar ? Mention::player($topChar) : null]));
         }
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Game\GameException;
 use App\Models\Character;
 use App\Models\Item;
@@ -80,7 +81,8 @@ class TradeService
             return $offer;
         });
 
-        $this->chat->notify($toUser, "📦 {$from->name()} sent you a trade offer: {$this->summary($offer->load('lines.item'))}. Open Trades to accept or decline.");
+        $who = Mention::player($from);
+        $this->chat->notify($toUser, "📦 {$who} sent you a trade offer: {$this->summary($offer->load('lines.item'))}. Open Trades to accept or decline.", [$who, ...$this->itemMentions($offer)]);
 
         return $offer;
     }
@@ -116,7 +118,8 @@ class TradeService
                 return $o;
             });
         });
-        $this->chat->notify($result->from->user, "✅ {$me->name()} accepted your trade: {$this->summary($result)}.");
+        $who = Mention::player($me);
+        $this->chat->notify($result->from->user, "✅ {$who} accepted your trade: {$this->summary($result)}.", [$who, ...$this->itemMentions($result)]);
 
         return $result;
     }
@@ -124,13 +127,13 @@ class TradeService
     public function decline(Character $me, TradeOffer $offer): TradeOffer
     {
         return $this->close($offer, 'declined', fn (TradeOffer $o) => $o->to_id === $me->id, 'That offer is not for you.',
-            fn (TradeOffer $o) => $this->chat->notify($o->from->user, "❌ {$me->name()} declined your trade. Your side has been returned."));
+            fn (TradeOffer $o) => $this->chat->notify($o->from->user, "❌ {$me->name()} declined your trade. Your side has been returned.", [Mention::player($me)]));
     }
 
     public function cancel(Character $me, TradeOffer $offer): TradeOffer
     {
         return $this->close($offer, 'cancelled', fn (TradeOffer $o) => $o->from_id === $me->id, 'That is not your offer.',
-            fn (TradeOffer $o) => $this->chat->notify($o->to->user, "{$me->name()} withdrew their trade offer."));
+            fn (TradeOffer $o) => $this->chat->notify($o->to->user, "{$me->name()} withdrew their trade offer.", [Mention::player($me)]));
     }
 
     /** Expires offers past their time and refunds the escrow. Returns how many. */
@@ -138,7 +141,7 @@ class TradeService
     {
         $n = 0;
         foreach (TradeOffer::where('status', 'pending')->where('expires_at', '<=', now())->pluck('id') as $id) {
-            $o = $this->close(TradeOffer::find($id), 'expired', fn () => true, '', fn (TradeOffer $o) => $this->chat->notify($o->from->user, "⌛ Your trade offer to {$o->to->name()} expired. Your side has been returned."), allowExpired: true);
+            $o = $this->close(TradeOffer::find($id), 'expired', fn () => true, '', fn (TradeOffer $o) => $this->chat->notify($o->from->user, "⌛ Your trade offer to {$o->to->name()} expired. Your side has been returned.", [Mention::player($o->to)]), allowExpired: true);
             $n += $o->status === 'expired' ? 1 : 0;
         }
 
@@ -173,10 +176,21 @@ class TradeService
     }
 
     /** "2× Iron Sword + 50 silver for Lucky Totem" */
+    private function lineMention($line): Mention
+    {
+        return Mention::item($line->item->withPlus((int) $line->plus)->withPet((int) $line->pet_level, (int) $line->pet_xp));
+    }
+
+    /** @return list<Mention> */
+    private function itemMentions(TradeOffer $o): array
+    {
+        return $o->lines->map(fn ($l) => $this->lineMention($l))->all();
+    }
+
     public function summary(TradeOffer $o): string
     {
         $side = function ($lines, int $silver) {
-            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$l->item->name.($l->plus > 0 ? " +{$l->plus}" : '').($l->pet_level > 1 ? " (Lv {$l->pet_level})" : ''))->all();
+            $parts = $lines->map(fn ($l) => ($l->quantity > 1 ? "{$l->quantity}× " : '').$this->lineMention($l))->all();
             if ($silver > 0) {
                 $parts[] = number_format($silver).' silver';
             }

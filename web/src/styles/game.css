@@ -597,3 +597,8 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
   .wfx-spark, .wfx-ring { display: none; }
   .wfx-text, .wr-fx-great, .wr-fx-success, .wr-fx-fail, .wr-fx-broke { animation: none; }
 }
+
+/* Players named in game messages: hover for level, click for the menu. */
+.item.mention-player { --rc: var(--accent); border-bottom: 0; cursor: pointer; }
+.item.mention-player .player-name { color: var(--accent); }
+.item.mention-enemy .ico { width: .95em; height: .95em; vertical-align: -2px; }

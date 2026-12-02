@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Enums\Slot;
 use App\Game\Balance;
 use App\Game\GameException;
@@ -116,7 +117,7 @@ class CrateService
         foreach (collect($prizes)->where('rarity', '>=', config('game.announce_crate_rarity'))->sortByDesc('rarity')->take(3) as $item) {
             $rarity = $item->rarityEnum()->label();
             $mark = $item->rarity >= 6 ? '🌟' : '✨';
-            $this->chat->system("{$mark} {$c->name()} pulled {$this->article($rarity)} {$rarity} {$item->name} from {$this->article($crate->name)} {$crate->name}!", $item, $c->user);
+            $this->chat->system("{$mark} {$c->name()} pulled {$this->article($rarity)} {$rarity} {$item->name} from {$this->article($crate->name)} {$crate->name}!", links: [Mention::player($c), Mention::item($item), Mention::item($crate)]);
         }
     }
 

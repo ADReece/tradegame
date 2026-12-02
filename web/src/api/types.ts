@@ -152,10 +152,17 @@ export interface ChatMessage {
   whisper: boolean
   text: string
   sent_at: string
-  /** Announcements can link an item and a player; their names in text become clickable. */
+  /** Items, creatures and players named in the text: each link's `text` shows as a hoverable link. */
+  links?: ChatLink[]
+  /** Older single links (the first item and player); prefer links. */
   item?: Item | null
   about?: string | null
 }
+
+export type ChatLink =
+  | { type: 'item'; text: string; item: Item }
+  | { type: 'enemy'; text: string; enemy: Enemy }
+  | { type: 'player'; text: string; player: { name: string; level: number | null; is_bot: boolean } }
 
 export interface TradeLine { item: Item; quantity: number }
 
