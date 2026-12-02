@@ -169,7 +169,10 @@ export function previewEmbed(p: any): EmbedBuilder {
     .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy.${p.revenge ? '' : ' Their defence includes the +20% defenders get.'}${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
 }
 
+const raidStatus = (s: string) => ({ slain: '🏆 Slain', expired: '💨 Escaped' } as Record<string, string>)[s] ?? s
+
 export function raidEmbed(raid: any): EmbedBuilder {
+  const pub = raid.my_hits === undefined
   const left = Math.max(0, Math.floor((Date.parse(raid.ends_at) - Date.now()) / 60000))
   const top = raid.leaderboard.slice(0, 5).map((b: any, i: number) => `${i + 1}. ${esc(b.name)} · ${n(b.damage)}`).join('\n')
   return new EmbedBuilder()
@@ -177,9 +180,10 @@ export function raidEmbed(raid: any): EmbedBuilder {
     .setColor(raid.kind === 'weekly' ? 0xa970ff : raid.kind === 'daily' ? 0xff9f1c : 0xff4d5e)
     .setDescription(`${bar(raid.hp, raid.max_hp, 16)}\n**${n(raid.hp)}** / ${n(raid.max_hp)} HP · level ${raid.boss.level}`)
     .addFields(
-      { name: raid.status === 'active' ? (raid.kind === 'world' ? 'Ends in' : 'Escapes in') : 'Status', value: raid.status === 'active' ? (left >= 60 ? `${Math.floor(left / 60)}h ${left % 60}m` : `${left}m`) : raid.status, inline: true },
+      // Public posts (no my_hits) use a Discord timestamp, so the countdown never goes stale.
+      { name: raid.status === 'active' ? (raid.kind === 'world' ? 'Ends' : 'Escapes') : 'Status', value: raid.status === 'active' ? (pub ? `<t:${Math.floor(Date.parse(raid.ends_at) / 1000)}:R>` : left >= 60 ? `in ${Math.floor(left / 60)}h ${left % 60}m` : `in ${left}m`) : raidStatus(raid.status), inline: true },
       { name: 'Raiders', value: String(raid.participants), inline: true },
-      { name: 'Your damage', value: raid.my_hits ? `${n(raid.my_damage)} in ${raid.my_hits}` : '—', inline: true },
+      ...(pub ? [] : [{ name: 'Your damage', value: raid.my_hits ? `${n(raid.my_damage)} in ${raid.my_hits}` : '—', inline: true }]),
       ...(top ? [{ name: 'Leaderboard', value: top, inline: false }] : []),
     )
 }
@@ -268,4 +272,23 @@ export function petsEmbed(v: any): EmbedBuilder {
       { name: 'Your pets', value: (pets.join('\n') || 'No pets yet. They drop while hunting and come from crates.').slice(0, 1024) },
     )
     .setFooter({ text: 'Train with /pets action:Train · send spare pets with /pets action:Send' })
+}
+
+/** Who got what when a boss falls, for the public raid post. */
+export function raidLootEmbed(raid: any, loot: { rank: number; name: string; damage: number; silver: number; xp: number; items: { name: string; quantity: number }[] }[]): EmbedBuilder {
+  const medal = (r: number) => (['🥇', '🥈', '🥉'][r - 1] ?? `${r}.`)
+  const line = (l: (typeof loot)[number]) =>
+    `${medal(l.rank)} **${esc(l.name)}** · ${n(l.damage)} dmg\n   🪙 ${n(l.silver)} · ✨ ${n(l.xp)} XP${l.items.length ? ' · ' + l.items.map((i) => `${i.quantity > 1 ? `${i.quantity}× ` : ''}${esc(i.name)}`).join(', ') : ''}`
+  let text = ''
+  for (const l of loot) {
+    const next = (text ? text + '\n' : '') + line(l)
+    if (next.length > 3900) break
+    text = next
+  }
+  const more = raid.participants - loot.length
+  return new EmbedBuilder()
+    .setTitle(`🏆 ${raid.label}: ${raid.boss.name} has fallen!`)
+    .setColor(0x3ddc84)
+    .setDescription((text || '_No raiders._') + (more > 0 ? `\n…and ${more} more ${more === 1 ? 'raider' : 'raiders'}, who each got a crate.` : ''))
+    .setFooter({ text: `${raid.participants} ${raid.participants === 1 ? 'raider' : 'raiders'} took part` })
 }

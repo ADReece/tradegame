@@ -2,12 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Events\RaidAnnounced;
 use App\Models\ChatMessage;
 use App\Models\Item;
 use App\Models\Raid;
 use App\Services\Game\RaidService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class RaidTest extends TestCase
@@ -86,5 +88,43 @@ class RaidTest extends TestCase
         $raids->tick();
         $this->assertSame(1, Raid::where('kind', 'world')->where('status', 'active')->count());
         $this->assertTrue(ChatMessage::whereNull('sender_id')->whereNull('recipient_id')->where('body', 'like', '%world boss has appeared%')->exists());
+    }
+
+    public function test_spawns_kills_and_escapes_are_announced_publicly_with_the_loot(): void
+    {
+        Event::fake([RaidAnnounced::class]);
+        $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider1');
+        $b = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider2');
+        $raids = app(RaidService::class);
+        $raid = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour());
+        Event::assertDispatched(RaidAnnounced::class, fn ($e) => $e->type === 'spawned' && $e->raid['id'] === $raid->id
+            && $e->raid['hp'] === (int) $raid->max_hp && $e->raid['boss']['name'] === $raid->enemy->name && ! array_key_exists('my_hits', $e->raid)
+            && $e->broadcastAs() === 'raid.spawned' && $e->broadcastOn()[0]->name === 'raids');
+
+        $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $raid->update(['hp' => 1]);
+        $this->actingAsPlayer($b)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        Event::assertDispatched(RaidAnnounced::class, function ($e) use ($raid) {
+            if ($e->type !== 'slain') {
+                return false;
+            }
+            $this->assertSame('slain', $e->raid['status']);
+            $this->assertCount(2, $e->loot);
+            $this->assertSame([1, 2], array_column($e->loot, 'rank'));
+            $this->assertEqualsCanonicalizing(['Raider1', 'Raider2'], array_column($e->loot, 'name'));
+            $top = $e->loot[0];
+            $this->assertGreaterThan(0, $top['silver']);
+            $this->assertGreaterThan(0, $top['xp']);
+            $this->assertContains(Item::byKey('crate_gilded')->name, array_column($top['items'], 'name'));
+            $this->assertContains(['name' => Item::byKey('key_cache')->name, 'quantity' => 2], $top['items']);
+
+            return true;
+        });
+
+        $world = $raids->world();
+        Event::assertDispatched(RaidAnnounced::class, fn ($e) => $e->type === 'spawned' && $e->raid['kind'] === 'world' && $e->raid['id'] === $world->id);
+        $world->update(['ends_at' => now()->subMinute()]);
+        $raids->world();
+        Event::assertDispatched(RaidAnnounced::class, fn ($e) => $e->type === 'escaped' && $e->raid['id'] === $world->id && $e->raid['status'] === 'expired');
     }
 }
