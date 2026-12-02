@@ -48,8 +48,8 @@ async function salvage(item: Item, quantity = 1) {
   if (r) { flash.show('success', `Salvaged into ${r.dust} dust.`); await load() }
 }
 async function sellToMerchant(item: Item) {
-  const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: item.id, quantity: 1 }))
-  if (r) { flash.show('success', `Sold ${item.name} to the merchant for ${n(r.sold.silver_earned)} silver.`); await load() }
+  const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: item.id, quantity: 1, ...copyFields(item) }))
+  if (r) { flash.show('success', `Sold ${copyName(item)} to the merchant for ${n(r.sold.silver_earned)} silver.`); await load() }
 }
 async function forgeItem(item: Item) {
   if (!confirm(`Forge ${item.name}?`)) return

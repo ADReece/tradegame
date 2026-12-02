@@ -6,7 +6,7 @@ import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
-import { n } from '../format'
+import { copyFields, copyKey, copyName, n } from '../format'
 import type { ActionResult, InventoryRow, Item } from '../api/types'
 
 const session = useSession()
@@ -19,7 +19,8 @@ const stock = ref<Stock[]>([])
 const daily = ref<Daily | null>(null)
 const max = ref(50)
 const qty = reactive<Record<string, number>>({})
-const sellQty = reactive<Record<number, number>>({})
+// Keyed by copy, so two levels of the same pet keep their own quantity.
+const sellQty = reactive<Record<string, number>>({})
 const bag = ref<InventoryRow[]>([])
 
 // Only what the merchant will buy: sellable, not bound, not keys.
@@ -58,9 +59,10 @@ async function buy(key: string) {
   if (r) { flash.show('success', `Bought ${r.bought.item.name} ×${r.bought.quantity} for ${n(r.bought.silver_spent)} silver.`); loadBag(); loadShop() }
 }
 async function sell(row: InventoryRow) {
-  const q = Math.min(sellQty[row.item.id] || 1, row.tradeable)
-  const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: row.item.id, quantity: q }))
-  if (r) { flash.show('success', `Sold ${q > 1 ? q + '× ' : ''}${row.item.name} for ${n(r.sold.silver_earned)} silver.`); sellQty[row.item.id] = 1; loadBag() }
+  const k = copyKey(row.item)
+  const q = Math.min(sellQty[k] || 1, row.tradeable)
+  const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: row.item.id, quantity: q, ...copyFields(row.item) }))
+  if (r) { flash.show('success', `Sold ${q > 1 ? q + '× ' : ''}${copyName(row.item)} for ${n(r.sold.silver_earned)} silver.`); sellQty[k] = 1; loadBag() }
 }
 </script>
 
@@ -91,9 +93,9 @@ async function sell(row: InventoryRow) {
     <p class="muted">The merchant buys almost anything for silver, though other players usually pay more on the auction house. Cache Keys and bound starter items can't be sold.</p>
     <p v-if="!sellable.length" class="card muted">You have nothing the merchant will buy.</p>
     <div class="grid">
-      <ItemCard v-for="row in sellable" :key="row.item.id + '+' + row.item.plus" :item="row.item" :quantity="row.tradeable">
-        <input v-if="row.tradeable > 1" v-model.number="sellQty[row.item.id]" type="number" min="1" :max="row.tradeable" placeholder="1" style="width: 70px" aria-label="Quantity" />
-        <button class="btn btn-sm" :disabled="busy" @click="sell(row)"><Icon name="silver" /> {{ n((row.item.sell_value ?? 0) * Math.min(sellQty[row.item.id] || 1, row.tradeable)) }}</button>
+      <ItemCard v-for="row in sellable" :key="copyKey(row.item)" :item="row.item" :quantity="row.tradeable">
+        <input v-if="row.tradeable > 1" v-model.number="sellQty[copyKey(row.item)]" type="number" min="1" :max="row.tradeable" placeholder="1" style="width: 70px" aria-label="Quantity" />
+        <button class="btn btn-sm" :disabled="busy" @click="sell(row)"><Icon name="silver" /> {{ n((row.item.sell_value ?? 0) * Math.min(sellQty[copyKey(row.item)] || 1, row.tradeable)) }}</button>
       </ItemCard>
     </div>
   </template>

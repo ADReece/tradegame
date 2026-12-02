@@ -158,4 +158,25 @@ class PetTest extends TestCase
         $this->assertSame(1, (int) $rows[0]->bound_quantity);
         $this->assertSame(30, (int) $rows[0]->pet_level);
     }
+
+    public function test_levelled_pets_can_be_sold_to_the_merchant(): void
+    {
+        $c = $this->player(['level' => 30, 'silver' => 0]);
+        $pet = $this->pet();
+        $give = fn (int $level, int $qty = 1) => app(\App\Services\Game\CharacterService::class)->locked($c, fn ($l) => app(\App\Services\Game\InventoryService::class)->give($l, $pet->id, $qty, petLevel: $level));
+        $give(28);
+        $give(25, 2);
+        $each = $pet->sellValue();
+        $this->assertNotNull($each);
+        $this->actingAsPlayer($c);
+
+        // Naming the copy sells exactly that one.
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => $pet->id, 'plus' => 0, 'pet_level' => 28, 'pet_xp' => 0])->assertOk()->assertJsonPath('sold.silver_earned', $each);
+        $this->assertSame(0, (int) \App\Models\InventoryItem::where('character_id', $c->id)->where('item_id', $pet->id)->where('pet_level', 28)->sum('quantity'));
+
+        // Without one (Discord, old clients), the merchant takes the lowest-level copy rather than refusing.
+        $this->postJson('/api/v1/merchant/sell', ['item_id' => $pet->id])->assertOk();
+        $this->assertSame(1, (int) \App\Models\InventoryItem::where('character_id', $c->id)->where('item_id', $pet->id)->where('pet_level', 25)->value('quantity'));
+        $this->assertSame(2 * $each, (int) $c->fresh()->silver);
+    }
 }
