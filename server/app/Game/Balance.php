@@ -12,7 +12,7 @@ final class Balance
 
     public static function xpForLevel(int $level): int
     {
-        return (int) floor(20 * $level ** 1.75 + 30 * $level);
+        return (int) floor(config('game.leveling.level_mult', 1) * (20 * $level ** 1.75 + 30 * $level));
     }
 
     public static function rarityMult(int $rarity): float

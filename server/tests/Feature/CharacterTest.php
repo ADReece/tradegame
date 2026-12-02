@@ -31,12 +31,22 @@ class CharacterTest extends TestCase
 
     public function test_a_strong_hunter_levels_up(): void
     {
-        $c = $this->player(['atk' => 500, 'def' => 200, 'level' => 1, 'exp' => 49, 'energy' => 100]);
+        $c = $this->player(['atk' => 500, 'def' => 200, 'level' => 1, 'exp' => \App\Game\Balance::xpForLevel(1) - 1, 'energy' => 50, 'max_energy' => 100]);
         $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
         $res = $this->postJson('/api/v1/hunt/fight')->assertOk();
         $this->assertSame('win', $res->json('outcome'));
         $this->assertSame(2, $res->json('character.level'));
         $this->assertContains('level_up', array_column($res->json('log'), 'type'));
+        // A level-up tops energy up by 20% of the maximum (not a full refill), then the fight's 10 is paid.
+        $this->assertSame(60, $res->json('character.energy'));
+    }
+
+    public function test_a_level_up_never_tops_energy_past_the_maximum(): void
+    {
+        $c = $this->player(['level' => 1, 'exp' => 0, 'energy' => 95, 'max_energy' => 100]);
+        $this->app->make(\App\Services\Game\CharacterService::class)->addExp($c, \App\Game\Balance::xpForLevel(1));
+        $this->assertSame(2, $c->level);
+        $this->assertSame(100, (int) $c->energy);
     }
 
     public function test_regeneration_applies_lazily(): void

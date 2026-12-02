@@ -92,10 +92,13 @@ class BalanceTest extends TestCase
         $this->assertSame(0.5, Balance::pvpAvoidance($att, new Combatant('d', 1, 1, 1, 1, 1, ['dodge_pct' => 90]))['dodge']);
     }
 
-    public function test_xp_curve_matches_the_original_game(): void
+    public function test_xp_curve_is_the_original_game_times_the_level_multiplier(): void
     {
+        config(['game.leveling.level_mult' => 3]);
+        $this->assertSame(150, Balance::xpForLevel(1));
+        $this->assertSame((int) floor(3 * (20 * 50 ** 1.75 + 30 * 50)), Balance::xpForLevel(50));
+        config(['game.leveling.level_mult' => 1]);
         $this->assertSame(50, Balance::xpForLevel(1));
-        $this->assertSame((int) floor(20 * 50 ** 1.75 + 30 * 50), Balance::xpForLevel(50));
     }
 
     public function test_damage_roll_uses_attack_level_and_defence(): void

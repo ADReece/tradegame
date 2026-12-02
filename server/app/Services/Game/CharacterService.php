@@ -131,13 +131,16 @@ class CharacterService
             $exp -= Balance::xpForLevel($level);
             $level++;
         }
-        $levelled = $level > $c->level;
+        $gained = $level - $c->level;
         $c->exp = $exp;
         $c->level = $level;
-        if ($levelled) {
+        if ($gained > 0) {
+            // Full health, but only a top-up of energy: levelling doesn't pay for the next level's fights.
             $c->hp = $c->effectiveMaxHp();
-            $c->energy = $c->max_energy;
-            $log?->add('level_up', "Level up! You are now level $level. HP and energy fully restored.", ['level' => $level]);
+            $before = (int) $c->energy;
+            $c->energy = min($c->max_energy, $before + (int) ceil($c->max_energy * config('game.leveling.level_up_energy_pct') / 100) * $gained);
+            $bonus = $c->energy - $before;
+            $log?->add('level_up', "Level up! You are now level $level. Health fully restored".($bonus > 0 ? " and +$bonus energy" : '').'.', ['level' => $level, 'energy' => $bonus]);
         }
     }
 
