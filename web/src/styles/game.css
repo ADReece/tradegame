@@ -662,3 +662,54 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
   .delta-pop { animation-name: delta-fade; }
   @keyframes delta-fade { 0%, 60% { opacity: 1; } 100% { opacity: 0; } }
 }
+
+/* Auction house: one row per item, then that item's sell orders --------- */
+.ah-groups { padding: 4px 0; overflow: hidden; }
+.ah-group { display: grid; grid-template-columns: minmax(0, 1fr) 150px 130px 20px; gap: 12px; align-items: center; width: 100%; padding: 8px 14px; background: none; border: 0; border-top: 1px solid var(--line); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ah-group:first-child { border-top: 0; }
+button.ah-group:hover, button.ah-group:focus-visible { background: var(--panel-2); outline: none; }
+button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
+.ah-group-head { cursor: default; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding-top: 6px; padding-bottom: 6px; }
+.ah-g-item { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.ah-g-item .ah-card-title { display: flex; flex-direction: column; }
+.ah-g-name { font-weight: 700; color: var(--rc, var(--text)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-g-qty, .ah-g-price { font-variant-numeric: tabular-nums; }
+.ah-g-qty small { display: block; font-size: .72rem; }
+.ah-g-price { font-weight: 700; }
+.ah-g-go { color: var(--muted); font-size: 1.3rem; text-align: right; }
+.ah-back { margin-bottom: 10px; }
+.ah-detail { padding: 14px; }
+.ah-detail-head { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-bottom: 12px; }
+.ah-detail-head .ah-card-title { flex: 1; min-width: 180px; }
+.ah-detail-head .ah-card-title .item { font-size: 1.1rem; }
+.ah-detail-sum .k { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+.ah-detail-sum .v { font-weight: 700; font-variant-numeric: tabular-nums; }
+.ah-orders { border-top: 1px solid var(--line); }
+.ah-order { display: grid; grid-template-columns: minmax(120px, 1.5fr) 34px 76px 70px 64px minmax(70px, 1fr) 62px auto; gap: 8px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.ah-order-head { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.ah-order.is-best { background: color-mix(in srgb, #3ddc84 7%, transparent); }
+.ah-order.is-mine { background: rgba(255,159,28,.06); }
+.ah-o-copy { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; white-space: nowrap; }
+.ah-o-each { font-weight: 700; }
+.ah-o-seller { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ah-o-actions { display: flex; gap: 6px; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .ah-order-head { display: none; }
+  .ah-order { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 4px; }
+  .ah-o-copy { grid-column: 1 / 4; }
+  .ah-o-actions { grid-column: 4 / -1; grid-row: 1; }
+  .ah-order [data-k]::before { content: attr(data-k); display: block; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .ah-order .num { text-align: left; }
+}
+@media (max-width: 760px) {
+  .ah-group { grid-template-columns: minmax(0, 1fr) auto 14px; }
+  .ah-group-head { display: none; }
+  .ah-g-qty { display: none; }
+  .ah-g-price { text-align: right; }
+  .ah-order-head { display: none; }
+  .ah-order { grid-template-columns: 1fr 1fr 1fr; gap: 4px 10px; padding: 10px 4px; }
+  .ah-o-copy, .ah-o-actions { grid-column: 1 / -1; }
+  .ah-o-actions { grid-row: auto; order: 9; justify-content: stretch; margin-top: 4px; } .ah-o-actions .btn { flex: 1; justify-content: center; }
+  .ah-order [data-k]::before { content: attr(data-k); display: block; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .ah-order .num { text-align: left; }
+}

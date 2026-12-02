@@ -116,4 +116,54 @@ class AuctionTest extends TestCase
         $keys = $c->inventory()->where('item_id', Item::idByKey('key_cache'))->first();
         $this->assertSame([1, 1], [$keys->quantity, $keys->bound_quantity]);
     }
+
+    /** Lists $item directly (no fees), for search tests. */
+    private function rawListing(int $sellerId, string $item, int $qty, int $buyout, array $over = []): Auction
+    {
+        return Auction::create($over + [
+            'seller_id' => $sellerId, 'item_id' => Item::where('name', $item)->value('id'), 'quantity' => $qty,
+            'starting_bid' => 1, 'buyout' => $buyout, 'ends_at' => now()->addDay(),
+        ]);
+    }
+
+    public function test_item_search_shows_each_item_once_with_its_cheapest_price_each(): void
+    {
+        $seller = $this->player([], 'Merchant');
+        $this->rawListing($seller->id, 'Iron Sword', 1, 500);
+        $this->rawListing($seller->id, 'Iron Sword', 4, 1200);            // 300 each: the cheapest
+        $this->rawListing($seller->id, 'Iron Sword', 2, 900, ['plus' => 3]);
+        $this->rawListing($seller->id, 'Iron Sword', 1, 10, ['status' => 'sold']);              // closed: ignored
+        $this->rawListing($seller->id, 'Iron Sword', 1, 10, ['ends_at' => now()->subMinute()]); // ended: ignored
+        $this->rawListing($seller->id, 'Bronze Mail', 1, 250);
+
+        $rows = $this->actingAsPlayer($this->player([], 'Shopper'))->getJson('/api/v1/auctions/items')->assertOk()->assertJsonPath('meta.total', 2)->json('data');
+        $this->assertSame(['Bronze Mail', 'Iron Sword'], array_column(array_column($rows, 'item'), 'name'), 'cheapest each first');
+        $sword = $rows[1];
+        $this->assertSame([3, 7, 300, 500], [$sword['listings'], $sword['quantity'], $sword['lowest_unit_buyout'], $sword['lowest_buyout']]);
+        $this->assertSame(['min' => 0, 'max' => 3], $sword['plus']);
+
+        $this->getJson('/api/v1/auctions/items?q=sword')->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.item.name', 'Iron Sword');
+        $this->getJson('/api/v1/auctions/items?sort=price_desc')->assertJsonPath('data.0.item.name', 'Iron Sword');
+        $this->getJson('/api/v1/auctions/items?sort=available')->assertJsonPath('data.0.quantity', 7);
+        $this->getJson('/api/v1/auctions/items?sort=bogus')->assertUnprocessable();
+        // The flat search (used by the Discord bot) still lists every open auction.
+        $this->getJson('/api/v1/auctions')->assertJsonPath('meta.total', 4);
+    }
+
+    public function test_an_items_listings_show_every_sell_order_cheapest_each_first(): void
+    {
+        $seller = $this->player([], 'Merchant');
+        $this->rawListing($seller->id, 'Iron Sword', 1, 500);
+        $cheap = $this->rawListing($seller->id, 'Iron Sword', 4, 1200);
+        $this->rawListing($seller->id, 'Iron Sword', 2, 900, ['plus' => 3]);
+        $this->rawListing($seller->id, 'Iron Sword', 1, 10, ['status' => 'expired']);
+        $this->rawListing($seller->id, 'Bronze Mail', 1, 250);
+        $sword = Item::where('name', 'Iron Sword')->value('id');
+
+        $res = $this->actingAsPlayer($this->player([], 'Shopper'))->getJson("/api/v1/auctions/items/{$sword}")->assertOk()->assertJsonPath('item.name', 'Iron Sword');
+        $this->assertSame([300, 450, 500], array_map('intval', array_column($res->json('listings'), 'unit_buyout')));
+        $this->assertSame($cheap->id, $res->json('listings.0.id'));
+        $this->assertSame('Iron Sword +3', $res->json('listings.1.item.name').' +'.$res->json('listings.1.item.plus'));
+        $this->getJson('/api/v1/auctions/items/999999')->assertNotFound();
+    }
 }
