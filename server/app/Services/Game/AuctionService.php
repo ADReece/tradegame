@@ -27,14 +27,62 @@ class AuctionService
         private readonly InventoryService $inventory,
     ) {}
 
+    /**
+     * How the grouped search (one row per item) can be ordered. Prices are per
+     * unit, since listings of the same item come in different stack sizes.
+     */
+    public const GROUP_SORTS = [
+        'price_asc' => ['lowest_unit', 'asc'],
+        'price_desc' => ['lowest_unit', 'desc'],
+        'available' => ['quantity', 'desc'],
+        'ending' => ['ends_first', 'asc'],
+        'newest' => ['newest', 'desc'],
+        'rarity' => ['rarity', 'desc'],
+        'name' => ['name', 'asc'],
+    ];
+
     /** Open auctions matching filters: q, slot, rarity, max_buyout, usable_level, sort. */
     public function search(array $f, int $perPage = 24): LengthAwarePaginator
     {
         [$col, $dir] = self::SORTS[$f['sort'] ?? 'ending'] ?? self::SORTS['ending'];
-        $q = Auction::query()->open()
+        $q = $this->filtered($f)
             ->select('auctions.*', DB::raw('COALESCE(auctions.current_bid, auctions.starting_bid) AS bid_sort'))
-            ->join('items', 'items.id', '=', 'auctions.item_id')
             ->with(['item', 'seller.user', 'highBidder.user']);
+
+        return $q->orderBy($col, $dir)->orderBy('auctions.id')->paginate($perPage)->withQueryString();
+    }
+
+    /**
+     * One row per item with listings matching the filters: how many are on
+     * sale, the cheapest buyout per unit, and the range of upgrade and pet
+     * levels on offer. Rows carry item_id; the caller loads the items.
+     */
+    public function searchGroups(array $f, int $perPage = 24): LengthAwarePaginator
+    {
+        [$col, $dir] = self::GROUP_SORTS[$f['sort'] ?? 'price_asc'] ?? self::GROUP_SORTS['price_asc'];
+        $q = $this->filtered($f)->toBase()
+            ->groupBy('auctions.item_id')
+            ->selectRaw('auctions.item_id, COUNT(*) AS listings, SUM(auctions.quantity) AS quantity')
+            ->selectRaw('MIN(auctions.buyout / auctions.quantity) AS lowest_unit, MIN(auctions.buyout) AS lowest_buyout')
+            ->selectRaw('MIN(auctions.plus) AS plus_min, MAX(auctions.plus) AS plus_max, MIN(auctions.pet_level) AS pet_min, MAX(auctions.pet_level) AS pet_max')
+            ->selectRaw('MIN(auctions.ends_at) AS ends_first, MAX(auctions.created_at) AS newest, MAX(items.rarity) AS rarity, MAX(items.name) AS name');
+
+        return $q->orderBy($col, $dir)->orderBy('auctions.item_id')->paginate($perPage)->withQueryString();
+    }
+
+    /** Every open listing of one item, cheapest per unit first. */
+    public function listingsFor(Item $item): \Illuminate\Support\Collection
+    {
+        return Auction::query()->open()->where('item_id', $item->id)
+            ->with(['item', 'seller.user', 'highBidder.user'])
+            ->orderByRaw('buyout / quantity')->orderBy('ends_at')->orderBy('id')
+            ->get();
+    }
+
+    /** Open auctions joined to their items, narrowed by the search filters. */
+    private function filtered(array $f): \Illuminate\Database\Eloquent\Builder
+    {
+        $q = Auction::query()->open()->join('items', 'items.id', '=', 'auctions.item_id');
         if (($term = trim((string) ($f['q'] ?? ''))) !== '') {
             $q->where('items.name', 'like', '%'.addcslashes($term, '%_\\').'%');
         }
@@ -51,7 +99,7 @@ class AuctionService
             $q->where(fn ($w) => $w->where('items.use_action', '<>', UseAction::Wear->value)->orWhere('items.level_req', '<=', (int) $f['usable_level']));
         }
 
-        return $q->orderBy($col, $dir)->orderBy('auctions.id')->paginate($perPage)->withQueryString();
+        return $q;
     }
 
     public function post(Character $c, Item $item, int $qty, int $startingBid, int $buyout, int $hours, int $plus = 0, int $petLevel = 1, int $petXp = 0): Auction

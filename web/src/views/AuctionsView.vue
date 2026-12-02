@@ -10,7 +10,7 @@ import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, rarityClass, timeUntil, copyKey, copyName, parseCopyKey } from '../format'
-import type { ActionResult, Auction, InventoryRow, Paginated } from '../api/types'
+import type { ActionResult, Auction, AuctionGroup, InventoryRow, Item, Paginated } from '../api/types'
 
 const route = useRoute()
 const router = useRouter()
@@ -18,34 +18,56 @@ const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
 const tab = ref<'browse' | 'sell' | 'mine'>(route.path.endsWith('/sell') ? 'sell' : route.path.endsWith('/mine') ? 'mine' : 'browse')
-const SORTS: Record<string, string> = { ending: 'Ending soonest', newest: 'Newest', price_asc: 'Buyout: low to high', price_desc: 'Buyout: high to low', bid_asc: 'Bid: low to high', rarity: 'Rarity' }
+const SORTS: Record<string, string> = { price_asc: 'Price each: low to high', price_desc: 'Price each: high to low', available: 'Most available', ending: 'Ending soonest', newest: 'Newly listed', rarity: 'Rarity', name: 'Name' }
 const SLOTS: Record<string, string> = { 1: 'Weapon', 2: 'Shield', 3: 'Armour', 4: 'Pet', 5: 'Consumable', 6: 'Trinket', 7: 'Crate' }
 const RARITIES = ['Consumable', 'Common', 'Uncommon', 'Rare', 'Epic', 'Legendary', 'Mythic']
 
-// Browse
-const f = reactive({ q: String(route.query.q ?? ''), slot: String(route.query.slot ?? ''), rarity: String(route.query.rarity ?? ''), max_buyout: String(route.query.max_buyout ?? ''), usable: route.query.usable === '1', sort: String(route.query.sort ?? 'ending'), page: Number(route.query.page ?? 1) })
-const results = ref<Paginated<Auction> | null>(null)
+// Browse: one row per item; opening an item shows all of its sell orders.
+const f = reactive({ q: String(route.query.q ?? ''), slot: String(route.query.slot ?? ''), rarity: String(route.query.rarity ?? ''), max_buyout: String(route.query.max_buyout ?? ''), usable: route.query.usable === '1', sort: String(route.query.sort ?? 'price_asc'), page: Number(route.query.page ?? 1) })
+if (!(f.sort in SORTS)) f.sort = 'price_asc'
+const results = ref<Paginated<AuctionGroup> | null>(null)
+const showing = ref<number>(Number(route.query.show ?? 0))
+const detail = ref<{ item: Item; listings: Auction[] } | null>(null)
 const bidFor = ref<Auction | null>(null)
 const bidAmount = ref(0)
 let typing: number | undefined
 
+function syncUrl() {
+  const q = { ...f, usable: f.usable ? 1 : undefined, page: f.page > 1 ? f.page : undefined, show: showing.value || undefined }
+  router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined && v !== 'price_asc')) as Record<string, string> })
+}
 async function search() {
-  const q = { ...f, usable: f.usable ? 1 : undefined, page: f.page > 1 ? f.page : undefined }
-  router.replace({ query: Object.fromEntries(Object.entries(q).filter(([, v]) => v !== '' && v !== undefined && v !== 'ending')) as Record<string, string> })
-  results.value = await get<Paginated<Auction>>('/auctions', q)
+  syncUrl()
+  results.value = await get<Paginated<AuctionGroup>>('/auctions/items', { ...f, usable: f.usable ? 1 : undefined, page: f.page > 1 ? f.page : undefined })
 }
 watch(() => [f.slot, f.rarity, f.usable, f.sort], () => { f.page = 1; search() })
 watch(() => [f.q, f.max_buyout], () => { clearTimeout(typing); typing = window.setTimeout(() => { f.page = 1; search() }, 500) })
 function page(p: number) { f.page = p; search() }
 
+async function loadDetail() {
+  if (!showing.value) { detail.value = null; return }
+  detail.value = await get<{ item: Item; listings: Auction[] }>(`/auctions/items/${showing.value}`)
+}
+function open(g: AuctionGroup) { showing.value = g.item.id; detail.value = null; syncUrl(); loadDetail(); window.scrollTo({ top: 0 }) }
+function back() { showing.value = 0; detail.value = null; syncUrl(); search() }
+const cheapest = computed(() => detail.value?.listings.find((a) => !a.is_mine) ?? null)
+// "+0 to +3", "Lv 2–9": what range of copies an item row covers.
+function variants(g: AuctionGroup): string {
+  const parts: string[] = []
+  if (g.plus.max > 0) parts.push(g.plus.min === g.plus.max ? `+${g.plus.max}` : `+${g.plus.min} to +${g.plus.max}`)
+  if (g.item.slot === 4 && g.pet_level.max > 1) parts.push(g.pet_level.min === g.pet_level.max ? `Lv ${g.pet_level.max}` : `Lv ${g.pet_level.min}–${g.pet_level.max}`)
+  return parts.join(' · ')
+}
+const refresh = () => (showing.value ? loadDetail() : search())
+
 async function buy(a: Auction) {
-  if (!confirm(`Buy ${a.item.name}${a.quantity > 1 ? ' ×' + a.quantity : ''} for ${n(a.buyout)} silver?`)) return
-  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`))) { flash.show('success', `Bought ${a.item.name}.`); search() }
+  if (!confirm(`Buy ${copyName(a.item)}${a.quantity > 1 ? ' ×' + a.quantity : ''} for ${n(a.buyout)} silver?`)) return
+  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`))) { flash.show('success', `Bought ${copyName(a.item)}.`); refresh() }
 }
 function openBid(a: Auction) { bidFor.value = a; bidAmount.value = a.minimum_bid }
 async function bid() {
   const a = bidFor.value!
-  if (await run(() => post<ActionResult>(`/auctions/${a.id}/bid`, { amount: bidAmount.value }))) { flash.show('success', 'Bid placed. You are the high bidder.'); bidFor.value = null; search() }
+  if (await run(() => post<ActionResult>(`/auctions/${a.id}/bid`, { amount: bidAmount.value }))) { flash.show('success', 'Bid placed. You are the high bidder.'); bidFor.value = null; refresh() }
 }
 
 // Sell
@@ -133,11 +155,11 @@ async function cancel(a: Auction) { if (await run(() => del<ActionResult>(`/auct
 
 watch(tab, (t) => {
   router.replace({ path: t === 'browse' ? '/auctions' : `/auctions/${t}`, query: t === 'sell' ? route.query : {} })
-  if (t === 'browse') search()
+  if (t === 'browse') { showing.value = 0; search() }
   if (t === 'sell') loadInventory()
   if (t === 'mine') loadMine()
 })
-onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? loadInventory() : loadMine()))
+onMounted(() => (tab.value === 'browse' ? (showing.value ? loadDetail() : search()) : tab.value === 'sell' ? loadInventory() : loadMine()))
 </script>
 
 <template>
@@ -148,7 +170,40 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
     <a href="#" :class="{ active: tab === 'mine' }" @click.prevent="tab = 'mine'"><Icon name="user" /> My listings <span v-if="mine?.open.length" class="tab-count">{{ mine.open.length }}</span></a>
   </div>
 
-  <template v-if="tab === 'browse'">
+  <template v-if="tab === 'browse' && showing">
+    <button class="btn btn-ghost btn-sm ah-back" @click="back">‹ All results</button>
+    <div v-if="detail" class="card ah-detail">
+      <div class="ah-detail-head">
+        <ItemArt :item="detail.item" />
+        <div class="ah-card-title"><ItemTag :item="detail.item" />
+          <div class="muted small">{{ detail.item.rarity ? detail.item.rarity_name + ' ' : '' }}{{ detail.item.slot_name }}<template v-if="detail.item.use_action === 'Wear'"> · req {{ detail.item.level_req }}</template></div></div>
+        <div v-if="detail.listings.length" class="ah-detail-sum"><div class="k">For sale</div><div class="v">{{ n(detail.listings.reduce((t, a) => t + a.quantity, 0)) }} <small class="muted">in {{ detail.listings.length }} {{ detail.listings.length === 1 ? 'listing' : 'listings' }}</small></div></div>
+        <div v-if="cheapest" class="ah-detail-sum"><div class="k">Cheapest</div><div class="v"><Icon name="silver" /> {{ n(Math.ceil(cheapest.unit_buyout)) }} <small class="muted">each</small></div></div>
+      </div>
+      <p v-if="!detail.listings.length" class="muted ah-empty">None left for sale. <a href="#" @click.prevent="back">Back to results</a>.</p>
+      <div v-else class="ah-orders" role="table" aria-label="Sell orders">
+        <div class="ah-order ah-order-head" role="row"><span role="columnheader">Copy</span><span role="columnheader" class="num">Qty</span><span role="columnheader" class="num">Each</span><span role="columnheader" class="num">Buyout</span><span role="columnheader" class="num">Bid</span><span role="columnheader">Seller</span><span role="columnheader">Ends</span><span></span></div>
+        <div v-for="(a, i) in detail.listings" :key="a.id" :class="['ah-order', { 'is-mine': a.is_mine, 'is-winning': a.is_winning, 'is-best': i === 0 && !a.is_mine }]" role="row">
+          <span class="ah-o-copy" role="cell"><ItemTag :item="a.item" /><span v-if="a.is_mine" class="pill ah-flag">Yours</span><span v-else-if="a.is_winning" class="pill ah-flag ah-flag-win">Winning</span></span>
+          <span class="num" role="cell" data-k="Qty">{{ a.quantity }}</span>
+          <span class="num ah-o-each" role="cell" data-k="Each"><Icon name="silver" /> {{ n(Math.ceil(a.unit_buyout)) }}</span>
+          <span class="num" role="cell" data-k="Buyout">{{ n(a.buyout) }}</span>
+          <span class="num" role="cell" data-k="Bid">{{ n(a.current_bid ?? a.starting_bid) }}<small v-if="a.has_bids" class="muted"> bid</small></span>
+          <span class="ah-o-seller" role="cell" data-k="Seller"><PlayerName :name="a.seller" /></span>
+          <span role="cell" data-k="Ends" :class="new Date(a.ends_at).getTime() - Date.now() < 3600e3 ? 'ah-ending' : 'muted'">{{ timeUntil(a.ends_at) }}</span>
+          <span class="ah-o-actions" role="cell">
+            <button v-if="a.is_mine" class="btn btn-ghost btn-sm" @click="tab = 'mine'">Manage</button>
+            <template v-else>
+              <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < a.buyout" @click="buy(a)">Buy</button>
+              <button class="btn btn-ghost btn-sm" @click="openBid(a)">{{ a.is_winning ? 'Raise' : 'Bid' }}</button>
+            </template>
+          </span>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template v-else-if="tab === 'browse'">
     <form class="card ah-filters" role="search" @submit.prevent="search">
       <div class="ah-search"><input v-model="f.q" type="search" placeholder="Search items…" aria-label="Search items" maxlength="60" /><button class="btn">Search</button></div>
       <div class="ah-filter-row">
@@ -159,45 +214,34 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
         <label class="ah-check"><input v-model="f.usable" type="checkbox" /> Usable at my level</label>
       </div>
     </form>
-    <div v-if="results" class="ah-summary muted small">{{ n(results.meta.total) }} {{ results.meta.total === 1 ? 'listing' : 'listings' }}<template v-if="f.q"> matching “{{ f.q }}”</template></div>
+    <div v-if="results" class="ah-summary muted small">{{ n(results.meta.total) }} {{ results.meta.total === 1 ? 'item' : 'items' }} for sale<template v-if="f.q"> matching “{{ f.q }}”</template></div>
     <div v-if="results && !results.data.length" class="card muted ah-empty">Nothing matches. Try a shorter search, or <a href="#" @click.prevent="tab = 'sell'">list something</a>.</div>
-    <div class="ah-grid">
-      <article v-for="a in results?.data" :key="a.id" :class="['card', 'ah-card', rarityClass(a.item.rarity), { 'is-mine': a.is_mine, 'is-winning': a.is_winning }]">
-        <div class="ah-card-top">
-          <ItemArt :item="a.item" />
-          <div class="ah-card-title"><ItemTag :item="a.item" /><span v-if="a.quantity > 1" class="qty"> ×{{ a.quantity }}</span>
-            <div class="muted small">{{ a.item.rarity ? a.item.rarity_name + ' ' : '' }}{{ a.item.slot_name }}<template v-if="a.item.use_action === 'Wear'"> · req {{ a.item.level_req }}</template></div></div>
-          <span v-if="a.is_mine" class="pill ah-flag">Yours</span><span v-else-if="a.is_winning" class="pill ah-flag ah-flag-win">Winning</span>
-        </div>
-        <div class="ah-prices">
-          <div><div class="k">{{ a.has_bids ? 'Current bid' : 'Starting bid' }}</div><div class="v"><Icon name="silver" /> {{ n(a.current_bid ?? a.starting_bid) }}</div></div>
-          <div><div class="k">Buyout</div><div class="v"><Icon name="silver" /> {{ n(a.buyout) }}</div><div v-if="a.quantity > 1" class="muted small">{{ n(Math.floor(a.buyout / a.quantity)) }} each</div></div>
-        </div>
-        <div class="ah-meta small"><span class="muted">by <PlayerName :name="a.seller" /></span><span :class="new Date(a.ends_at).getTime() - Date.now() < 3600e3 ? 'ah-ending' : 'muted'">{{ timeUntil(a.ends_at) }} left</span></div>
-        <div class="ah-actions">
-          <button v-if="a.is_mine" class="btn btn-ghost btn-sm" @click="tab = 'mine'">Manage</button>
-          <template v-else>
-            <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < a.buyout" @click="buy(a)">Buy now</button>
-            <button class="btn btn-ghost btn-sm" @click="openBid(a)">{{ a.is_winning ? 'Raise bid' : 'Bid' }}</button>
-          </template>
-        </div>
-      </article>
+    <div v-else-if="results" class="card ah-groups">
+      <div class="ah-group ah-group-head"><span>Item</span><span class="num">Available</span><span class="num">From (each)</span><span></span></div>
+      <button v-for="g in results.data" :key="g.item.id" type="button" :class="['ah-group', rarityClass(g.item.rarity)]" @click="open(g)">
+        <span class="ah-g-item"><ItemArt :item="g.item" /><span class="ah-card-title"><span :class="['ah-g-name', rarityClass(g.item.rarity)]">{{ g.item.name }}</span>
+          <span class="muted small">{{ g.item.rarity ? g.item.rarity_name + ' ' : '' }}{{ g.item.slot_name }}<template v-if="g.item.use_action === 'Wear'"> · req {{ g.item.level_req }}</template><template v-if="variants(g)"> · {{ variants(g) }}</template></span></span></span>
+        <span class="num ah-g-qty">{{ n(g.quantity) }}<small class="muted">{{ g.listings > 1 ? ` in ${g.listings} listings` : '' }}</small></span>
+        <span class="num ah-g-price"><Icon name="silver" /> {{ n(g.lowest_unit_buyout) }}</span>
+        <span class="ah-g-go" aria-hidden="true">›</span>
+      </button>
     </div>
     <nav v-if="results && results.meta.last_page > 1" class="pager">
       <button v-if="f.page > 1" class="btn btn-ghost btn-sm" @click="page(f.page - 1)">Previous</button>
       <span class="muted small">Page {{ f.page }} of {{ results.meta.last_page }}</span>
       <button v-if="f.page < results.meta.last_page" class="btn btn-ghost btn-sm" @click="page(f.page + 1)">Next</button>
     </nav>
-    <div v-if="bidFor" class="modal-scrim" @click.self="bidFor = null">
-      <form class="card modal" @submit.prevent="bid">
-        <h2>Bid on {{ bidFor.item.name }}</h2>
-        <p class="muted small">Minimum {{ n(bidFor.minimum_bid) }} silver. If someone outbids you, your silver comes straight back.</p>
-        <div class="row"><input v-model.number="bidAmount" type="number" :min="bidFor.minimum_bid" :max="bidFor.buyout - 1" style="width: 160px" /><button class="btn" :disabled="busy">Place bid</button><button type="button" class="btn btn-ghost" @click="bidFor = null">Cancel</button></div>
-      </form>
-    </div>
   </template>
 
-  <div v-else-if="tab === 'sell'" class="card form-narrow">
+  <div v-if="bidFor" class="modal-scrim" @click.self="bidFor = null">
+    <form class="card modal" @submit.prevent="bid">
+      <h2>Bid on {{ copyName(bidFor.item) }}<template v-if="bidFor.quantity > 1"> ×{{ bidFor.quantity }}</template></h2>
+      <p class="muted small">Minimum {{ n(bidFor.minimum_bid) }} silver for the lot. If someone outbids you, your silver comes straight back.</p>
+      <div class="row"><input v-model.number="bidAmount" type="number" :min="bidFor.minimum_bid" :max="bidFor.buyout - 1" style="width: 160px" /><button class="btn" :disabled="busy">Place bid</button><button type="button" class="btn btn-ghost" @click="bidFor = null">Cancel</button></div>
+    </form>
+  </div>
+
+  <div v-if="tab === 'sell'" class="card form-narrow">
     <h2>Sell an item</h2>
     <p v-if="!inventory.length" class="muted">You have nothing to sell. Starter pack items and upgraded weapons, shields and armour are bound to you.</p>
     <form v-else @submit.prevent="post_">
@@ -234,7 +278,7 @@ onMounted(() => (tab.value === 'browse' ? search() : tab.value === 'sell' ? load
     </form>
   </div>
 
-  <template v-else-if="mine">
+  <template v-else-if="tab === 'mine' && mine">
     <div class="card table-wrap">
       <h2>Open listings</h2>
       <p v-if="!mine.open.length" class="muted">You have no open listings. <a href="#" @click.prevent="tab = 'sell'">Sell something</a>.</p>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\AuctionResource;
+use App\Http\Resources\ItemResource;
 use App\Models\Auction;
 use App\Models\Item;
 use App\Services\Game\AuctionService;
@@ -14,8 +15,53 @@ class AuctionController extends Controller
 {
     public function __construct(private readonly AuctionService $auctions) {}
 
-    /** Search open auctions. Filters: q, slot, rarity, max_buyout, usable (bool), sort, page. */
+    /** Search open auctions, one row per listing. Filters: q, slot, rarity, max_buyout, usable (bool), sort, page. */
     public function index(Request $request): JsonResponse
+    {
+        $f = $this->filters($request, AuctionService::SORTS);
+        $page = $this->auctions->search($f, (int) ($f['per_page'] ?? 24));
+
+        return AuctionResource::collection($page)->additional(['sorts' => array_keys(AuctionService::SORTS)])->response();
+    }
+
+    /**
+     * Search open auctions, one row per item: how many are for sale, how many
+     * listings, and the cheapest price each. Same filters as index; sorts are
+     * price_asc (default), price_desc, available, ending, newest, rarity, name.
+     */
+    public function items(Request $request): JsonResponse
+    {
+        $f = $this->filters($request, AuctionService::GROUP_SORTS);
+        $page = $this->auctions->searchGroups($f, (int) ($f['per_page'] ?? 24));
+        $items = Item::whereIn('id', collect($page->items())->pluck('item_id'))->get()->keyBy('id');
+
+        return response()->json([
+            'data' => collect($page->items())->map(fn ($g) => [
+                'item' => new ItemResource($items[$g->item_id]),
+                'listings' => (int) $g->listings,
+                'quantity' => (int) $g->quantity,
+                // Rounded up, so the cheapest one always costs at least this each.
+                'lowest_unit_buyout' => (int) ceil((float) $g->lowest_unit),
+                'lowest_buyout' => (int) $g->lowest_buyout,
+                'plus' => ['min' => (int) $g->plus_min, 'max' => (int) $g->plus_max],
+                'pet_level' => ['min' => (int) $g->pet_min, 'max' => (int) $g->pet_max],
+                'ends_first' => \Illuminate\Support\Carbon::parse($g->ends_first)->toIso8601String(),
+            ])->values(),
+            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
+            'sorts' => array_keys(AuctionService::GROUP_SORTS),
+        ]);
+    }
+
+    /** Every open listing of one item (all its sell orders), cheapest per unit first. */
+    public function itemListings(Item $item): JsonResponse
+    {
+        return response()->json([
+            'item' => new ItemResource($item),
+            'listings' => AuctionResource::collection($this->auctions->listingsFor($item)),
+        ]);
+    }
+
+    private function filters(Request $request, array $sorts): array
     {
         $f = $request->validate([
             'q' => ['nullable', 'string', 'max:60'],
@@ -23,15 +69,14 @@ class AuctionController extends Controller
             'rarity' => ['nullable', 'integer', 'between:0,6'],
             'max_buyout' => ['nullable', 'integer', 'min:1'],
             'usable' => ['nullable', 'boolean'],
-            'sort' => ['nullable', Rule::in(array_keys(AuctionService::SORTS))],
+            'sort' => ['nullable', Rule::in(array_keys($sorts))],
             'per_page' => ['nullable', 'integer', 'between:1,60'],
         ]);
         if (! empty($f['usable'])) {
             $f['usable_level'] = $this->character($request)->level;
         }
-        $page = $this->auctions->search($f, (int) ($f['per_page'] ?? 24));
 
-        return AuctionResource::collection($page)->additional(['sorts' => array_keys(AuctionService::SORTS)])->response();
+        return $f;
     }
 
     /** Your open listings and recent results. */

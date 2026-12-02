@@ -119,12 +119,26 @@ export interface Auction {
   current_bid: number | null
   minimum_bid: number
   buyout: number
+  /** Buyout divided by quantity. */
+  unit_buyout: number
   has_bids: boolean
   is_mine: boolean
   is_winning: boolean
   status: string
   ends_at: string
   created_at: string
+}
+
+/** One row of the grouped auction search: an item and what's on sale of it. */
+export interface AuctionGroup {
+  item: Item
+  listings: number
+  quantity: number
+  lowest_unit_buyout: number
+  lowest_buyout: number
+  plus: { min: number; max: number }
+  pet_level: { min: number; max: number }
+  ends_first: string
 }
 
 export interface Raid {

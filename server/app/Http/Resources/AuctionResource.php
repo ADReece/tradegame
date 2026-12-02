@@ -21,6 +21,8 @@ class AuctionResource extends JsonResource
             'current_bid' => $this->current_bid === null ? null : (int) $this->current_bid,
             'minimum_bid' => $this->minimumBid(),
             'buyout' => (int) $this->buyout,
+            // Per unit, so listings with different stack sizes compare fairly.
+            'unit_buyout' => round($this->buyout / max(1, $this->quantity), 2),
             'has_bids' => $this->high_bidder_id !== null,
             'is_mine' => $me !== null && $this->seller_id === $me,
             'is_winning' => $me !== null && $this->high_bidder_id === $me,

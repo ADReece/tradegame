@@ -94,11 +94,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('auctions', [V1\AuctionController::class, 'index'])->name('auctions');
         Route::get('auctions/mine', [V1\AuctionController::class, 'mine'])->name('auctions.mine');
+        Route::get('auctions/items', [V1\AuctionController::class, 'items'])->name('auctions.items');
+        Route::get('auctions/items/{item}', [V1\AuctionController::class, 'itemListings'])->whereNumber('item')->name('auctions.items.show');
         Route::post('auctions', [V1\AuctionController::class, 'store'])->name('auctions.store');
-        Route::get('auctions/{auction}', [V1\AuctionController::class, 'show'])->name('auctions.show');
-        Route::post('auctions/{auction}/bid', [V1\AuctionController::class, 'bid'])->name('auctions.bid');
-        Route::post('auctions/{auction}/buyout', [V1\AuctionController::class, 'buyout'])->name('auctions.buyout');
-        Route::delete('auctions/{auction}', [V1\AuctionController::class, 'cancel'])->name('auctions.cancel');
+        Route::get('auctions/{auction}', [V1\AuctionController::class, 'show'])->whereNumber('auction')->name('auctions.show');
+        Route::post('auctions/{auction}/bid', [V1\AuctionController::class, 'bid'])->whereNumber('auction')->name('auctions.bid');
+        Route::post('auctions/{auction}/buyout', [V1\AuctionController::class, 'buyout'])->whereNumber('auction')->name('auctions.buyout');
+        Route::delete('auctions/{auction}', [V1\AuctionController::class, 'cancel'])->whereNumber('auction')->name('auctions.cancel');
 
         Route::get('exchange', [V1\ExchangeController::class, 'index'])->name('exchange');
         Route::post('exchange/orders', [V1\ExchangeController::class, 'store'])->name('exchange.store');
