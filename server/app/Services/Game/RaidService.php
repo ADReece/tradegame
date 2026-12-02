@@ -327,6 +327,53 @@ class RaidService
         }
     }
 
+    // ------------------------------------------------------------------
+    // Admin triggers
+    // ------------------------------------------------------------------
+
+    /** Summons a world boss now, skipping the cooldown. With $replace, the current one leaves first. */
+    public function summonWorld(bool $replace = false): Raid
+    {
+        if ($current = Raid::where('kind', 'world')->where('status', 'active')->latest('id')->first()) {
+            if (! $replace) {
+                throw new GameException("{$current->enemy->name} is already roaming. Replace it to summon a new world boss.");
+            }
+            $this->end($current);
+        }
+
+        return $this->spawnWorld() ?? throw new GameException('There is no boss creature to summon.');
+    }
+
+    /** Starts a raid event of $kind now, lasting $minutes (default: the event's usual length). */
+    public function startEvent(string $kind, ?int $minutes = null): Raid
+    {
+        $ev = config("game.raids.events.$kind") ?? throw new GameException('Unknown raid event.');
+        if (Raid::where('kind', $kind)->where('status', 'active')->exists()) {
+            throw new GameException("A {$ev['label']} is already running.");
+        }
+        $start = CarbonImmutable::now()->startOfMinute();
+        $raid = $this->spawnEvent($kind, $start, $start->addMinutes($minutes ?? $ev['minutes']));
+        if (! $raid || $raid->status !== 'active') {
+            throw new GameException('That raid could not be started.');
+        }
+
+        return $raid;
+    }
+
+    /** Sends a live boss away early, as if it escaped (no rewards). */
+    public function end(Raid $r): Raid
+    {
+        if ($r->status !== 'active') {
+            throw new GameException('That boss is not active.');
+        }
+        $r->update(['status' => 'expired', 'ended_at' => now()]);
+        $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.", links: [Mention::enemy($r->enemy)]);
+        event(RaidUpdated::from($r->refresh()));
+        event(RaidAnnounced::of('escaped', $r));
+
+        return $r;
+    }
+
     public function leaderboard(Raid $r, int $limit = 10): Collection
     {
         return RaidParticipant::with('character.user')->where('raid_id', $r->id)->orderByDesc('damage')->limit($limit)->get();
