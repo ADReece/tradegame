@@ -13,8 +13,15 @@ x-app: &app
     SANCTUM_STATEFUL_DOMAINS: ${APP_HOST}
     # SESSION_DOMAIN unset = host-only cookie, which is the safest choice.
     SESSION_SECURE_COOKIE: "true"
-    SESSION_DRIVER: database
-    CACHE_STORE: database
+    # Sessions, cache and rate limits live in Redis: they are read and written
+    # on nearly every request. The queue stays in the database.
+    SESSION_DRIVER: redis
+    CACHE_STORE: redis
+    REDIS_CLIENT: phpredis
+    # On a shared network (e.g. Coolify) set this to the unique container name.
+    REDIS_HOST: ${REDIS_INTERNAL_HOST:-redis}
+    REDIS_PORT: 6379
+    REDIS_PASSWORD: ${REDIS_PASSWORD}
     QUEUE_CONNECTION: database
     LOG_CHANNEL: stderr
     DB_CONNECTION: mysql
@@ -39,6 +46,15 @@ x-app: &app
     STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
 
 services:
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    # Sessions and cache only: no disk, capped memory, evict keys that expire.
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 64mb --maxmemory-policy volatile-lru"]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    healthcheck: { disable: true }
+
   web:
     <<: *app
     expose: ["8080"]

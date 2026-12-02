@@ -32,18 +32,36 @@ class PvpService
             ->latest('id')->first();
     }
 
-    /** Why $a cannot attack $d right now, or null. */
-    public function cannotAttack(Character $a, Character $d): ?string
+    /**
+     * Ids of everyone $me can still take revenge on, for checking a whole
+     * list of players with one query.
+     *
+     * @return array<int, true>
+     */
+    public function openRevengeIds(Character $me): array
+    {
+        return AttackLog::where('defender_id', $me->id)->whereNull('revenged_at')->where('revenge_until', '>', now())
+            ->distinct()->pluck('attacker_id')->flip()->map(fn () => true)->all();
+    }
+
+    /**
+     * Why $a cannot attack $d right now, or null. Pass $revengeIds (from
+     * openRevengeIds) when checking many players to skip a query per player.
+     *
+     * @param  array<int, true>|null  $revengeIds
+     */
+    public function cannotAttack(Character $a, Character $d, ?array $revengeIds = null): ?string
     {
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
+        $revenge = fn () => $revengeIds !== null ? isset($revengeIds[$d->id]) : (bool) $this->openRevenge($a, $d);
         // Revenge works through a shield: they started it.
-        if ($d->isShielded() && ! $this->openRevenge($a, $d)) {
+        if ($d->isShielded() && ! $revenge()) {
             return "{$d->name()} is shielded and cannot be attacked right now.";
         }
         // Attack anyone your level or higher; players below you only as a counterattack.
-        if ($d->level < $a->level && ! $this->openRevenge($a, $d)) {
+        if ($d->level < $a->level && ! $revenge()) {
             return 'That player is below your level. You can only counterattack them after they attack you.';
         }
         if ($a->energy < config('game.energy.pvp')) {
@@ -87,7 +105,8 @@ class PvpService
     private function fight(Combatant $me, Combatant $them, ?BattleLog $log = null): array
     {
         $aTaken = $dTaken = $round = 0;
-        while ($me->hp > 0 && $them->hp > 0 && $round < config('game.pvp_max_rounds')) {
+        $maxRounds = config('game.pvp_max_rounds');
+        while ($me->hp > 0 && $them->hp > 0 && $round < $maxRounds) {
             $round++;
             $hit = $this->balance->rollPvpAttack($me, $them);
             $them->hp -= $hit->damage;
@@ -167,8 +186,10 @@ class PvpService
         $me = $this->attackerCombatant($a, (bool) $revenge);
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
+        // Build the defender once; each simulated fight gets a fresh copy.
+        $them = $this->defenderCombatant($d, (bool) $revenge);
         for ($i = 0; $i < self::PREVIEW_SIMULATIONS; $i++) {
-            $r = $this->fight(clone $me, $this->defenderCombatant($d, (bool) $revenge));
+            $r = $this->fight(clone $me, clone $them);
             $counts[$r['outcome']]++;
             $rounds += $r['rounds'];
         }
@@ -180,7 +201,7 @@ class PvpService
             'defender_fighting_def' => $this->defenderCombatant($d, (bool) $revenge)->def,
             'attacker_fighting_atk' => $me->atk,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::PREVIEW_SIMULATIONS, 1), 'simulations' => self::PREVIEW_SIMULATIONS],
-            'combat' => self::chances($me, $this->defenderCombatant($d, (bool) $revenge)),
+            'combat' => self::chances($me, $them),
             'stakes' => $this->stakes($a, $d, $me->effect('pillage_pct')),
             'energy_cost' => config('game.energy.pvp'),
             'can_attack' => $this->cannotAttack($a, $d) === null,

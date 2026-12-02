@@ -23,12 +23,14 @@ class PlayerController extends Controller
         $me = $this->character($request);
         $page = Character::with('user')->orderByDesc('rating')->orderByDesc('level')->paginate(50);
 
+        $revengeIds = $this->pvp->openRevengeIds($me);
+
         return response()->json([
-            'players' => collect($page->items())->map(fn (Character $c) => (new PlayerResource($c))->resolve() + [
-                'can_attack' => $this->pvp->cannotAttack($me, $c) === null,
-                'reason' => $this->pvp->cannotAttack($me, $c),
-                'is_me' => $c->id === $me->id,
-            ]),
+            'players' => collect($page->items())->map(function (Character $c) use ($me, $revengeIds) {
+                $reason = $this->pvp->cannotAttack($me, $c, $revengeIds);
+
+                return (new PlayerResource($c))->resolve() + ['can_attack' => $reason === null, 'reason' => $reason, 'is_me' => $c->id === $me->id];
+            }),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
         ]);
     }
