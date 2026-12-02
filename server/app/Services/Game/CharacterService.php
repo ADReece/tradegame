@@ -104,6 +104,12 @@ class CharacterService
         return $c;
     }
 
+    /** Whether at least a minute of health and energy is waiting to be applied. */
+    public function regenDue(Character $c): bool
+    {
+        return $c->regen_at === null || now()->getTimestamp() - $c->regen_at->getTimestamp() >= 60;
+    }
+
     /** Fresh, regenerated, locked-and-released view of a character for reading. */
     public function refresh(Character $c): Character
     {

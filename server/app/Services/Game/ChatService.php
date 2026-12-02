@@ -90,11 +90,14 @@ class ChatService
     /** @param list<array<string, int|string>> $links */
     private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null): ChatMessage
     {
-        // The older single item / player columns mirror the first of each, for older clients.
+        // The older single item / player columns mirror the first of each as
+        // the caller listed them (the subject), for older clients.
         $first = fn (string $type) => collect($links)->firstWhere('type', $type)['id'] ?? null;
+        // Longest first, so "Sword +11" is linked before a plain "Sword" could match inside it.
+        $sorted = collect($links)->sortByDesc(fn (array $l) => mb_strlen($l['text']))->values()->all();
         $msg = ChatMessage::create([
             'sender_id' => null, 'recipient_id' => $to?->id, 'item_id' => $item?->id ?? $first('item'), 'about_user_id' => $about?->id ?? $first('player'),
-            'links' => $links ?: null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length')),
+            'links' => $sorted ?: null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length')),
         ]);
         event(new ChatMessagePosted($msg));
 
@@ -114,8 +117,7 @@ class ChatService
             $links[] = Mention::player($about);
         }
 
-        // Longest first, so "Sword +11" is linked before a plain "Sword" could match inside it.
-        return collect($links)->unique(fn (Mention $m) => $m->type.'|'.$m->text)->sortByDesc(fn (Mention $m) => mb_strlen($m->text))->map->toArray()->values()->all();
+        return collect($links)->unique(fn (Mention $m) => $m->type.'|'.$m->text)->map->toArray()->values()->all();
     }
 
     /** Messages $user can see newer than $after (oldest first); latest page when $after is 0. */

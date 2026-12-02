@@ -49,9 +49,9 @@ final class Balance
     }
 
     /** Chance (0..1) that a PvP swing from $att connects with $def. */
-    public static function pvpHitChance(Combatant $att, Combatant $def): float
+    public static function pvpHitChance(Combatant $att, Combatant $def, ?array $c = null): float
     {
-        $c = config('game.pvp_combat');
+        $c ??= config('game.pvp_combat');
 
         return max($c['hit_min'], min($c['hit_max'], $c['hit_base'] + $c['hit_per_level'] * ($att->level - $def->level)));
     }
@@ -62,9 +62,9 @@ final class Balance
      *
      * @return array{dodge:float, parry:float, block:float}
      */
-    public static function pvpAvoidance(Combatant $att, Combatant $def): array
+    public static function pvpAvoidance(Combatant $att, Combatant $def, ?array $c = null): array
     {
-        $c = config('game.pvp_combat');
+        $c ??= config('game.pvp_combat');
         $r = $def->def / max(1, $def->def + $att->atk);
 
         return [
@@ -78,10 +78,10 @@ final class Balance
     public function rollPvpAttack(Combatant $att, Combatant $def): Hit
     {
         $c = config('game.pvp_combat');
-        if ($this->rng->float() >= self::pvpHitChance($att, $def)) {
+        if ($this->rng->float() >= self::pvpHitChance($att, $def, $c)) {
             return new Hit(0, result: 'miss');
         }
-        $avoid = self::pvpAvoidance($att, $def);
+        $avoid = self::pvpAvoidance($att, $def, $c);
         $x = $this->rng->float();
         if ($x < $avoid['dodge']) {
             return new Hit(0, dodged: true, result: 'dodge');

@@ -26,7 +26,9 @@ class ChatMessageResource extends JsonResource
             // Items, creatures and players named in the text: each `text` shows as a link with a tooltip.
             'links' => $links,
             // Older single links, kept for clients that only know these (e.g. the Discord relay).
-            'item' => collect($links)->firstWhere('type', 'item')['item'] ?? ($this->item_id ? new ItemResource($this->item) : null),
+            // The message's subject (item_id), not whichever linked name sorts first.
+            'item' => (collect($links)->first(fn ($l) => $l['type'] === 'item' && $l['item']['id'] === $this->item_id)
+                ?? collect($links)->firstWhere('type', 'item'))['item'] ?? ($this->item_id ? new ItemResource($this->item) : null),
             'about' => $this->about?->name,
             'sent_at' => $this->created_at?->toIso8601String(),
         ];
