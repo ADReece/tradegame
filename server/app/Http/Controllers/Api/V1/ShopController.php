@@ -47,8 +47,15 @@ class ShopController extends Controller
     /** Sell items to the merchant for silver (see each item's sell_value). */
     public function sellToMerchant(Request $request): JsonResponse
     {
-        $data = $request->validate(['item_id' => ['required', 'integer', 'exists:items,id'], 'quantity' => ['sometimes', 'integer', 'min:1', 'max:999']]);
-        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1));
+        $data = $request->validate([
+            'item_id' => ['required', 'integer', 'exists:items,id'], 'quantity' => ['sometimes', 'integer', 'min:1', 'max:999'],
+            // Which copy: its + level, and for pets its level and experience (optional: the least valuable copy otherwise).
+            'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
+            'pet_xp' => ['sometimes', 'integer', 'min:0'],
+        ]);
+        $opt = fn (string $k) => isset($data[$k]) ? (int) $data[$k] : null;
+        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1), $opt('plus'), $opt('pet_level'), $opt('pet_xp'));
 
         return $this->result($request, ['sold' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_earned' => $r['silver_earned']]]);
     }

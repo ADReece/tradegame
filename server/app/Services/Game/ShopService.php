@@ -141,14 +141,25 @@ class ShopService
         });
     }
 
-    /** Sell items to the merchant for silver. Bound starter items and keys are refused. */
-    public function sellToMerchant(Character $c, Item $item, int $qty): array
+    /**
+     * Sell items to the merchant for silver. Bound starter items and keys are
+     * refused. Name the copy (+ level, pet level and experience); without one
+     * the merchant takes your least valuable sellable copy.
+     */
+    public function sellToMerchant(Character $c, Item $item, int $qty, ?int $plus = null, ?int $petLevel = null, ?int $petXp = null): array
     {
         $each = $item->sellValue() ?? throw new GameException('The merchant does not buy that.');
         $qty = max(1, min(999, $qty));
 
-        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $each) {
-            $this->inventory->take($c, $item->id, $qty, tradeable: true);
+        return $this->characters->locked($c, function (Character $c) use ($item, $qty, $each, $plus, $petLevel, $petXp) {
+            if ($petLevel === null && $petXp === null) {
+                $copy = \App\Models\InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)
+                    ->when($plus !== null, fn ($q) => $q->where('plus', $plus))
+                    ->whereRaw('quantity - bound_quantity >= ?', [$qty])
+                    ->orderBy('plus')->orderBy('pet_level')->orderBy('pet_xp')->first();
+                [$plus, $petLevel, $petXp] = $copy ? [(int) $copy->plus, (int) $copy->pet_level, (int) $copy->pet_xp] : [$plus ?? 0, 1, 0];
+            }
+            $this->inventory->take($c, $item->id, $qty, tradeable: true, plus: $plus ?? 0, petLevel: $petLevel ?? 1, petXp: $petXp ?? 0);
             $c->silver += $each * $qty;
             $c->save();
 

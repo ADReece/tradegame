@@ -266,7 +266,14 @@ class BotService
             $item = $r->item;
             $free = (int) $r->quantity - (int) $r->bound_quantity;
             $spare = $free > 0 && ($item->slotEnum()->isWearable() || $item->slotEnum() === Slot::Crate);
-            if (! $spare || ! $item->sellValue() || $r->plus > 0 || $r->pet_level > 1 || $r->pet_xp > 0) {
+            if (! $spare || ! $item->sellValue() || $r->plus > 0) {
+                continue;
+            }
+            if ($item->isPet()) {
+                // Spare pets go straight to the merchant, copy by copy.
+                $this->shop->sellToMerchant($c, $item, $free, 0, (int) $r->pet_level, (int) $r->pet_xp);
+                $n++;
+                $c->refresh();
                 continue;
             }
             $start = max(2, (int) round($item->sellValue() * $free * random_int(200, 300) / 100));
