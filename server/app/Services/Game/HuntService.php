@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Enums\Slot;
 use App\Game\Balance;
 use App\Game\BattleLog;
@@ -294,7 +295,7 @@ class HuntService
         if ($joined) {
             $this->tellFighters($e, $c, 'joined');
             if ($e->finder_id !== $c->id && ($finder = $e->finder()->with('user')->first()) && $e->present()->where('character_id', $finder->id)->exists()) {
-                $this->chat->notify($finder->user, "{$c->name()} joined your fight against the {$e->enemy->name}!");
+                $this->chat->notify($finder->user, "{$c->name()} joined your fight against the {$e->enemy->name}!", [Mention::player($c), Mention::enemy($e->enemy)]);
             }
         }
 
@@ -325,7 +326,7 @@ class HuntService
         $rarity = Rarity::from($enemy->rarity)->label();
         $left = (int) floor($e->hp * 100 / max(1, $e->max_hp));
         $user = $character->user()->first();
-        $this->chat->system("📯 {$user->name} calls for help against ".CrateService::article($rarity)." {$rarity} {$enemy->name} (level {$enemy->level}, {$left}% health left)! Join from the Hunt page.", null, $user);
+        $this->chat->system("📯 {$user->name} calls for help against ".CrateService::article($rarity)." {$rarity} {$enemy->name} (level {$enemy->level}, {$left}% health left)! Join from the Hunt page.", links: [Mention::player($user), Mention::enemy($enemy)]);
         $this->tellFighters($e, $character, 'help');
 
         return $e;
@@ -560,7 +561,7 @@ class HuntService
             // Fighters who did too little to share the spoils.
             foreach ($e->present()->whereNotIn('character_id', array_keys($earned))->with('character.user')->get() as $f) {
                 Character::whereKey($f->character_id)->where('encounter_id', $e->id)->update(['encounter_id' => null]);
-                $this->chat->notify($f->character->user, "The {$r['enemy']->name} fell to {$character->name()}'s blow, but you didn't do enough damage to share the spoils.");
+                $this->chat->notify($f->character->user, "The {$r['enemy']->name} fell to {$character->name()}'s blow, but you didn't do enough damage to share the spoils.", [Mention::enemy($r['enemy']), Mention::player($character)]);
                 event(new PlayerNotice($f->character->user, 'encounter', ['event' => 'won', 'by' => $character->name(), 'encounter' => $this->summary($e)]));
             }
             $earned = array_filter($earned, fn ($x) => $x['xp'] > 0 || $x['silver'] > 0);
@@ -652,8 +653,10 @@ class HuntService
 
             return [$rewards, $c->user];
         });
-        $items = Item::whereIn('id', array_keys($rewards['items']))->pluck('name')->all();
-        $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.');
+        $dropped = Item::whereIn('id', array_keys($rewards['items']))->get();
+        $items = $dropped->pluck('name')->all();
+        $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.',
+            [Mention::enemy($enemy), Mention::player($killer), ...$dropped->map(fn (Item $i) => Mention::item($i))->all()]);
         event(new PlayerNotice($user, 'encounter', ['event' => 'won', 'by' => $killer->name(), 'encounter' => $this->summary($e), 'rewards' => $rewards + ['item_names' => $items]]));
 
         return ['xp' => $rewards['xp'], 'silver' => $rewards['silver']];

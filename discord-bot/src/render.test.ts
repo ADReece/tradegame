@@ -45,6 +45,7 @@ describe('relay', () => {
     expect(formatChat({ from: 'Bob', system: false, whisper: true, text: 'secret' })).toBeNull()
     expect(formatChat({ from: 'Bob', system: false, whisper: false, text: 'hi @here' })).toBe('**Bob**: hi @​here')
     expect(formatChat({ from: null, system: true, whisper: false, text: 'Raid!' })).toBe('📣 Raid!')
+    expect(formatChat({ from: null, system: true, whisper: false, text: '🔨 smith upgraded their Iron Sword +11!', links: [{ text: 'smith' }, { text: 'Iron Sword +11' }] })).toBe('📣 🔨 **smith** upgraded their **Iron Sword +11**!')
   })
 })
 

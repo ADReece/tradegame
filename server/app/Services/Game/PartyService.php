@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Events\PlayerNotice;
 use App\Game\GameException;
 use App\Models\Character;
@@ -101,7 +102,7 @@ class PartyService
             return $invite;
         });
 
-        $this->chat->notify($user, "{$me->name()} invited you to their party. Party members share the experience and silver from each other's hunts, and lend each other strength. Accept from the Party page.");
+        $this->chat->notify($user, "{$me->name()} invited you to their party. Party members share the experience and silver from each other's hunts, and lend each other strength. Accept from the Party page.", [Mention::player($me)]);
         event(new PlayerNotice($user, 'party.invite', ['id' => $invite->id, 'from' => $me->name()], discord: true));
 
         return $invite;
@@ -164,10 +165,10 @@ class PartyService
             throw new GameException('Use Leave to leave your own party.');
         }
         $party = $this->remove($target->id);
-        $this->chat->notify($target->user, "{$me->name()} removed you from the party.");
+        $this->chat->notify($target->user, "{$me->name()} removed you from the party.", [Mention::player($me)]);
         event(new PlayerNotice($target->user, 'party.updated'));
         if ($party) {
-            $this->tell($party, $target, "{$me->name()} removed {$target->name()} from the party.");
+            $this->tell($party, $target, "{$me->name()} removed {$target->name()} from the party.", [Mention::player($me), Mention::player($target)]);
         }
     }
 
@@ -196,10 +197,11 @@ class PartyService
     }
 
     /** Whispers every member (except $except) and refreshes their party view. */
-    private function tell(Party $party, Character $except, string $text): void
+    /** @param list<Mention> $links */
+    private function tell(Party $party, Character $except, string $text, array $links = []): void
     {
         foreach (Character::with('user')->where('party_id', $party->id)->where('id', '<>', $except->id)->get() as $m) {
-            $this->chat->notify($m->user, $text);
+            $this->chat->notify($m->user, $text, $links);
             event(new PlayerNotice($m->user, 'party.updated'));
         }
     }

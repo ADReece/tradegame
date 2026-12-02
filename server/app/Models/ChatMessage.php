@@ -11,6 +11,8 @@ class ChatMessage extends Model
 
     protected $guarded = ['id'];
 
+    protected $casts = ['links' => 'array'];
+
     public function sender(): BelongsTo
     {
         return $this->belongsTo(User::class, 'sender_id');

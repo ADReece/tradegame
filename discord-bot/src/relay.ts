@@ -8,13 +8,19 @@ import type { GuildChannel, GuildChannels } from './guilds.js'
 import { esc, linkedItemEmbed } from './render.js'
 import { isRaidChatLine, startRaidPosts } from './raidposts.js'
 
-export function formatChat(m: { from: string | null; system: boolean; whisper: boolean; text: string; item?: { name: string } | null }): string | null {
+export function formatChat(m: { from: string | null; system: boolean; whisper: boolean; text: string; item?: { name: string } | null; links?: { text: string }[] }): string | null {
   if (m.whisper) return null // never relay private messages
   if (!m.system) return `**${esc(m.from ?? '?')}**: ${esc(m.text)}`
   if (isRaidChatLine(m.text)) return null // the raid posts cover these
-  // A linked item is bolded in the line; its card follows as an embed.
-  const text = esc(m.text)
-  return `📣 ${m.item ? text.replace(esc(m.item.name), `**${esc(m.item.name)}**`) : text}`
+  // Items, creatures and players the line names are bolded; an item's card follows as an embed.
+  let text = esc(m.text)
+  const names = (m.links?.length ? m.links.map((l) => l.text) : m.item ? [m.item.name] : []).sort((a, b) => b.length - a.length)
+  for (const name of new Set(names)) {
+    const e = esc(name)
+    const i = text.indexOf(e)
+    if (i >= 0 && !text.slice(0, i).endsWith('**')) text = text.slice(0, i) + `**${e}**` + text.slice(i + e.length)
+  }
+  return `📣 ${text}`
 }
 
 /** Sends one message to each server's channel; returns the ones that went out. */

@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Events\PlayerAttacked;
 use App\Game\Balance;
 use App\Game\BattleLog;
@@ -289,7 +290,7 @@ class PvpService
             default => 'Neither of you landed the final blow.',
         };
         $revenge = $p['revenge_until'] ? ' Counter-attack within '.config('game.pvp.revenge_minutes').' minutes for revenge: +'.config('game.pvp.revenge_atk_pct').'% attack and no defending bonus for them.' : '';
-        $this->chat->notify($l->defender->user, "⚔ {$p['attacker']} {$what}. {$result}{$revenge}");
+        $this->chat->notify($l->defender->user, "⚔ {$p['attacker']} {$what}. {$result}{$revenge}", [Mention::player($l->attacker)]);
         event(new PlayerAttacked($l));
     }
 }

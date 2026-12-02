@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Game\Mention;
 use App\Enums\Slot;
 use App\Game\Balance;
 use App\Game\GameException;
@@ -141,7 +142,9 @@ class WorkshopService
 
         if ($r['to'] > $r['from'] && $r['to'] >= config('game.workshop.announce_from')) {
             $user = User::find($character->user_id);
-            $this->chat->system(($r['outcome'] === 'great' ? '💥' : '🔨')." {$user->name} upgraded their {$r['item']->name} to +{$r['to']}".($r['outcome'] === 'great' ? ' in one dramatic strike!' : '!'), $r['item'], $user);
+            // Linked as the upgraded copy, so the tooltip shows its +N stats.
+            [$who, $what] = [Mention::player($user), Mention::item($r['item'])];
+            $this->chat->system(($r['outcome'] === 'great' ? '💥' : '🔨')." {$who} upgraded their {$what}".($r['outcome'] === 'great' ? ' in one dramatic strike!' : '!'), links: [$who, $what]);
         }
 
         return $r;

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The game's private notices to you (fights, parties, trades, pets, admin): a bell with an unread count and a dropdown.
 import { onMounted, onUnmounted, ref } from 'vue'
+import ChatText from './ChatText.vue'
 import Icon from './Icon.vue'
 import { get, post } from '../api/client'
 import { realtime } from '../realtime'
@@ -71,7 +72,7 @@ onUnmounted(() => {
       <p v-if="!items.length" class="muted small bell-empty">Nothing yet. Fights, party news, trades and pets will show up here.</p>
       <ul v-else>
         <li v-for="m in items" :key="m.id" :class="{ unread: m.id > highlightAbove }">
-          <div>{{ m.text }}</div>
+          <div><ChatText :message="m" floating /></div>
           <div class="muted small">{{ timeAgo(m.sent_at) }}</div>
         </li>
       </ul>

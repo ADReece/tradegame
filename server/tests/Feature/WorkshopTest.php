@@ -109,6 +109,17 @@ class WorkshopTest extends TestCase
         $this->assertStringContainsString('smith upgraded their', $msg->body);
         $this->assertStringContainsString('+11 in one dramatic strike', $msg->body);
         $this->assertSame($this->weapon()->item_id, $msg->item_id);
+
+        // The message links the upgraded copy (its +11 stats), the player, and nothing else.
+        $row = collect($this->getJson('/api/v1/chat')->assertOk()->json('messages'))->firstWhere('id', $msg->id);
+        $item = collect($row['links'])->firstWhere('type', 'item');
+        $this->assertSame(11, $item['item']['plus']);
+        $this->assertStringContainsString($item['text'], $row['text']);
+        $this->assertSame($item['item']['name'].' +11', $item['text']);
+        $base = \App\Models\Item::find($msg->item_id);
+        $this->assertGreaterThan((int) $base->atk, $item['item']['atk'], 'tooltip stats include the +11');
+        $this->assertSame(['type' => 'player', 'text' => 'smith', 'player' => ['name' => 'smith', 'level' => $c->level, 'is_bot' => false]], collect($row['links'])->firstWhere('type', 'player'));
+        $this->assertSame($item['item'], $row['item'], 'older clients get the upgraded copy too');
     }
 
     public function test_two_trinkets_can_be_worn(): void

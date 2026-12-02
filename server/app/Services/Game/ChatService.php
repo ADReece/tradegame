@@ -4,6 +4,7 @@ namespace App\Services\Game;
 
 use App\Events\ChatMessagePosted;
 use App\Game\GameException;
+use App\Game\Mention;
 use App\Models\ChatMessage;
 use App\Models\Item;
 use App\Models\User;
@@ -65,24 +66,56 @@ class ChatService
     }
 
     /**
-     * An announcement from the game itself, in world chat. It can link an
-     * item and a player, whose names in $text become clickable.
+     * An announcement from the game itself, in world chat. Each Mention used
+     * in $text (an item, creature or player) becomes a link with a tooltip.
+     * $item and $about are the older way to link one item and one player.
+     *
+     * @param  list<Mention>  $links
      */
-    public function system(string $text, ?Item $item = null, ?User $about = null): ChatMessage
+    public function system(string $text, ?Item $item = null, ?User $about = null, array $links = []): ChatMessage
     {
-        $msg = ChatMessage::create(['sender_id' => null, 'recipient_id' => null, 'item_id' => $item?->id, 'about_user_id' => $about?->id, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length'))]);
+        return $this->post(null, $text, $this->links($links, $item, $about), $item, $about);
+    }
+
+    /**
+     * A private notice from the game to one player (shown in their notification bell).
+     *
+     * @param  list<Mention>  $links
+     */
+    public function notify(User $user, string $text, array $links = []): ChatMessage
+    {
+        return $this->post($user, $text, $this->links($links));
+    }
+
+    /** @param list<array<string, int|string>> $links */
+    private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null): ChatMessage
+    {
+        // The older single item / player columns mirror the first of each, for older clients.
+        $first = fn (string $type) => collect($links)->firstWhere('type', $type)['id'] ?? null;
+        $msg = ChatMessage::create([
+            'sender_id' => null, 'recipient_id' => $to?->id, 'item_id' => $item?->id ?? $first('item'), 'about_user_id' => $about?->id ?? $first('player'),
+            'links' => $links ?: null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length')),
+        ]);
         event(new ChatMessagePosted($msg));
 
         return $msg;
     }
 
-    /** A private notice from the game to one player (shown as a system whisper). */
-    public function notify(User $user, string $text): ChatMessage
+    /**
+     * @param  list<Mention>  $links
+     * @return list<array<string, int|string>>
+     */
+    private function links(array $links, ?Item $item = null, ?User $about = null): array
     {
-        $msg = ChatMessage::create(['sender_id' => null, 'recipient_id' => $user->id, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length'))]);
-        event(new ChatMessagePosted($msg));
+        if ($item && ! collect($links)->contains(fn (Mention $m) => $m->type === 'item')) {
+            $links[] = Mention::item($item);
+        }
+        if ($about && ! collect($links)->contains(fn (Mention $m) => $m->type === 'player' && $m->text === $about->name)) {
+            $links[] = Mention::player($about);
+        }
 
-        return $msg;
+        // Longest first, so "Sword +11" is linked before a plain "Sword" could match inside it.
+        return collect($links)->unique(fn (Mention $m) => $m->type.'|'.$m->text)->sortByDesc(fn (Mention $m) => mb_strlen($m->text))->map->toArray()->values()->all();
     }
 
     /** Messages $user can see newer than $after (oldest first); latest page when $after is 0. */
