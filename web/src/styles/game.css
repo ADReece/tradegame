@@ -638,3 +638,4 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .trend-key { display: flex; gap: 14px; font-size: .8rem; color: var(--muted); margin-top: 4px; }
 .trend-key i { display: inline-block; width: 10px; height: 3px; margin-right: 5px; vertical-align: middle; border-radius: 2px; }
 @media (max-width: 640px) { .admin-action-row { grid-template-columns: 1fr 60px; } .admin-action-row .admin-bar { display: none; } }
+.discord-invite { margin: 14px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
