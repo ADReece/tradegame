@@ -20,7 +20,7 @@ export function attackedMessage(a: any) {
 /** The DM for a party invite, with Accept and Decline. */
 export function inviteMessage(d: { id: number; from: string }) {
   return {
-    content: `🛡️ **${d.from}** invited you to their party. Party members share 60% of the experience from each other's hunts.`,
+    content: `🛡️ **${d.from}** invited you to their party. Party members share experience and silver from each other's hunts.`,
     components: [new ActionRowBuilder<ButtonBuilder>().addComponents(
       new ButtonBuilder().setCustomId(`party:accept:${d.id}`).setLabel('Join party').setStyle(ButtonStyle.Primary),
       new ButtonBuilder().setCustomId(`party:decline:${d.id}`).setLabel('Decline').setStyle(ButtonStyle.Secondary),

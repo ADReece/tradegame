@@ -55,12 +55,22 @@ return [
         'raid' => 25,
     ],
 
-    /* Bots: how many take a turn each run (every 10 minutes), how often they
+    /* Bots: how many take a turn each run (every 2 minutes), how often they
        list loot on the auction house, buy upgrades there, trade gold, and
        attack (only when they'd win at least min_win_pct% of the time). */
     'bots' => [
-        'per_tick' => 15,
-        'hunts' => 3,
+        // Bots take turns every 2 minutes: this many each run (the ones with a score to settle first).
+        'per_tick' => 20,
+        // Fights per turn at most (they stop sooner when out of energy or after a loss).
+        'hunts' => 5,
+        // How often (%) a bot does each of these when it makes sense.
+        'energy_potion_pct' => 35,
+        'help_pct' => 60,
+        'raid_pct' => 80,
+        'world_boss_pct' => 25,
+        'workshop_pct' => 40,
+        'pet_level_pct' => 30,
+        'pet_mission_pct' => 70,
         'attack_pct' => 80,
         'player_target_pct' => 60,
         'min_win_pct' => 40,
@@ -137,8 +147,9 @@ return [
     // added to their own (hunts and raids, not PvP).
     'party' => [
         'max_size' => 5,
-        'share_offline_pct' => 60,
-        'share_online_pct' => 10,
+        // When one of you wins a hunt: members who are playing get this share of its experience and silver, members who are away less.
+        'share_online_pct' => 30,
+        'share_offline_pct' => 10,
         'online_minutes' => 5,
         'boon_pct' => 10,
         'invite_hours' => 1,

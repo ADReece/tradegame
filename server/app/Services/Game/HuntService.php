@@ -182,10 +182,12 @@ class HuntService
         $enemy = $e->enemy;
         $boon = $c->partyBoon();
         $me = $c->huntCombatant($boon);
+        // Everyone else standing in the fight strikes with you, so they count toward your odds.
+        $allies = array_column($this->allies($e, $c), 'combatant');
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
         for ($i = 0; $i < self::SIMULATIONS; $i++) {
-            $r = $this->battle(clone $me, $enemy->combatant($e->hp), $enemy->name);
+            $r = $this->battle(clone $me, $enemy->combatant($e->hp), $enemy->name, null, array_map(fn (Combatant $a) => clone $a, $allies));
             $counts[$r['outcome']]++;
             $rounds += $r['rounds'];
         }
@@ -372,37 +374,84 @@ class HuntService
     }
 
     /**
-     * One fight (mutates both combatants' hp). The same rules run for real
-     * hunts and for the odds simulations.
+     * One fight (mutates every combatant's hp). The same rules run for real
+     * hunts and for the odds simulations. Allies (others in the encounter who
+     * are still standing) strike alongside you each round; the creature hits
+     * back at one of you. It ends when the creature falls, you fall, or the
+     * rounds run out.
      *
-     * @return array{outcome:string, rounds:int}
+     * @param  Combatant[]  $allies
+     * @return array{outcome:string, rounds:int, dealt:int[]} dealt: damage by you (0) and each ally (1..)
      */
-    private function battle(Combatant $me, Combatant $foe, string $name, ?BattleLog $log = null): array
+    private function battle(Combatant $me, Combatant $foe, string $name, ?BattleLog $log = null, array $allies = []): array
     {
         $round = 0;
-        $lifesteal = $me->effect('lifesteal_pct');
+        $team = array_merge([$me], array_values($allies));
+        $dealt = array_fill(0, count($team), 0);
         while ($me->hp > 0 && $foe->hp > 0 && $round < config('game.max_rounds')) {
             $round++;
-            $hit = $this->balance->rollDamage($me, $foe);
-            $foe->hp -= $hit->damage;
-            $healed = 0;
-            if ($lifesteal > 0 && $hit->damage > 0) {
-                $healed = (int) ceil($hit->damage * $lifesteal / 100);
-                $me->hp = min($me->maxHp, $me->hp + $healed);
+            $line = [];
+            $data = ['round' => $round];
+            foreach ($team as $i => $f) {
+                if ($f->hp <= 0) {
+                    continue;
+                }
+                $hit = $this->balance->rollDamage($f, $foe);
+                $dealt[$i] += min($hit->damage, max(0, $foe->hp)); // overkill doesn't count toward your share
+                $foe->hp -= $hit->damage;
+                $healed = 0;
+                if (($steal = $f->effect('lifesteal_pct')) > 0 && $hit->damage > 0) {
+                    $healed = (int) ceil($hit->damage * $steal / 100);
+                    $f->hp = min($f->maxHp, $f->hp + $healed);
+                }
+                $who = $i === 0 ? 'You hit' : "{$f->name} hits";
+                $line[] = "$who for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.';
+                if ($i === 0) {
+                    $data += ['damage' => $hit->damage, 'crit' => $hit->crit, 'healed' => $healed];
+                } else {
+                    $data['allies'][] = ['name' => $f->name, 'damage' => $hit->damage, 'crit' => $hit->crit];
+                }
+                if ($foe->hp <= 0) {
+                    break;
+                }
             }
-            $data = ['round' => $round, 'damage' => $hit->damage, 'crit' => $hit->crit, 'healed' => $healed];
             if ($foe->hp <= 0) {
-                $log?->add('player_hit', "You hit for {$hit->damage}".($hit->crit ? ' (critical!)' : '').". The {$name} falls.", $data + ['enemy_hp' => 0, 'player_hp' => $me->hp]);
+                $log?->add('player_hit', implode(' ', $line)." The {$name} falls.", $data + ['enemy_hp' => 0, 'player_hp' => $me->hp]);
                 break;
             }
-            $back = $this->balance->rollDamage($foe, $me);
-            $me->hp -= $back->damage;
-            $log?->add('round', "You hit for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'. '
-                .($back->dodged ? "The {$name} swings and you dodge." : "The {$name} hits you for {$back->damage}."),
-                $data + ['taken' => $back->damage, 'dodged' => $back->dodged, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $foe->hp)]);
+            // Alone, the creature always hits you; together, it picks one of you still standing.
+            $standing = array_keys(array_filter($team, fn (Combatant $f) => $f->hp > 0));
+            $t = count($team) === 1 ? 0 : $standing[$this->balance->rng()->int(0, count($standing) - 1)];
+            $target = $team[$t];
+            $back = $this->balance->rollDamage($foe, $target);
+            $target->hp -= $back->damage;
+            $line[] = $t === 0
+                ? ($back->dodged ? "The {$name} swings and you dodge." : "The {$name} hits you for {$back->damage}.")
+                : ($back->dodged ? "The {$name} swings at {$target->name}, who dodges." : "The {$name} hits {$target->name} for {$back->damage}.".($target->hp <= 0 ? " {$target->name} falls." : ''));
+            $log?->add('round', implode(' ', $line), $data + ['taken' => $t === 0 ? $back->damage : 0, 'dodged' => $t === 0 && $back->dodged, 'target' => $t === 0 ? null : $target->name, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $foe->hp)]);
         }
 
-        return ['outcome' => $foe->hp <= 0 ? 'win' : ($me->hp <= 0 ? 'loss' : 'draw'), 'rounds' => $round];
+        return ['outcome' => $foe->hp <= 0 ? 'win' : ($me->hp <= 0 ? 'loss' : 'draw'), 'rounds' => $round, 'dealt' => $dealt];
+    }
+
+    /**
+     * The others in an encounter who fight alongside $c: present, standing,
+     * and not $c. Keyed by character id.
+     *
+     * @return array<int, array{character: Character, boon: array, combatant: Combatant}>
+     */
+    private function allies(Encounter $e, Character $c): array
+    {
+        $out = [];
+        foreach ($e->present()->where('character_id', '<>', $c->id)->with('character.user', 'character.equipped.item')->get() as $f) {
+            $a = $f->character;
+            if ($a && $a->hp > 0) {
+                $boon = $a->partyBoon();
+                $out[$a->id] = ['character' => $a, 'boon' => $boon, 'combatant' => $a->huntCombatant($boon)];
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -437,10 +486,25 @@ class HuntService
             if (array_sum($boon) > 0) {
                 $log->add('info', "Your party lends you strength: +{$boon['atk']} attack, +{$boon['def']} defence, +{$boon['hp']} health.", ['party_boon' => $boon]);
             }
-            ['outcome' => $outcome, 'rounds' => $round] = $this->battle($me, $foe, $enemy->name, $log);
+            $allies = $this->allies($e, $c);
+            if ($allies) {
+                $log->add('info', 'Fighting alongside '.implode(' and ', array_map(fn ($a) => $a['character']->name(), $allies)).': everyone strikes each round.');
+            }
+            $allyFighters = array_map(fn ($a) => $a['combatant'], array_values($allies));
+            $allyHpBefore = array_map(fn (Combatant $a) => $a->hp, $allyFighters);
+            ['outcome' => $outcome, 'rounds' => $round, 'dealt' => $dealt] = $this->battle($me, $foe, $enemy->name, $log, $allyFighters);
 
-            $fighter->increment('damage', $e->hp - max(0, $foe->hp));
+            $fighter->increment('damage', $dealt[0]);
             $fighter->increment('bouts');
+            // Allies' blows count toward their share of the spoils; their wounds are applied after this lock is released.
+            $allyHp = [];
+            foreach (array_keys($allies) as $i => $id) {
+                if ($dealt[$i + 1] > 0) {
+                    $e->present()->where('character_id', $id)->increment('damage', $dealt[$i + 1]);
+                }
+                $a = $allies[$id];
+                $allyHp[$id] = [$a['character']->hp, $allyHpBefore[$i], $allyFighters[$i]->hp, $a['boon']['hp']];
+            }
             $e->hp = max(0, $foe->hp);
             $c->hp = Character::afterBoon($hpBefore, $me->hp, $boon['hp'], $c->effectiveMaxHp());
             $rewards = ['silver' => 0, 'xp' => 0, 'gold' => 0, 'items' => []];
@@ -473,8 +537,19 @@ class HuntService
             $c->last_seen_at = now();
             $c->save();
 
-            return ['outcome' => $outcome, 'enemy' => $enemy, 'rounds' => $round, 'rewards' => $rewards, 'log' => $log, 'encounter' => $e, 'helpers' => $helpers];
+            return ['outcome' => $outcome, 'enemy' => $enemy, 'rounds' => $round, 'rewards' => $rewards, 'log' => $log, 'encounter' => $e, 'helpers' => $helpers, 'ally_hp' => $allyHp];
         });
+        // Allies took blows (or healed by lifesteal) in your fight. Applied outside your lock so two
+        // allies striking at once can't deadlock; their energy is untouched since they didn't act.
+        foreach ($r['ally_hp'] as $id => [$hp, $before, $after, $boonHp]) {
+            if (($a = Character::with('equipped.item')->find($id)) && $before !== $after) {
+                // Their boon's health takes the blows first, as it does for you.
+                $change = Character::afterBoon($hp, $after, $boonHp, $a->effectiveMaxHp()) - $hp;
+                $a->hp = max(0, min($a->effectiveMaxHp(), (int) $a->hp + $change));
+                $a->save();
+            }
+        }
+        unset($r['ally_hp']);
 
         $e = $r['encounter'];
         if ($r['outcome'] === 'win') {

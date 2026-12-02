@@ -59,6 +59,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('party/leave', [V1\PartyController::class, 'leave'])->name('party.leave');
         Route::post('party/kick', [V1\PartyController::class, 'kick'])->name('party.kick');
 
+        Route::get('leaderboard/daily', [V1\LeaderboardController::class, 'daily'])->name('leaderboard.daily');
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
         Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');
         Route::get('players/{name}/preview', [V1\PlayerController::class, 'preview'])->name('players.preview');
@@ -98,6 +99,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('raids', [V1\RaidController::class, 'index'])->name('raids');
         Route::post('raids/{raid}/strike', [V1\RaidController::class, 'strike'])->name('raids.strike');
 
+        Route::get('notifications', [V1\NotificationController::class, 'index'])->name('notifications');
+        Route::post('notifications/read', [V1\NotificationController::class, 'read'])->name('notifications.read');
         Route::get('chat', [V1\ChatController::class, 'index'])->name('chat');
         Route::post('chat', [V1\ChatController::class, 'store'])->middleware('throttle:chat')->name('chat.send');
     });

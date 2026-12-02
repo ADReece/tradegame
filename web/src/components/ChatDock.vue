@@ -53,6 +53,8 @@ function add(list: ChatMessage[]) {
   const stick = !log.value || log.value.scrollHeight - log.value.scrollTop - log.value.clientHeight < 60
   for (const m of list) {
     if (m.id <= lastId) continue
+    lastId = Math.max(lastId, m.id)
+    if (m.system && m.whisper) continue // game notices go to the bell, not chat
     messages.value.push(m)
     lastId = m.id
   }
