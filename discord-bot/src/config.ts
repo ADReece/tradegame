@@ -12,7 +12,7 @@ export const config = {
   apiUrl: (process.env.TRADEGAME_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, ''),
   apiToken: () => need('TRADEGAME_API_TOKEN'),
   webUrl: (process.env.TRADEGAME_WEB_URL || process.env.TRADEGAME_API_URL || '').replace(/\/$/, ''),
-  /** Optional: a channel where world chat and raid news are relayed. */
+  /** Legacy: one channel for world chat and raids. On start it becomes that server's /setup choice. */
   relayChannelId: process.env.DISCORD_RELAY_CHANNEL_ID || null,
   reverb: {
     key: process.env.REVERB_APP_KEY || '',

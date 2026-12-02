@@ -14,6 +14,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('auth/login', [V1\AuthController::class, 'login'])->name('auth.login');
     });
 
+    // The Discord bot itself: which channel each server picked for its posts.
+    Route::middleware(['auth:sanctum', 'bot-token', 'throttle:game'])->prefix('discord/guilds')->name('discord.guilds')->group(function () {
+        Route::get('/', [V1\DiscordGuildController::class, 'index']);
+        Route::put('{guild}', [V1\DiscordGuildController::class, 'update'])->name('.update');
+        Route::delete('{guild}', [V1\DiscordGuildController::class, 'destroy'])->name('.destroy');
+    });
+
     // Signed in (session cookie, bearer token, or the Discord bot acting for a linked player)
     Route::middleware(['auth:sanctum', 'act-as-discord', 'character', 'throttle:game'])->group(function () {
         Route::post('auth/logout', [V1\AuthController::class, 'logout'])->name('auth.logout');

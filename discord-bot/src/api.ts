@@ -16,10 +16,12 @@ export class GameError extends Error {
 
 export interface GameApi {
   call<T = any>(discordId: string, method: string, path: string, body?: unknown, query?: Record<string, string | number | boolean | undefined>): Promise<T>
+  /** As the bot itself, not acting for a player (e.g. per-server settings). */
+  system<T = any>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export function createApi(baseUrl: string, token: string, fetchImpl: typeof fetch = fetch): GameApi {
-  return {
+  const api: GameApi = {
     async call(discordId, method, path, body, query) {
       let url = `${baseUrl}/api/v1${path}`
       if (query) {
@@ -32,7 +34,7 @@ export function createApi(baseUrl: string, token: string, fetchImpl: typeof fetc
         headers: {
           Accept: 'application/json',
           Authorization: `Bearer ${token}`,
-          'X-Discord-User-Id': discordId,
+          ...(discordId ? { 'X-Discord-User-Id': discordId } : {}),
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -51,5 +53,9 @@ export function createApi(baseUrl: string, token: string, fetchImpl: typeof fetc
       }
       return data
     },
+    system(method, path, body) {
+      return api.call('', method, path, body)
+    },
   }
+  return api
 }
