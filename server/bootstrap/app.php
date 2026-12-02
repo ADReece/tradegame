@@ -26,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'act-as-discord' => ActAsDiscordUser::class,
             'character' => EnsureCharacter::class,
             'admin' => \App\Http\Middleware\EnsureAdmin::class,
+            'bot-token' => \App\Http\Middleware\EnsureBotToken::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

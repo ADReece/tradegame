@@ -1,8 +1,10 @@
-// Optional: mirror world chat and raid posts into a Discord channel, using the
-// game's public websocket channels (no login needed for public channels).
+// Public posts into every server that ran /setup: raid and world boss cards
+// for all of them, world chat for those that asked for it. Fed by the game's
+// public websocket channels (no login needed for public channels).
 import * as PusherModule from 'pusher-js'
-import type { Client, EmbedBuilder, TextChannel } from 'discord.js'
+import type { Client, Message, TextChannel } from 'discord.js'
 import { config } from './config.js'
+import type { GuildChannel, GuildChannels } from './guilds.js'
 import { esc, linkedItemEmbed } from './render.js'
 import { isRaidChatLine, startRaidPosts } from './raidposts.js'
 
@@ -15,8 +17,24 @@ export function formatChat(m: { from: string | null; system: boolean; whisper: b
   return `📣 ${m.item ? text.replace(esc(m.item.name), `**${esc(m.item.name)}**`) : text}`
 }
 
-export function startRelay(client: Client) {
-  if (!config.relayChannelId || !config.reverb.key) return
+/** Sends one message to each server's channel; returns the ones that went out. */
+export async function postAll(client: Client, targets: GuildChannel[], message: any): Promise<Message[]> {
+  const sent = await Promise.all(targets.map(async (g) => {
+    const channel = (await client.channels.fetch(g.channel_id).catch(() => null)) as TextChannel | null
+    if (!channel) {
+      console.error(`post: cannot see channel ${g.channel_id} in ${g.guild_name ?? g.guild_id}`)
+      return null
+    }
+    return channel.send(message).catch((e) => {
+      console.error(`post to ${g.guild_name ?? g.guild_id}:`, e.message)
+      return null
+    })
+  }))
+  return sent.filter((m): m is Message<true> => m !== null)
+}
+
+export function startRelay(client: Client, guilds: GuildChannels) {
+  if (!config.reverb.key) return
   // pusher-js is CommonJS; under Node ESM its class is the default export.
   const Pusher = ((PusherModule as any).default ?? PusherModule) as any
   const pusher = new Pusher(config.reverb.key, {
@@ -27,15 +45,11 @@ export function startRelay(client: Client) {
     enabledTransports: ['ws', 'wss'],
     cluster: '',
   })
-  const send = async (text: string, embeds: EmbedBuilder[] = []) => {
-    const channel = (await client.channels.fetch(config.relayChannelId!).catch(() => null)) as TextChannel | null
-    if (!channel) console.error(`relay: cannot see channel ${config.relayChannelId}`)
-    await channel?.send({ content: text.slice(0, 1900), embeds, allowedMentions: { parse: [] } }).catch((e) => console.error('relay:', e.message))
-  }
   pusher.subscribe('chat.world').bind('chat.message', (m: any) => {
     const line = formatChat(m)
-    if (line) void send(line, m.item ? [linkedItemEmbed(m.item)] : [])
+    const targets = guilds.forChat()
+    if (line && targets.length) void postAll(client, targets, { content: line.slice(0, 1900), embeds: m.item ? [linkedItemEmbed(m.item)] : [], allowedMentions: { parse: [] } })
   })
-  console.log(`Relaying world chat to channel ${config.relayChannelId}`)
-  startRaidPosts(client, pusher, config.relayChannelId, config.webUrl)
+  startRaidPosts(pusher, (message) => postAll(client, guilds.all(), message), config.webUrl)
+  console.log(`Posting to ${guilds.all().length} servers (${guilds.forChat().length} with world chat)`)
 }

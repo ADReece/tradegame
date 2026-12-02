@@ -1,8 +1,8 @@
 // Public raid posts: when a raid or world boss spawns, post its card with
-// strike buttons to the relay channel and keep the health bar current; when
-// it dies, close the card and post who got what. Fed by the game's public
-// 'raids' websocket channel.
-import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Client, type Message, type TextChannel } from 'discord.js'
+// strike buttons in every server's chosen channel and keep the health bar
+// current; when it dies, close the cards and post who got what. Fed by the
+// game's public 'raids' websocket channel.
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, type Message } from 'discord.js'
 import { raidEmbed, raidLootEmbed } from './render.js'
 
 /** The card for a raid: embed, plus Strike and Open buttons while it is alive. */
@@ -26,14 +26,15 @@ export function applyUpdate(raid: any, u: { hp: number; maxHp: number; status: s
   return { ...raid, hp: u.hp, max_hp: u.maxHp, status: u.status, participants: u.participants }
 }
 
-export function startRaidPosts(client: Client, pusher: any, channelId: string, webUrl: string) {
-  const posts = new Map<number, { message: Message; raid: any; timer: NodeJS.Timeout | null; dirty: boolean }>()
-  const channel = async () => (await client.channels.fetch(channelId).catch(() => null)) as TextChannel | null
+export function startRaidPosts(pusher: any, post: (message: any) => Promise<Message[]>, webUrl: string) {
+  // One card per server for each live raid; all of them are edited together.
+  const posts = new Map<number, { messages: Message[]; raid: any; timer: NodeJS.Timeout | null; dirty: boolean }>()
   const edit = (id: number) => {
     const p = posts.get(id)
     if (!p) return
     p.dirty = false
-    p.message.edit(raidPostMessage(p.raid, webUrl)).catch((e) => console.error('raid post edit:', e.message))
+    const message = raidPostMessage(p.raid, webUrl)
+    for (const m of p.messages) m.edit(message).catch((e) => console.error('raid post edit:', e.message))
   }
   // Health edits are batched: at most one every 15 seconds per raid.
   const later = (id: number) => {
@@ -46,21 +47,23 @@ export function startRaidPosts(client: Client, pusher: any, channelId: string, w
       if (p.dirty) edit(id)
     }, 15_000)
   }
-  const close = (id: number, raid: any) => {
+  /** Closes the cards and answers each one; servers without a card get a fresh post. */
+  const close = async (id: number, raid: any, follow: any) => {
     const p = posts.get(id)
-    if (!p) return null
-    if (p.timer) clearTimeout(p.timer)
-    p.raid = raid
-    edit(id)
-    posts.delete(id)
-    return p.message
+    if (p?.timer) clearTimeout(p.timer)
+    if (p) {
+      p.raid = raid
+      edit(id)
+      posts.delete(id)
+    }
+    await Promise.all((p?.messages ?? []).map((m) => m.reply(follow).catch((e) => console.error('raid reply:', e.message))))
+    if (!p) await post(follow)
   }
 
   const raids = pusher.subscribe('raids')
   raids.bind('raid.spawned', async (e: any) => {
-    const c = await channel()
-    const message = await c?.send(raidPostMessage(e.raid, webUrl)).catch((err) => console.error('raid post:', err.message))
-    if (message) posts.set(e.raid.id, { message, raid: e.raid, timer: null, dirty: false })
+    const messages = await post(raidPostMessage(e.raid, webUrl))
+    if (messages.length) posts.set(e.raid.id, { messages, raid: e.raid, timer: null, dirty: false })
   })
   raids.bind('raid.updated', (u: any) => {
     const p = posts.get(u?.raidId)
@@ -68,16 +71,8 @@ export function startRaidPosts(client: Client, pusher: any, channelId: string, w
     p.raid = applyUpdate(p.raid, u)
     later(u.raidId)
   })
-  raids.bind('raid.slain', async (e: any) => {
-    const card = close(e.raid.id, e.raid)
-    const loot = { embeds: [raidLootEmbed(e.raid, e.loot ?? [])], allowedMentions: { parse: [] as never[] } }
-    const sent = card ? card.reply(loot) : (await channel())?.send(loot)
-    await Promise.resolve(sent).catch((err: any) => console.error('raid loot post:', err.message))
-  })
-  raids.bind('raid.escaped', async (e: any) => {
-    const card = close(e.raid.id, e.raid)
-    const text = { content: `💨 **${e.raid.label}: ${e.raid.boss.name}** escaped before it could be killed.`, allowedMentions: { parse: [] as never[] } }
-    await Promise.resolve(card ? card.reply(text) : (await channel())?.send(text)).catch((err: any) => console.error('raid escape post:', err.message))
-  })
-  console.log(`Posting raids to channel ${channelId}`)
+  raids.bind('raid.slain', (e: any) =>
+    close(e.raid.id, e.raid, { embeds: [raidLootEmbed(e.raid, e.loot ?? [])], allowedMentions: { parse: [] as never[] } }))
+  raids.bind('raid.escaped', (e: any) =>
+    close(e.raid.id, e.raid, { content: `💨 **${e.raid.label}: ${e.raid.boss.name}** escaped before it could be killed.`, allowedMentions: { parse: [] as never[] } }))
 }
