@@ -4,6 +4,7 @@ import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import StatBar from './StatBar.vue'
+import WalletAmount from './WalletAmount.vue'
 import ChatDock from './ChatDock.vue'
 import PlayerMenu from './PlayerMenu.vue'
 import AttackAlert from './AttackAlert.vue'
@@ -97,14 +98,14 @@ async function logout() {
       <div v-if="session.character" class="me">
         <RouterLink class="me-name" to="/character"><Sigil :name="session.character.name" /> <span>{{ session.character.name }}</span> <span class="lvl">Lv {{ session.character.level }}</span></RouterLink>
         <div class="me-bars">
-          <StatBar :cur="session.character.hp" :max="session.character.max_hp" kind="hp" label="Health" />
-          <StatBar :cur="session.character.energy" :max="session.character.max_energy" kind="energy" label="Energy" />
-          <StatBar :cur="session.character.exp" :max="Math.max(1, session.character.exp_to_next)" kind="xp" label="Experience" />
+          <StatBar :cur="session.character.hp" :max="session.character.max_hp" kind="hp" label="Health" :track="session.character.id" />
+          <StatBar :cur="session.character.energy" :max="session.character.max_energy" kind="energy" label="Energy" :track="session.character.id" />
+          <StatBar :cur="session.character.exp" :max="Math.max(1, session.character.exp_to_next)" :level="session.character.level" :track="session.character.id" kind="xp" label="Experience" />
         </div>
         <div class="wallet">
-          <span title="Silver"><Icon name="silver" /> {{ n(session.character.silver) }}</span>
-          <span title="Gold"><Icon name="gold" /> {{ n(session.character.gold) }}</span>
-          <span title="Dust"><Icon name="dust" /> {{ n(session.character.dust) }}</span>
+          <WalletAmount :value="session.character.silver" icon="silver" title="Silver" />
+          <WalletAmount :value="session.character.gold" icon="gold" title="Gold" />
+          <WalletAmount :value="session.character.dust" icon="dust" title="Dust" />
         </div>
       </div>
       <NotificationBell v-if="session.signedIn" />

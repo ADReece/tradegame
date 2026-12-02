@@ -183,7 +183,7 @@ onUnmounted(() => {
   <div v-if="found" :class="['card', 'encounter', 'verdict-' + verdict[1]]">
     <div class="muted small">{{ together ? 'Fighting together…' : wounded ? 'Still facing…' : 'You found…' }}</div>
     <EnemyCard :enemy="found.enemy" />
-    <StatBar :cur="found.hp" :max="found.max_hp" kind="hp" :label="`${found.enemy.name}'s health`" class="enemy-hp" />
+    <StatBar :cur="found.hp" :max="found.max_hp" kind="hp" :label="`${found.enemy.name}'s health`" :track="found.id" class="enemy-hp" />
     <div v-if="together || found.is_public" class="fighters small">
       <div v-for="f in found.fighters" :key="f.name" class="fighter">
         <PlayerName :name="f.name" /> <span class="muted">Lv {{ f.level }}</span>
