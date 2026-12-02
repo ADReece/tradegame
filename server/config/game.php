@@ -164,7 +164,7 @@ return [
     ],
 
     'regen' => [
-        'hp_pct_per_minute' => 10,
+        'hp_pct_per_minute' => 3,
         'energy_per_minute' => 3,
         'max_minutes' => 1440,
     ],
@@ -195,12 +195,47 @@ return [
         'silver_base' => 60,
     ],
 
-    /* Multiplier on an enemy's hp, attack and rewards by rarity. */
-    /* Hunt creature stats by level (raid bosses keep their own, steeper curve):
-       hp = (hp_base + hp_per_level*L + hp_quad*L^2) * rarity mult,
-       atk = atk_per_level*L * (1 + (rarity mult - 1) * atk_rarity), def = def_per_level*L. */
-    'enemy_curve' => ['hp_base' => 15, 'hp_per_level' => 8, 'hp_quad' => 0.06, 'atk_per_level' => 1.35, 'atk_rarity' => 0.3, 'def_per_level' => 1.1],
+    /*
+    | Hunt creature stats by level (raid bosses keep their own, steeper curve).
+    | Creatures follow the gear you can wear: their level is pulled back toward
+    | the last gear tier (tier_weight), so a creature just before a new tier is
+    | sized for the gear you actually have.
+    |   L' = L - tier_weight * (L - last gear tier at or below L)
+    |   base m = rarity mult ^ (base_pow - 1): the flat parts grow faster with
+    |   rarity, so rare creatures are a match for low-level gear too.
+    |   hp = (hp_base * base m + hp_per_level*L' + hp_quad*L'^2) * rarity mult,
+    |   atk = (atk_base * base m + atk_per_level*L') * (1 + (rarity mult - 1) * atk_rarity), def = def_per_level*L'.
+    | Tuned so that only Epic +15 gear (or better) at the creature's own level
+    | always beats a Mythic (from level 16 up): Epic +12 wins ~85-95%, Epic +10
+    | ~25-65%, Rare +15 ~15-30%; a level under it ~95%, two under ~45-90%.
+    | Commons cost plain gear ~25-60% health; a new character wins in its starter kit.
+    */
+    'enemy_curve' => ['hp_base' => 10, 'hp_per_level' => 11, 'hp_quad' => 0, 'atk_base' => 1, 'atk_per_level' => 2.25, 'atk_rarity' => 1, 'def_per_level' => 2, 'tier_weight' => 0.7, 'base_pow' => 2.25],
+    /* Hunt creature stats by rarity (rewards and raid bosses use enemy_rarity_mult). */
+    'hunt_rarity_mult' => [1 => 1.0, 2 => 1.4, 3 => 1.9, 4 => 2.6, 5 => 3.4, 6 => 4.3],
+    /* Levels at which each gear tier starts (matches the gear tiers in ContentSeeder). */
+    'gear_tier_levels' => [1, 5, 10, 15, 20, 27, 35, 44, 54, 65, 77, 90, 105],
 
+    /*
+    | Blows in hunts (raids use the older formula). Damage = (attack x a roll
+    | in variance% + level_add x attacker level) x the level gap, then cut by
+    | defence as a share:
+    |   x K / (K + defence), K = armour_base + armour_per_level x attacker level
+    | so defence always helps but never makes you untouchable. Each level the
+    | attacker is above the defender adds level_gap_pct% (and each level
+    | below takes it off), between gap_min_pct% and gap_max_pct%.
+    */
+    'hunt_combat' => [
+        'variance' => [70, 130],
+        'level_add' => 1,
+        'armour_base' => 10,
+        'armour_per_level' => 5,
+        'level_gap_pct' => 5,
+        'gap_min_pct' => 50,
+        'gap_max_pct' => 150,
+    ],
+
+    /* Multiplier on an enemy's rewards (and raid bosses' hp and attack) by rarity. */
     'enemy_rarity_mult' => [1 => 1.0, 2 => 1.2, 3 => 1.4, 4 => 1.8, 5 => 2.6, 6 => 4.0],
 
     /* Gear effects (summed across equipped items) and their descriptions. */

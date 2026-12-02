@@ -88,6 +88,7 @@ class ContentSeeder extends Seeder
             ];
         };
 
+        // Tier levels must match config(game.gear_tier_levels): hunt creatures are sized to them.
         $tiers = [
             // material, level, [epic weapon, epic shield, epic armour], [legendary weapon, shield, armour]
             ['Bronze', 1, ['Woodsman\'s Cleaver', 'Rootbark Buckler', 'Poacher\'s Jerkin'], ['Greenwood Sickle', 'Heartwood Ward', 'Mantle of the Fringe']],

@@ -397,7 +397,7 @@ class HuntService
                 if ($f->hp <= 0) {
                     continue;
                 }
-                $hit = $this->balance->rollDamage($f, $foe);
+                $hit = $this->balance->rollHuntDamage($f, $foe);
                 $dealt[$i] += min($hit->damage, max(0, $foe->hp)); // overkill doesn't count toward your share
                 $foe->hp -= $hit->damage;
                 $healed = 0;
@@ -424,7 +424,7 @@ class HuntService
             $standing = array_keys(array_filter($team, fn (Combatant $f) => $f->hp > 0));
             $t = count($team) === 1 ? 0 : $standing[$this->balance->rng()->int(0, count($standing) - 1)];
             $target = $team[$t];
-            $back = $this->balance->rollDamage($foe, $target);
+            $back = $this->balance->rollHuntDamage($foe, $target);
             $target->hp -= $back->damage;
             $line[] = $t === 0
                 ? ($back->dodged ? "The {$name} swings and you dodge." : "The {$name} hits you for {$back->damage}.")
