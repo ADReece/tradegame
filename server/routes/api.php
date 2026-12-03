@@ -103,6 +103,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::delete('auctions/{auction}', [V1\AuctionController::class, 'cancel'])->whereNumber('auction')->name('auctions.cancel');
 
         Route::get('exchange', [V1\ExchangeController::class, 'index'])->name('exchange');
+        Route::get('exchange/candles', [V1\ExchangeController::class, 'candles'])->name('exchange.candles');
         Route::post('exchange/orders', [V1\ExchangeController::class, 'store'])->name('exchange.store');
         Route::delete('exchange/orders/{order}', [V1\ExchangeController::class, 'cancel'])->name('exchange.cancel');
 

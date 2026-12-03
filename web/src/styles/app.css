@@ -69,15 +69,6 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .st-accepted { color: var(--r2); } .st-declined, .st-cancelled, .st-expired { color: var(--muted); }
 
 /* Gold exchange */
-.ex-stats { margin-bottom: 14px; }
-.ex-book tr.ask, .ex-book tr.bid { cursor: pointer; }
-.ex-book tr.ask td:first-child { color: var(--danger); } .ex-book tr.bid td:first-child { color: var(--r2); }
-.ex-book .depth { width: 40%; }
-.ex-book .depth span { display: block; height: 8px; border-radius: 4px; }
-.ex-book tr.ask .depth span { background: color-mix(in srgb, var(--danger) 45%, transparent); margin-left: auto; }
-.ex-book tr.bid .depth span { background: color-mix(in srgb, var(--r2) 45%, transparent); }
-.ex-book tr.spread td { text-align: center; }
-.ex-side { margin-bottom: 10px; }
 @media (max-width: 560px) { .trade-swap { grid-template-columns: 1fr; } .trade-swap .arrow { display: none; } }
 
 /* Hunt encounter */
@@ -139,3 +130,95 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .nav-section + .nav-section { margin-top: 10px; }
 .nav-heading { padding: 4px 12px 2px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .bags-head { margin-top: 22px; scroll-margin-top: 70px; }
+
+/* Gold exchange: a live market screen */
+.up { color: var(--ok); } .down { color: var(--danger); }
+.ex-ticker { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 28px; }
+.ex-pair { display: flex; flex-direction: column; gap: 4px; }
+.ex-sym { font-weight: 700; letter-spacing: .04em; display: inline-flex; align-items: center; gap: 6px; }
+.ex-live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.ex-live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.ex-live.on { color: var(--ok); }
+.ex-live.on .dot { background: var(--ok); animation: ex-pulse 2s ease-in-out infinite; }
+@keyframes ex-pulse { 50% { opacity: .35; } }
+.ex-last { display: flex; flex-direction: column; }
+.ex-price { position: relative; font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; border-radius: 6px; padding: 0 4px; margin-left: -4px; }
+.ex-change { font-variant-numeric: tabular-nums; font-weight: 600; }
+.ex-change.up { color: var(--ok); } .ex-change.down { color: var(--danger); } .ex-change.flat { color: var(--muted); }
+.ex-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px 20px; margin: 0; flex: 1; min-width: 260px; }
+.ex-figs dt, .ex-summary dt { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+.ex-figs dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ex-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 300px; align-items: start; }
+.ex-grid > .card { margin: 0; min-width: 0; }
+.ex-chart { grid-column: 1; }
+.ex-book-card { grid-column: 2; grid-row: 1; }
+.ex-ticket { grid-column: 1; grid-row: 2; }
+.ex-tape { grid-column: 2; grid-row: 2; }
+@media (min-width: 1100px) {
+  .ex-grid { grid-template-columns: minmax(0, 1fr) 300px 260px; }
+  .ex-chart { grid-column: 1; grid-row: 1 / span 2; }
+  .ex-book-card { grid-column: 2; grid-row: 1 / span 2; }
+  .ex-ticket { grid-column: 3; grid-row: 1; }
+  .ex-tape { grid-column: 3; grid-row: 2; }
+}
+@media (max-width: 760px) {
+  .ex-grid { grid-template-columns: minmax(0, 1fr); }
+  .ex-chart, .ex-book-card, .ex-ticket, .ex-tape { grid-column: 1; grid-row: auto; }
+  .ex-price { font-size: 1.6rem; }
+}
+.ex-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ex-seg button { background: none; border: 0; color: var(--muted); padding: 4px 10px; font: inherit; font-size: .8rem; cursor: pointer; }
+.ex-seg button + button { border-left: 1px solid var(--line); }
+.ex-seg button.active { background: var(--panel-2); color: var(--text); }
+.pchart { position: relative; width: 100%; overflow: hidden; touch-action: pan-y; }
+.pchart svg { display: block; }
+.pchart-ohlc { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; font-variant-numeric: tabular-nums; color: var(--muted); }
+.pchart-ohlc b { color: var(--text); font-weight: 600; }
+.pchart-ohlc b.up { color: var(--ok); } .pchart-ohlc b.down { color: var(--danger); }
+.pchart-grid line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 4; }
+.pchart-grid text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.pchart-c .wick { stroke-width: 1; }
+.pchart-c.up .wick, .pchart-c.up .body { stroke: var(--ok); fill: var(--ok); }
+.pchart-c.down .wick, .pchart-c.down .body { stroke: var(--danger); fill: var(--danger); }
+.pchart-c.flat .wick, .pchart-c.flat .body { stroke: var(--muted); fill: var(--muted); opacity: .5; }
+.pchart-c .vol { opacity: .28; }
+.pchart-c.up .vol { fill: var(--ok); } .pchart-c.down .vol { fill: var(--danger); } .pchart-c.flat .vol { fill: none; }
+.pchart-c.hot .vol { opacity: .55; }
+.pchart-last line { stroke: var(--accent); stroke-dasharray: 4 3; stroke-width: 1; }
+.pchart-last rect { fill: var(--accent); }
+.pchart-last text { fill: #111; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pchart-cross { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.pchart-empty { padding: 60px 0; text-align: center; }
+.ex-book2, .ex-tape-list { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; font-size: .88rem; }
+.ex-row { position: relative; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; padding: 3px 6px; background: none; border: 0; color: var(--text); font: inherit; text-align: right; width: 100%; }
+.ex-row > span:first-child:not(.depth), .ex-row > .depth + span { text-align: left; }
+.ex-head { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
+button.ex-row { cursor: pointer; }
+button.ex-row:hover { background: var(--panel-2); }
+.ex-row .depth { position: absolute; top: 1px; bottom: 1px; right: 0; border-radius: 3px; pointer-events: none; }
+.ex-row.ask .depth { background: color-mix(in srgb, var(--danger) 16%, transparent); }
+.ex-row.bid .depth { background: color-mix(in srgb, var(--ok) 16%, transparent); }
+.ex-row.ask > span:nth-child(2) { color: var(--danger); }
+.ex-row.bid > span:nth-child(2) { color: var(--ok); }
+.ex-mid { grid-template-columns: auto 1fr; align-items: baseline; margin: 4px 0; padding: 6px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: 1.1rem; font-weight: 700; }
+.ex-mid > span:last-child { text-align: right; font-weight: 400; }
+.ex-tape-list { max-height: 360px; overflow-y: auto; }
+.ex-tape-list .ex-row.buy > span:first-child { color: var(--ok); }
+.ex-tape-list .ex-row.sell > span:first-child { color: var(--danger); }
+.ex-tape-list .ex-row.new { animation: ex-new 1.6s ease-out; }
+@keyframes ex-new { from { background: color-mix(in srgb, var(--accent) 25%, transparent); } to { background: transparent; } }
+.ex-side2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.ex-side2 button { padding: 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--muted); font: inherit; font-weight: 600; cursor: pointer; }
+.ex-side2 button.buy.active { background: color-mix(in srgb, var(--ok) 20%, var(--bg)); border-color: var(--ok); color: var(--ok); }
+.ex-side2 button.sell.active { background: color-mix(in srgb, var(--danger) 20%, var(--bg)); border-color: var(--danger); color: var(--danger); }
+.ex-avail { margin: 0 0 8px; }
+.ex-input { display: flex; gap: 6px; }
+.ex-input input { flex: 1; min-width: 0; }
+.ex-sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.ex-summary { margin: 0 0 10px; display: flex; flex-direction: column; gap: 4px; }
+.ex-summary > div { display: flex; justify-content: space-between; gap: 10px; }
+.ex-summary dd { margin: 0; font-variant-numeric: tabular-nums; }
+.btn.btn-buy { background: var(--ok); color: #0b1f12; }
+.btn.btn-sell { background: var(--danger); color: #fff; }
+.ex-mine { margin-top: 16px; }
+@media (prefers-reduced-motion: reduce) { .ex-live.on .dot, .ex-tape-list .ex-row.new { animation: none; } }

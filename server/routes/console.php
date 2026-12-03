@@ -7,6 +7,7 @@ use App\Services\Game\BotService;
 use App\Services\Game\CharacterService;
 use App\Services\Game\ChatService;
 use App\Services\Game\InsightService;
+use App\Services\Game\MarketService;
 use App\Services\Game\RaidService;
 use App\Services\Game\TradeService;
 use Illuminate\Support\Facades\Schedule;
@@ -21,6 +22,8 @@ Schedule::call(fn (AuctionService $auctions) => $auctions->settle())->everyMinut
 // Raid events, and the world boss respawning an hour after it falls.
 Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('game:raid-events')->withoutOverlapping();
 Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->name('game:trades')->withoutOverlapping();
+// Bots trade gold on the exchange so its price moves.
+Schedule::call(fn (MarketService $market) => $market->tick())->everyMinute()->name('game:market')->withoutOverlapping();
 
 // Hourly: bots act, old chat is pruned.
 Schedule::call(fn (BotService $bots) => $bots->act())->everyTwoMinutes()->name('game:bots')->withoutOverlapping();

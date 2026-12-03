@@ -15,12 +15,23 @@ class ExchangeController extends Controller
     /** The order book, recent prices, and your open orders. */
     public function index(Request $request): JsonResponse
     {
-        $mine = ExchangeOrder::where('character_id', $this->character($request)->id)->where('status', 'open')->latest('id')->get();
+        $c = $this->character($request);
+        $mine = ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->latest('id')->get();
 
         return response()->json($this->exchange->book() + $this->exchange->stats() + [
             'fee_pct' => config('game.exchange.fee_pct'),
+            'max_open_orders' => config('game.exchange.max_open_orders'),
             'my_orders' => $mine->map(fn ($o) => $this->order($o)),
+            'my_trades' => $this->exchange->tradesOf($c),
         ]);
+    }
+
+    /** Price candles for the chart (?interval=5m|15m|1h|4h|1d). */
+    public function candles(Request $request): JsonResponse
+    {
+        $interval = $request->validate(['interval' => ['nullable', 'in:'.implode(',', array_keys(ExchangeService::INTERVALS))]])['interval'] ?? '15m';
+
+        return response()->json(['interval' => $interval, 'seconds' => ExchangeService::INTERVALS[$interval], 'candles' => $this->exchange->candles($interval)]);
     }
 
     /** Place a buy or sell order for gold at a silver price per gold. */

@@ -2,10 +2,12 @@
 
 namespace App\Services\Game;
 
+use App\Events\ExchangeUpdated;
 use App\Game\GameException;
 use App\Models\Character;
 use App\Models\ExchangeFill;
 use App\Models\ExchangeOrder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -15,7 +17,46 @@ use Illuminate\Support\Facades\DB;
  */
 class ExchangeService
 {
+    /** Candle sizes for the price chart, in seconds. */
+    public const INTERVALS = ['5m' => 300, '15m' => 900, '1h' => 3600, '4h' => 14400, '1d' => 86400];
+
+    /** While batching (see quietly()), changes are counted here instead of broadcast one by one. */
+    private ?array $batch = null;
+
     public function __construct(private readonly CharacterService $characters) {}
+
+    /**
+     * Runs $fn with the exchange's live updates held back, then sends one
+     * update for everything it changed (bots trade in bursts).
+     */
+    public function quietly(callable $fn): mixed
+    {
+        $outer = $this->batch === null;
+        $this->batch ??= ['changed' => false, 'trades' => 0];
+        try {
+            return $fn();
+        } finally {
+            if ($outer) {
+                $b = $this->batch;
+                $this->batch = null;
+                if ($b['changed']) {
+                    $this->changed($b['trades']);
+                }
+            }
+        }
+    }
+
+    /** Tells pages showing the exchange that it changed. */
+    private function changed(int $trades): void
+    {
+        if ($this->batch !== null) {
+            $this->batch['changed'] = true;
+            $this->batch['trades'] += $trades;
+
+            return;
+        }
+        event(new ExchangeUpdated(ExchangeFill::latest('id')->value('price'), $trades));
+    }
 
     public static function fee(int $silver): int
     {
@@ -35,7 +76,7 @@ class ExchangeService
             throw new GameException('You have too many open orders. Cancel one first.');
         }
 
-        return DB::transaction(function () use ($c, $side, $price, $quantity) {
+        $result = DB::transaction(function () use ($c, $side, $price, $quantity) {
             // Escrow the placer's side.
             $me = Character::lockForUpdate()->findOrFail($c->id);
             if ($side === 'sell') {
@@ -87,11 +128,14 @@ class ExchangeService
 
             return ['order' => $order->fresh(), 'fills' => $fills];
         });
+        $this->changed(count($result['fills']));
+
+        return $result;
     }
 
     public function cancel(Character $c, ExchangeOrder $order): ExchangeOrder
     {
-        return DB::transaction(function () use ($c, $order) {
+        $cancelled = DB::transaction(function () use ($c, $order) {
             $o = ExchangeOrder::lockForUpdate()->findOrFail($order->id);
             if ($o->character_id !== $c->id) {
                 throw new GameException('That is not your order.');
@@ -106,29 +150,92 @@ class ExchangeService
 
             return $o;
         });
+        $this->changed(0);
+
+        return $cancelled;
     }
 
-    /** Price levels: best 10 bids and asks, with the gold available at each. */
-    public function book(): array
+    /** Price levels: the best bids and asks, with the gold available at each. */
+    public function book(int $depth = 12): array
     {
         $levels = fn (string $side, string $dir) => ExchangeOrder::where('side', $side)->where('status', 'open')
-            ->selectRaw('price, SUM(remaining) AS gold, COUNT(*) AS orders')->groupBy('price')->orderBy('price', $dir)->limit(10)->get()
+            ->selectRaw('price, SUM(remaining) AS gold, COUNT(*) AS orders')->groupBy('price')->orderBy('price', $dir)->limit($depth)->get()
             ->map(fn ($r) => ['price' => (int) $r->price, 'gold' => (int) $r->gold, 'orders' => (int) $r->orders])->all();
 
         return ['bids' => $levels('buy', 'desc'), 'asks' => $levels('sell', 'asc')];
     }
 
+    /** A trade for display. Side is the taker's: the newer of the two orders made it happen. */
+    public static function trade(ExchangeFill $f): array
+    {
+        return ['id' => $f->id, 'price' => (int) $f->price, 'gold' => (int) $f->quantity, 'side' => $f->buy_order_id > $f->sell_order_id ? 'buy' : 'sell', 'at' => $f->created_at?->toIso8601String()];
+    }
+
+    /** The ticker: last price, 24-hour change, range and volume, and the latest trades. */
     public function stats(): array
     {
         $last = ExchangeFill::latest('id')->first();
-        $day = ExchangeFill::where('created_at', '>', now()->subDay());
+        $since = now()->subDay();
+        $day = ExchangeFill::where('created_at', '>', $since);
+        // The price 24 hours ago: the last trade before then, else the first one since.
+        $open = ExchangeFill::where('created_at', '<=', $since)->latest('id')->value('price') ?? (clone $day)->orderBy('id')->value('price');
+        $change = $last && $open ? $last->price - $open : null;
 
         return [
             'last_price' => $last?->price,
+            'last_side' => $last ? self::trade($last)['side'] : null,
+            'open_24h' => $open,
+            'change_24h' => $change,
+            'change_pct_24h' => $change !== null ? round($change * 100 / $open, 2) : null,
             'volume_24h' => (int) (clone $day)->sum('quantity'),
+            'turnover_24h' => (int) (clone $day)->sum(DB::raw('price * quantity')),
+            'trades_24h' => (clone $day)->count(),
             'high_24h' => (clone $day)->max('price'),
             'low_24h' => (clone $day)->min('price'),
-            'recent' => ExchangeFill::latest('id')->limit(15)->get()->map(fn ($f) => ['price' => $f->price, 'gold' => $f->quantity, 'at' => $f->created_at?->toIso8601String()])->all(),
+            'recent' => ExchangeFill::latest('id')->limit(30)->get()->map(fn ($f) => self::trade($f))->all(),
         ];
+    }
+
+    /**
+     * Price candles for the chart: open, high, low, close and volume per
+     * $interval, the newest last. Quiet stretches carry the last price on
+     * with no volume; nothing is shown before the first trade.
+     *
+     * @return list<array{t:int,o:int,h:int,l:int,c:int,v:int}>
+     */
+    public function candles(string $interval, int $count = 96): array
+    {
+        $secs = self::INTERVALS[$interval] ?? self::INTERVALS['15m'];
+        $start = (intdiv(now()->getTimestamp(), $secs) + 1 - $count) * $secs;
+        $from = Carbon::createFromTimestamp($start);
+        $close = ExchangeFill::where('created_at', '<', $from)->latest('id')->value('price');
+        $buckets = [];
+        foreach (ExchangeFill::where('created_at', '>=', $from)->orderBy('id')->get(['price', 'quantity', 'created_at']) as $f) {
+            $i = intdiv($f->created_at->getTimestamp() - $start, $secs);
+            $p = (int) $f->price;
+            $b = $buckets[$i] ?? ['o' => $p, 'h' => $p, 'l' => $p, 'c' => $p, 'v' => 0];
+            $buckets[$i] = ['o' => $b['o'], 'h' => max($b['h'], $p), 'l' => min($b['l'], $p), 'c' => $p, 'v' => $b['v'] + (int) $f->quantity];
+        }
+        $out = [];
+        for ($i = 0; $i < $count; $i++) {
+            if (isset($buckets[$i])) {
+                $close = $buckets[$i]['c'];
+                $out[] = ['t' => $start + $i * $secs] + $buckets[$i];
+            } elseif ($close !== null) {
+                $out[] = ['t' => $start + $i * $secs, 'o' => (int) $close, 'h' => (int) $close, 'l' => (int) $close, 'c' => (int) $close, 'v' => 0];
+            }
+        }
+
+        return $out;
+    }
+
+    /** $c's latest trades, with which side they were on. */
+    public function tradesOf(Character $c, int $limit = 20): array
+    {
+        $mine = ExchangeOrder::where('character_id', $c->id)->select('id');
+        $fills = ExchangeFill::where(fn ($q) => $q->whereIn('buy_order_id', $mine)->orWhereIn('sell_order_id', (clone $mine)))->latest('id')->limit($limit)->get();
+        $buys = ExchangeOrder::where('character_id', $c->id)->whereIn('id', $fills->pluck('buy_order_id'))->pluck('id')->flip();
+
+        return $fills->map(fn ($f) => ['id' => $f->id, 'side' => isset($buys[$f->buy_order_id]) ? 'buy' : 'sell', 'price' => (int) $f->price, 'gold' => (int) $f->quantity, 'fee' => isset($buys[$f->buy_order_id]) ? 0 : (int) $f->fee, 'at' => $f->created_at?->toIso8601String()])->all();
     }
 }
