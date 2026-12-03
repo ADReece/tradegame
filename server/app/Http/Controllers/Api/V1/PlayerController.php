@@ -31,6 +31,7 @@ class PlayerController extends Controller
 
                 return (new PlayerResource($c))->resolve() + ['can_attack' => $reason === null, 'reason' => $reason, 'is_me' => $c->id === $me->id];
             }),
+            'energy_cost' => (int) config('game.energy.pvp'),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
         ]);
     }
@@ -59,6 +60,7 @@ class PlayerController extends Controller
             'shield_until' => $c->isShielded() ? $c->shield_until?->toIso8601String() : null,
             'can_attack' => $why === null,
             'reason' => $why,
+            'energy_cost' => (int) config('game.energy.pvp'),
         ]]);
     }
 

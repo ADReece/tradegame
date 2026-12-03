@@ -57,6 +57,16 @@ class CharacterTest extends TestCase
         $this->assertGreaterThan(10, $res->json('character.hp'));
     }
 
+    public function test_potions_come_first_in_the_bags_health_then_energy(): void
+    {
+        $c = $this->player();
+        foreach (['potion_energy', 'potion_hp', 'potion_energy_greater', 'potion_hp_greater'] as $k) {
+            $this->give($c, $k);
+        }
+        $keys = collect($this->actingAsPlayer($c)->getJson('/api/v1/inventory')->assertOk()->json('items'))->pluck('item.key')->all();
+        $this->assertSame(['potion_hp_greater', 'potion_hp', 'potion_energy_greater', 'potion_energy'], array_slice($keys, 0, 4));
+    }
+
     public function test_potions_restore_their_real_amounts(): void
     {
         $c = $this->player(['energy' => 0]);

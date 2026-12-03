@@ -3,6 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sigil from '../components/Sigil.vue'
 import PlayerName from '../components/PlayerName.vue'
+import EnergyPotions from '../components/EnergyPotions.vue'
 import { get } from '../api/client'
 import { usePlayers } from '../stores/players'
 import { timeAgo, timeUntil } from '../format'
@@ -12,9 +13,15 @@ interface Attack { id: number; attacker: string; defender: string; you_attacked:
 const players = usePlayers()
 const tab = ref<'ranks' | 'log'>('ranks')
 const list = ref<Player[]>([])
+// Energy an attack costs (from the server).
+const cost = ref(30)
 const attacks = ref<Attack[]>([])
 
-const load = async () => (list.value = (await get<{ players: Player[] }>('/players')).players)
+async function load() {
+  const r = await get<{ players: Player[]; energy_cost?: number }>('/players')
+  list.value = r.players
+  if (r.energy_cost) cost.value = r.energy_cost
+}
 const loadLog = async () => (attacks.value = (await get<{ attacks: Attack[] }>('/attacks')).attacks)
 onMounted(load)
 // Ratings change after an attack made from here or from a name menu anywhere.
@@ -22,13 +29,14 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
 </script>
 
 <template>
-  <div class="card-head"><h1>Blood Ranks</h1><span class="pill" title="Attack anyone within 5 levels of you. Someone your level or lower gets 10 seconds to counter.">30 energy per attack · your level or higher</span></div>
+  <div class="card-head"><h1>Blood Ranks</h1><span class="pill" title="Attack anyone within 5 levels of you. Someone your level or lower gets 10 seconds to counter.">{{ cost }} energy per attack · your level or higher</span></div>
   <div class="tabs">
     <a href="#" :class="{ active: tab === 'ranks' }" @click.prevent="tab = 'ranks'"><Icon name="rating" /> Rankings</a>
     <a href="#" :class="{ active: tab === 'log' }" @click.prevent="tab = 'log'; loadLog()"><Icon name="skull" /> Attack log</a>
   </div>
   <div v-if="tab === 'ranks'" class="card table-wrap">
     <p class="muted small">Click a name to see their profile and gear.</p>
+    <EnergyPotions :need="cost" label="Too tired to attack." @drank="load()" />
     <table class="data">
       <tr><th>#</th><th>Player</th><th class="num">Level</th><th class="num">Rating</th><th></th></tr>
       <tr v-for="(p, i) in list" :key="p.id" :class="{ 'my-row': p.is_me }">

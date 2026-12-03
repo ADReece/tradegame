@@ -445,6 +445,7 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .dot-off { background: var(--muted, #777); opacity: .5; }
 .potion-row { margin: 4px 0 10px; }
 .potion-btn .ico { color: var(--danger, #ff4d5e); }
+.potion-energy .ico { color: var(--energy); }
 .token-fresh { border: 1px solid var(--accent); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; }
 .token-value { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; font-size: .8rem; background: var(--panel-2); padding: 6px 8px; border-radius: 6px; }
 

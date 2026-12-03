@@ -7,6 +7,7 @@ import BattleLog from '../components/BattleLog.vue'
 import StatBar from '../components/StatBar.vue'
 import PlayerName from '../components/PlayerName.vue'
 import RaidBossCard from '../components/RaidBossCard.vue'
+import EnergyPotions from '../components/EnergyPotions.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
@@ -178,6 +179,7 @@ onUnmounted(() => {
     </button>
     <span v-if="me && me.hp <= 0" class="muted small" style="margin-left: 10px">You are unconscious. Drink a potion or wait.</span>
     <span v-else-if="me && me.energy < costs.fight" class="muted small" style="margin-left: 10px">You need {{ costs.fight }} energy to fight. Rest or drink an energy potion.</span>
+    <EnergyPotions :need="costs.fight" label="Too tired to fight." :busy="busy" style="margin-top: 10px" />
   </div>
 
   <div v-if="found" :class="['card', 'encounter', 'verdict-' + verdict[1]]">
@@ -220,6 +222,7 @@ onUnmounted(() => {
       </button>
       <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
     </div>
+    <EnergyPotions :need="costs.fight" label="Too tired to fight." :busy="busy" @drank="refresh()" />
     <p v-if="together" class="muted small" style="margin: 8px 0 0">When it falls, everyone who dealt at least a tenth of its health gets full experience and their own loot roll; silver is split by damage dealt.</p>
   </div>
 

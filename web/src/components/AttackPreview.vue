@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import ItemTag from './ItemTag.vue'
+import EnergyPotions from './EnergyPotions.vue'
 import { get } from '../api/client'
 import { useFlash } from '../stores/flash'
 import { n, timeUntil, GEAR_SLOTS, slotLabel } from '../format'
@@ -18,9 +19,10 @@ const flash = useFlash()
 const p = ref<Preview | null>(null)
 const slots: readonly GearSlot[] = GEAR_SLOTS
 
+const load = async () => (p.value = await get<Preview>(`/players/${encodeURIComponent(props.name)}/preview`))
 onMounted(async () => {
   try {
-    p.value = await get<Preview>(`/players/${encodeURIComponent(props.name)}/preview`)
+    await load()
   } catch (e) {
     flash.error(e)
     emit('close')
@@ -104,6 +106,7 @@ const verdict = computed(() => {
           <button class="btn btn-ghost" @click="emit('close')">Not now</button>
           <span v-if="!p.can_attack" class="muted small">{{ p.reason }}</span>
         </div>
+        <EnergyPotions :need="p.energy_cost" label="Too tired to attack." :busy="busy" @drank="load().catch(() => {})" />
         <p v-if="p.can_attack && p.your_shield_until" class="small v-warn" style="margin: 8px 0 0"><Icon name="shield" /> You're shielded for another {{ timeUntil(p.your_shield_until) }}. Attacking ends your shield, so others can attack you again.</p>
       </template>
     </div>
