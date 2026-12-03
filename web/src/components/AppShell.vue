@@ -8,6 +8,7 @@ import WalletAmount from './WalletAmount.vue'
 import ChatDock from './ChatDock.vue'
 import PlayerMenu from './PlayerMenu.vue'
 import AttackAlert from './AttackAlert.vue'
+import DeathOverlay from './DeathOverlay.vue'
 import NotificationBell from './NotificationBell.vue'
 import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
@@ -148,5 +149,6 @@ async function logout() {
     <ChatDock v-if="session.signedIn" />
     <PlayerMenu v-if="session.signedIn" />
     <AttackAlert v-if="session.signedIn" />
+    <DeathOverlay v-if="session.signedIn" />
   </div>
 </template>
