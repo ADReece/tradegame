@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\Game\TradeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /**
  * Direct trades between players: one player offers items and/or silver for
@@ -43,7 +44,7 @@ class TradeController extends Controller
         return response()->json(['player' => $c->name(), 'items' => InventoryItemResource::collection($rows)]);
     }
 
-    /** Make an offer. give/want: [{item_id, plus?, quantity}], plus give_silver/want_silver. */
+    /** Make an offer. give/want: [{item_id, plus?, pet_level?, pet_xp?, suffix?, quantity}], plus give_silver/want_silver. */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -54,12 +55,14 @@ class TradeController extends Controller
             'give.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'give.*.pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'give.*.pet_xp' => ['sometimes', 'integer', 'min:0'],
+            'give.*.suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
             'want' => ['array', 'max:'.config('game.trades.max_lines')],
             'want.*.item_id' => ['required', 'integer', 'exists:items,id'],
             'want.*.quantity' => ['required', 'integer', 'min:1', 'max:9999'],
             'want.*.plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'want.*.pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'want.*.pet_xp' => ['sometimes', 'integer', 'min:0'],
+            'want.*.suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
             'give_silver' => ['integer', 'min:0'],
             'want_silver' => ['integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:200'],
@@ -67,8 +70,8 @@ class TradeController extends Controller
         $sum = function (array $lines) {
             $out = [];
             foreach ($lines as $l) {
-                // The same item at different + levels (or pet levels) is a separate line.
-                $k = $l['item_id'].':'.(int) ($l['plus'] ?? 0).':'.(int) ($l['pet_level'] ?? 1).':'.(int) ($l['pet_xp'] ?? 0);
+                // The same item at different + levels (or pet levels, or suffixes) is a separate line.
+                $k = $l['item_id'].':'.(int) ($l['plus'] ?? 0).':'.(int) ($l['pet_level'] ?? 1).':'.(int) ($l['pet_xp'] ?? 0).':'.($l['suffix'] ?? '');
                 $out[$k] = ($out[$k] ?? 0) + $l['quantity'];
             }
 

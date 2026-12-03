@@ -20,12 +20,12 @@ export function esc(s: string): string {
 export function itemLine(item: any, quantity?: number, extra = ''): string {
   const q = quantity && quantity > 1 ? ` ×${quantity}` : ''
   const stats = [item.atk && `+${item.atk} atk`, item.def && `+${item.def} def`, item.hp && `+${item.hp} hp`].filter(Boolean).join(', ')
-  return `${SLOT_EMOJI[item.slot] ?? '•'} **${esc(item.name)}${item.plus ? ` +${item.plus}` : ''}**${q} · ${item.rarity ? item.rarity_name + ' ' : ''}${item.slot_name}${stats ? ` · ${stats}` : ''}${extra}`
+  return `${SLOT_EMOJI[item.slot] ?? '•'} **${esc(item.display_name ?? item.name)}${item.plus ? ` +${item.plus}` : ''}**${q} · ${item.rarity ? item.rarity_name + ' ' : ''}${item.slot_name}${stats ? ` · ${stats}` : ''}${extra}`
 }
 
 export function characterEmbed(c: any): EmbedBuilder {
   const gear = Object.entries(c.gear as Record<string, any>)
-    .map(([slot, it]) => `${slot === 'trinket2' ? 'Trinket 2' : slot[0].toUpperCase() + slot.slice(1)}: ${it ? `**${esc(it.name)}${it.plus ? ` +${it.plus}` : ''}**` : '_empty_'}`)
+    .map(([slot, it]) => `${slot === 'trinket2' ? 'Trinket 2' : slot[0].toUpperCase() + slot.slice(1)}: ${it ? `**${esc(it.display_name ?? it.name)}${it.plus ? ` +${it.plus}` : ''}**` : '_empty_'}`)
     .join('\n')
   return new EmbedBuilder()
     .setTitle(`${c.name} · level ${c.level}`)

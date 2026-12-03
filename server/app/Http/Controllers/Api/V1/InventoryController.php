@@ -31,7 +31,7 @@ class InventoryController extends Controller
 
                 return $heal > 0
                     ? sprintf('0-%03d-%s', 999 - $heal, $r->item->name)
-                    : sprintf('1-%02d-%d-%05d-%s-%02d-%02d-%06d', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name, 99 - $r->plus, 99 - $r->pet_level, 999999 - $r->pet_xp);
+                    : sprintf('1-%02d-%d-%05d-%s-%02d-%02d-%06d', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name, 99 - $r->plus, 99 - $r->pet_level, 999999 - $r->pet_xp).'-'.$r->suffix;
             })->values();
 
         return response()->json(['items' => InventoryItemResource::collection($rows)]);
@@ -40,11 +40,11 @@ class InventoryController extends Controller
     /** Use an item: wear gear or drink a potion. */
     public function use(Request $request, Item $item): JsonResponse
     {
-        // plus (and for pets pet_level/pet_xp): which copy (default: the best one). slot: trinket or trinket2, for trinkets.
+        // plus, suffix (and for pets pet_level/pet_xp): which copy (default: the best one). slot: trinket or trinket2, for trinkets.
         $data = $request->validate($this->copyRules() + ['slot' => ['sometimes', Rule::in(['trinket', 'trinket2'])]]);
         $log = new BattleLog;
         $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->use($c, $item, $log, isset($data['plus']) ? (int) $data['plus'] : null, $data['slot'] ?? null,
-            isset($data['pet_level']) ? (int) $data['pet_level'] : null, isset($data['pet_level']) ? (int) ($data['pet_xp'] ?? 0) : null));
+            isset($data['pet_level']) ? (int) $data['pet_level'] : null, isset($data['pet_level']) ? (int) ($data['pet_xp'] ?? 0) : null, $this->suffix($data)));
 
         return $this->result($request, [], $log);
     }
@@ -63,15 +63,22 @@ class InventoryController extends Controller
     public function salvage(Request $request, Item $item): JsonResponse
     {
         $data = $request->validate(['quantity' => ['sometimes', 'integer', 'min:1', 'max:999']] + $this->copyRules());
-        $dust = $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->salvage($c, $item, $data['quantity'] ?? 1, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0)));
+        $dust = $this->characters->locked($this->character($request), fn (Character $c) => $this->inventory->salvage($c, $item, $data['quantity'] ?? 1, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0), $this->suffix($data) ?? ''));
 
         return $this->result($request, ['dust' => $dust]);
     }
 
-    /** Which copy of an item: its + level, and for pets its pet level and experience. */
+    /** The suffix asked for: null when not sent (any copy), '' for a plain copy. */
+    private function suffix(array $data): ?string
+    {
+        return array_key_exists('suffix', $data) ? (string) $data['suffix'] : null;
+    }
+
+    /** Which copy of an item: its + level and reforged suffix, and for pets its pet level and experience. */
     private function copyRules(): array
     {
         return [
+            'suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'pet_xp' => ['sometimes', 'integer', 'min:0'],

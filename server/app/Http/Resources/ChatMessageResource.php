@@ -40,7 +40,7 @@ class ChatMessageResource extends JsonResource
         $out = [];
         foreach ($this->links ?? [] as $l) {
             $row = match ($l['type'] ?? null) {
-                'item' => ($item = Item::find($l['id'])) ? ['item' => (new ItemResource($item->withPlus((int) ($l['plus'] ?? 0))->withPet((int) ($l['pet_level'] ?? 1), (int) ($l['pet_xp'] ?? 0))))->resolve($request)] : null,
+                'item' => ($item = Item::find($l['id'])) ? ['item' => (new ItemResource($item->copyFrom((object) $l)))->resolve($request)] : null,
                 'enemy' => ($enemy = Enemy::find($l['id'])) ? ['enemy' => (new EnemyResource($enemy))->resolve($request)] : null,
                 'player' => ($u = User::with('character')->find($l['id'])) ? ['player' => ['name' => $u->name, 'level' => $u->character?->level, 'is_bot' => (bool) $u->is_bot]] : null,
                 default => null,

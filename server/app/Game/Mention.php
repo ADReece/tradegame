@@ -10,7 +10,7 @@ use Stringable;
 
 /**
  * Something a game message names: an item (exactly the copy meant, with its
- * upgrade and pet level), a creature or a player. Use it in the text like a
+ * upgrade, pet level and reforged suffix), a creature or a player. Use it in the text like a
  * string and pass it to ChatService, and the client shows that bit of text as
  * a link with a tooltip:
  *
@@ -25,9 +25,9 @@ final class Mention implements Stringable
     public static function item(Item $item): self
     {
         $pet = $item->isPet() ? $item->petLevel : 1;
-        $text = $item->name.($item->plus ? " +{$item->plus}" : '').($pet > 1 ? " Lv {$pet}" : '');
+        $text = $item->displayName().($item->plus ? " +{$item->plus}" : '').($pet > 1 ? " Lv {$pet}" : '');
 
-        return new self('item', $text, ['id' => $item->id, 'plus' => (int) $item->plus, 'pet_level' => $pet, 'pet_xp' => $item->isPet() ? (int) $item->petXp : 0]);
+        return new self('item', $text, ['id' => $item->id, 'plus' => (int) $item->plus, 'pet_level' => $pet, 'pet_xp' => $item->isPet() ? (int) $item->petXp : 0, 'suffix' => $item->suffix]);
     }
 
     public static function enemy(Enemy $enemy): self

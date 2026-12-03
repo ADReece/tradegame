@@ -45,6 +45,8 @@ class AuctionController extends Controller
                 'lowest_buyout' => (int) $g->lowest_buyout,
                 'plus' => ['min' => (int) $g->plus_min, 'max' => (int) $g->plus_max],
                 'pet_level' => ['min' => (int) $g->pet_min, 'max' => (int) $g->pet_max],
+                // How many of the listings carry a reforged suffix.
+                'reforged' => (int) $g->reforged,
                 'ends_first' => \Illuminate\Support\Carbon::parse($g->ends_first)->toIso8601String(),
             ])->values(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
@@ -105,12 +107,13 @@ class AuctionController extends Controller
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'pet_xp' => ['sometimes', 'integer', 'min:0'],
+            'suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
             'quantity' => ['required', 'integer', 'min:1'],
             'starting_bid' => ['required', 'integer', 'min:1'],
             'buyout' => ['required', 'integer', 'min:2'],
             'hours' => ['required', 'integer', Rule::in(config('game.auction.durations'))],
         ]);
-        $a = $this->auctions->post($this->character($request), Item::findOrFail($data['item_id']), $data['quantity'], $data['starting_bid'], $data['buyout'], $data['hours'], (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0));
+        $a = $this->auctions->post($this->character($request), Item::findOrFail($data['item_id']), $data['quantity'], $data['starting_bid'], $data['buyout'], $data['hours'], (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0), (string) ($data['suffix'] ?? ''));
 
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))], status: 201);
     }

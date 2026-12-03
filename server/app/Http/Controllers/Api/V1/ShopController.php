@@ -53,9 +53,10 @@ class ShopController extends Controller
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'pet_xp' => ['sometimes', 'integer', 'min:0'],
+            'suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
         ]);
         $opt = fn (string $k) => isset($data[$k]) ? (int) $data[$k] : null;
-        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1), $opt('plus'), $opt('pet_level'), $opt('pet_xp'));
+        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1), $opt('plus'), $opt('pet_level'), $opt('pet_xp'), array_key_exists('suffix', $data) ? (string) $data['suffix'] : null);
 
         return $this->result($request, ['sold' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_earned' => $r['silver_earned']]]);
     }

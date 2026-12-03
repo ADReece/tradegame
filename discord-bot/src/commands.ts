@@ -388,11 +388,16 @@ export const commands: Command[] = [
         : o.player ? (await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(String(o.player))}/tradeable`)).items : []
       return filterItems(rows, typed, (i) => i.slot !== 8)
         .filter((r: any) => r.tradeable > 0)
-        .map(({ item, tradeable, plus, pet_level, pet_xp }: any) => choice(`${item.name}${plus ? ` +${plus}` : ''}${(pet_level ?? 1) > 1 ? ` Lv ${pet_level}` : ''} ×${tradeable}`, `${item.id}:${plus ?? 0}:${pet_level ?? 1}:${pet_xp ?? 0}`))
+        .map(({ item, tradeable, plus, pet_level, pet_xp, suffix }: any) => choice(`${item.display_name ?? item.name}${plus ? ` +${plus}` : ''}${(pet_level ?? 1) > 1 ? ` Lv ${pet_level}` : ''} ×${tradeable}`, `${item.id}:${plus ?? 0}:${pet_level ?? 1}:${pet_xp ?? 0}:${suffix ?? ''}`))
     },
     run: async (ctx, o) => {
-      // Values are "itemId:plus:petLevel:petXp" (older ones may send fewer parts).
-      const line = (v: unknown, q: unknown) => { if (!v) return []; const [id, plus, lvl, xp] = String(v).split(':').map(Number); return [{ item_id: id, plus: plus || 0, pet_level: lvl || 1, pet_xp: xp || 0, quantity: Number(q ?? 1) }] }
+      // Values are "itemId:plus:petLevel:petXp:suffix" (older ones may send fewer parts).
+      const line = (v: unknown, q: unknown) => {
+        if (!v) return []
+        const parts = String(v).split(':')
+        const [id, plus, lvl, xp] = parts.slice(0, 4).map(Number)
+        return [{ item_id: id, plus: plus || 0, pet_level: lvl || 1, pet_xp: xp || 0, ...(parts[4] ? { suffix: parts[4] } : {}), quantity: Number(q ?? 1) }]
+      }
       const r = await ctx.api.call(ctx.discordId, 'POST', '/trades', {
         to: o.player, give: line(o.give, o.give_quantity), want: line(o.want, o.want_quantity),
         give_silver: o.give_silver ?? 0, want_silver: o.want_silver ?? 0, note: o.note ?? null,

@@ -15,9 +15,11 @@ class InventoryItemResource extends JsonResource
             'plus' => (int) $this->plus,
             'pet_level' => (int) $this->pet_level,
             'pet_xp' => (int) $this->pet_xp,
+            // Reforged suffix key ('' for none): send it back to name this copy.
+            'suffix' => (string) $this->suffix,
             'bound' => (int) $this->bound_quantity,
             'tradeable' => $this->quantity - (int) $this->bound_quantity,
-            'item' => new ItemResource($this->item->withPlus((int) $this->plus)->withPet((int) $this->pet_level, (int) $this->pet_xp)),
+            'item' => new ItemResource($this->item->copyFrom($this)),
         ];
     }
 }

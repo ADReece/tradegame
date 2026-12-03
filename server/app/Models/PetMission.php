@@ -27,7 +27,7 @@ class PetMission extends Model
     /** The pet as it was sent. */
     public function pet(): Item
     {
-        return $this->item->withPlus((int) $this->plus)->withPet((int) $this->pet_level, (int) $this->pet_xp);
+        return $this->item->copyFrom($this);
     }
 
     public function isBack(): bool

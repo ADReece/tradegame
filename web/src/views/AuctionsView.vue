@@ -51,10 +51,11 @@ async function loadDetail() {
 function open(g: AuctionGroup) { showing.value = g.item.id; detail.value = null; syncUrl(); loadDetail(); window.scrollTo({ top: 0 }) }
 function back() { showing.value = 0; detail.value = null; syncUrl(); search() }
 const cheapest = computed(() => detail.value?.listings.find((a) => !a.is_mine) ?? null)
-// "+0 to +3", "Lv 2–9": what range of copies an item row covers.
+// "+0 to +3", "2 reforged", "Lv 2–9": what range of copies an item row covers.
 function variants(g: AuctionGroup): string {
   const parts: string[] = []
   if (g.plus.max > 0) parts.push(g.plus.min === g.plus.max ? `+${g.plus.max}` : `+${g.plus.min} to +${g.plus.max}`)
+  if (g.reforged) parts.push(`${g.reforged} reforged`)
   if (g.item.slot === 4 && g.pet_level.max > 1) parts.push(g.pet_level.min === g.pet_level.max ? `Lv ${g.pet_level.max}` : `Lv ${g.pet_level.min}–${g.pet_level.max}`)
   return parts.join(' · ')
 }
@@ -72,10 +73,10 @@ async function bid() {
 
 // Sell
 const inventory = ref<InventoryRow[]>([])
-const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), pet_level: Number(route.query.pet_level ?? 1), pet_xp: Number(route.query.pet_xp ?? 0), quantity: 1, hours: 24 })
+const sell = reactive({ item_id: Number(route.query.item ?? 0), plus: Number(route.query.plus ?? 0), pet_level: Number(route.query.pet_level ?? 1), pet_xp: Number(route.query.pet_xp ?? 0), suffix: (route.query.suffix as string | undefined) || null, quantity: 1, hours: 24 })
 // The select picks a bag row: an item at one upgrade level.
 const sellRow = computed({
-  get: () => (sell.item_id ? copyKey({ id: sell.item_id, plus: sell.plus, pet_level: sell.pet_level, pet_xp: sell.pet_xp }) : ''),
+  get: () => (sell.item_id ? copyKey({ id: sell.item_id, plus: sell.plus, pet_level: sell.pet_level, pet_xp: sell.pet_xp, suffix: sell.suffix }) : ''),
   set: (k: string) => { Object.assign(sell, parseCopyKey(k)) },
 })
 // Only what can actually be sold: no keys, no bound starter-pack copies.

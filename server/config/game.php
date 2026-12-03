@@ -163,6 +163,70 @@ return [
         'announce_from' => 10,
     ],
 
+    /*
+    | Reforging (in the workshop): roll a random suffix onto a weapon, shield
+    | or armour copy, e.g. "Iron Sword of the Bear". Reforging again replaces
+    | it. A roll first picks the suffix's rarity by `odds` (%), then one suffix
+    | of that rarity at random. Suffixes do not bind an item.
+    |
+    | Flat stats: each `stats` weight gives
+    |   max(1, round(weight x item level x stat_power[suffix rarity]))
+    | so a suffix keeps pace with the gear it sits on (gear gives about 1.2
+    | attack, 0.9 defence or 3 HP per level at Common). Effects are flat and
+    | added to the item's own before the per-item effect_caps.
+    |
+    | Cost, in silver and dust (dust comes from salvaging, so spare drops feed
+    | your best piece):
+    |   silver = silver_per_level x (item level + silver_level_add) x silver_rarity_mult[item rarity]
+    |   dust   = dust[item rarity]
+    */
+    'reforge' => [
+        'slots' => [1, 2, 3], // Slot::Weapon, Shield, Armour
+        'odds' => [1 => 50, 2 => 27, 3 => 14, 4 => 6.5, 5 => 2, 6 => 0.5],
+        'stat_power' => [1 => 0.10, 2 => 0.15, 3 => 0.22, 4 => 0.30, 5 => 0.40, 6 => 0.55],
+        'silver_per_level' => 25,
+        'silver_level_add' => 4,
+        'silver_rarity_mult' => [1 => 1, 2 => 1.5, 3 => 2.5, 4 => 4, 5 => 7, 6 => 12],
+        'dust' => [1 => 2, 2 => 5, 3 => 15, 4 => 40, 5 => 120, 6 => 350],
+        // Rolling a suffix of this rarity or higher is announced in world chat.
+        'announce_from' => 5,
+        'suffixes' => [
+            // Common
+            'bear' => ['name' => 'of the Bear', 'rarity' => 1, 'stats' => ['hp' => 3]],
+            'boar' => ['name' => 'of the Boar', 'rarity' => 1, 'stats' => ['atk' => 1]],
+            'tortoise' => ['name' => 'of the Tortoise', 'rarity' => 1, 'stats' => ['def' => 1]],
+            'magpie' => ['name' => 'of the Magpie', 'rarity' => 1, 'effects' => ['silver_pct' => 2]],
+            'owl' => ['name' => 'of the Owl', 'rarity' => 1, 'effects' => ['xp_pct' => 1]],
+            'hare' => ['name' => 'of the Hare', 'rarity' => 1, 'effects' => ['dodge_pct' => 1]],
+            // Uncommon
+            'wolf' => ['name' => 'of the Wolf', 'rarity' => 2, 'stats' => ['atk' => 1], 'effects' => ['crit_pct' => 1]],
+            'ox' => ['name' => 'of the Ox', 'rarity' => 2, 'stats' => ['def' => 0.7, 'hp' => 2]],
+            'leech' => ['name' => 'of the Leech', 'rarity' => 2, 'stats' => ['hp' => 1], 'effects' => ['lifesteal_pct' => 1]],
+            'hedgehog' => ['name' => 'of the Hedgehog', 'rarity' => 2, 'stats' => ['def' => 0.5], 'effects' => ['thorns_pct' => 3]],
+            'fortune' => ['name' => 'of Fortune', 'rarity' => 2, 'effects' => ['loot_pct' => 3, 'silver_pct' => 2]],
+            // Rare
+            'falcon' => ['name' => 'of the Falcon', 'rarity' => 3, 'stats' => ['atk' => 0.8], 'effects' => ['crit_pct' => 2]],
+            'bastion' => ['name' => 'of the Bastion', 'rarity' => 3, 'stats' => ['def' => 1, 'hp' => 2]],
+            'mender' => ['name' => 'of the Mender', 'rarity' => 3, 'stats' => ['hp' => 2], 'effects' => ['hp_regen_pct' => 2]],
+            'scholar' => ['name' => 'of the Scholar', 'rarity' => 3, 'effects' => ['xp_pct' => 3]],
+            'brigand' => ['name' => 'of the Brigand', 'rarity' => 3, 'effects' => ['pillage_pct' => 4, 'silver_pct' => 3]],
+            // Epic
+            'lion' => ['name' => 'of the Lion', 'rarity' => 4, 'stats' => ['atk' => 1, 'def' => 0.5, 'hp' => 1.5]],
+            'viper' => ['name' => 'of the Viper', 'rarity' => 4, 'effects' => ['crit_pct' => 3, 'dodge_pct' => 2]],
+            'vampire' => ['name' => 'of the Vampire', 'rarity' => 4, 'stats' => ['atk' => 0.5], 'effects' => ['lifesteal_pct' => 3]],
+            'sentinel' => ['name' => 'of the Sentinel', 'rarity' => 4, 'stats' => ['def' => 1], 'effects' => ['pvp_def_pct' => 5]],
+            // Legendary
+            'dragon' => ['name' => 'of the Dragon', 'rarity' => 5, 'stats' => ['atk' => 1, 'hp' => 2], 'effects' => ['crit_pct' => 3]],
+            'phoenix' => ['name' => 'of the Phoenix', 'rarity' => 5, 'stats' => ['hp' => 3], 'effects' => ['hp_regen_pct' => 4, 'lifesteal_pct' => 2]],
+            'titan' => ['name' => 'of the Titan', 'rarity' => 5, 'stats' => ['def' => 1.2, 'hp' => 2], 'effects' => ['thorns_pct' => 5]],
+            'plenty' => ['name' => 'of Plenty', 'rarity' => 5, 'effects' => ['silver_pct' => 8, 'loot_pct' => 5, 'crate_pct' => 3]],
+            // Mythic
+            'void' => ['name' => 'of the Void', 'rarity' => 6, 'stats' => ['atk' => 1.2], 'effects' => ['crit_pct' => 5, 'lifesteal_pct' => 3]],
+            'eternity' => ['name' => 'of Eternity', 'rarity' => 6, 'stats' => ['atk' => 0.8, 'def' => 0.8, 'hp' => 2.5], 'effects' => ['dodge_pct' => 3]],
+            'storm' => ['name' => 'of the Storm', 'rarity' => 6, 'stats' => ['atk' => 1], 'effects' => ['crit_pct' => 4, 'dodge_pct' => 4]],
+        ],
+    ],
+
     // Parties: when one member wins a hunt, every other member gets a share of
     // the experience and silver it earned: offline members (nothing done in the
     // last online_minutes) get the bigger share; online members get less but

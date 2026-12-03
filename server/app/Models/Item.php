@@ -19,6 +19,9 @@ class Item extends Model
 
     public int $petXp = 0;
 
+    /** Reforged suffix of this copy (a key into config game.reforge.suffixes, '' for none). Not a column: set by withSuffix(). */
+    public string $suffix = '';
+
     /** This item as a copy upgraded to +$plus. */
     public function withPlus(int $plus): static
     {
@@ -36,6 +39,85 @@ class Item extends Model
         $copy->petXp = $this->isPet() ? max(0, $xp) : 0;
 
         return $copy;
+    }
+
+    /** This item as a copy carrying the reforged $suffix ('' for none; unknown keys are dropped). */
+    public function withSuffix(?string $suffix): static
+    {
+        $copy = clone $this;
+        $copy->suffix = self::knownSuffix($suffix) ? $suffix : '';
+
+        return $copy;
+    }
+
+    /** Is $key a suffix in config game.reforge.suffixes? */
+    public static function knownSuffix(?string $key): bool
+    {
+        return $key !== null && preg_match('/^[a-z_]{1,32}$/', $key) === 1 && config("game.reforge.suffixes.$key") !== null;
+    }
+
+    /** This item as the copy described by an inventory, worn, auction or trade row (its plus, pet level and suffix). */
+    public function copyFrom(object $row): static
+    {
+        return $this->withPlus((int) ($row->plus ?? 0))->withPet((int) ($row->pet_level ?? 1), (int) ($row->pet_xp ?? 0))->withSuffix((string) ($row->suffix ?? ''));
+    }
+
+    /** @return array{key:string, name:string, rarity:int, stats?:array, effects?:array}|null this copy's suffix definition */
+    public function suffixDef(): ?array
+    {
+        return $this->suffix !== '' && ($def = config("game.reforge.suffixes.{$this->suffix}")) ? ['key' => $this->suffix] + $def : null;
+    }
+
+    /** The name with its suffix, e.g. "Iron Sword of the Bear". */
+    public function displayName(): string
+    {
+        return trim($this->name.' '.($this->suffixDef()['name'] ?? ''));
+    }
+
+    /** Can this item carry a reforged suffix? Weapons, shields and armour only. */
+    public function isReforgeable(): bool
+    {
+        return in_array((int) $this->slot, config('game.reforge.slots'), true);
+    }
+
+    /** The flat bonus this copy's suffix adds to a stat (atk, def, hp), scaled by item level and suffix rarity. */
+    public function suffixStat(string $stat): int
+    {
+        $def = $this->suffixDef();
+        $weight = (float) ($def['stats'][$stat] ?? 0);
+        if ($weight <= 0) {
+            return 0;
+        }
+
+        return max(1, (int) round($weight * max(1, (int) $this->level_req) * config('game.reforge.stat_power')[$def['rarity']]));
+    }
+
+    /** @return array<string,int> effects this copy's suffix adds */
+    public function suffixEffects(): array
+    {
+        return array_map('intval', array_intersect_key($this->suffixDef()['effects'] ?? [], config('game.effects')));
+    }
+
+    /**
+     * This copy's suffix for display: name, rarity, and the bonuses it adds
+     * on this item (already included in stat() and gearEffects()).
+     */
+    public function suffixInfo(): ?array
+    {
+        if (! $def = $this->suffixDef()) {
+            return null;
+        }
+        $stats = array_filter(['atk' => $this->suffixStat('atk'), 'def' => $this->suffixStat('def'), 'hp' => $this->suffixStat('hp')]);
+        $labels = ['atk' => 'attack', 'def' => 'defence', 'hp' => 'HP'];
+        $lines = array_map(fn ($k, $v) => "+$v {$labels[$k]}", array_keys($stats), $stats);
+        foreach ($this->suffixEffects() as $k => $v) {
+            $lines[] = sprintf(config("game.effects.$k"), $v);
+        }
+
+        return [
+            'key' => $def['key'], 'name' => $def['name'], 'rarity' => $def['rarity'], 'rarity_name' => Rarity::from($def['rarity'])->label(),
+            'stats' => (object) $stats, 'effects' => (object) $this->suffixEffects(), 'lines' => $lines,
+        ];
     }
 
     public function isPet(): bool
@@ -62,12 +144,15 @@ class Item extends Model
         return (int) round($power * $part / $shape * ($stat === 'hp' ? 4 : 1));
     }
 
-    /** A stat (atk, def, hp) including the upgrade bonus (a share of the base per +, at least 1 per +); pets by their level. */
+    /**
+     * A stat (atk, def, hp) including the upgrade bonus (a share of the base
+     * per +, at least 1 per +) and any reforged suffix; pets by their level.
+     */
     public function stat(string $stat): int
     {
         $base = $this->isPet() ? $this->petStat($stat) : (int) $this->{$stat};
 
-        return self::upgraded($base, $this->plus, config('game.workshop.stat_pct'));
+        return self::upgraded($base, $this->plus, config('game.workshop.stat_pct')) + $this->suffixStat($stat);
     }
 
     public static function upgraded(int $base, int $plus, int $pct): int
@@ -105,6 +190,10 @@ class Item extends Model
         // Upgrades strengthen bonus effects a little too, up to each effect's cap.
         if ($this->plus > 0) {
             $fx = array_map(fn (int $v) => $v > 0 ? (int) round($v * (1 + config('game.workshop.effect_pct') * $this->plus / 100)) : $v, $fx);
+        }
+        // A reforged suffix adds its own, still within the item's caps.
+        foreach ($this->suffixEffects() as $k => $v) {
+            $fx[$k] = ($fx[$k] ?? 0) + $v;
         }
         foreach (config('game.effect_caps') as $k => $cap) {
             if (isset($fx[$k])) {
