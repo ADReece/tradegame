@@ -100,6 +100,9 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .attack-alert { margin: 0; padding: 10px 12px; border-left: 3px solid var(--danger); box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .attack-alert.aa-won { border-left-color: var(--r2); }
 .attack-alert.aa-draw { border-left-color: var(--accent); }
+.attack-alert.aa-incoming { animation: aa-pulse 1s ease-in-out infinite alternate; }
+@keyframes aa-pulse { from { box-shadow: 0 10px 30px rgba(0, 0, 0, .45); } to { box-shadow: 0 0 0 2px var(--danger), 0 10px 30px rgba(0, 0, 0, .45); } }
+@media (prefers-reduced-motion: reduce) { .attack-alert.aa-incoming { animation: none; box-shadow: 0 0 0 2px var(--danger); } }
 .aa-head { display: flex; align-items: center; gap: 6px; }
 .aa-head .chat-close { margin-left: auto; }
 .attack-alert .row { gap: 8px; align-items: center; flex-wrap: wrap; }

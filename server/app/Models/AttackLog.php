@@ -13,13 +13,7 @@ class AttackLog extends Model
 
     protected function casts(): array
     {
-        return ['revenge_until' => 'datetime', 'revenged_at' => 'datetime'];
-    }
-
-    /** Can the defender still strike back for this attack? */
-    public function revengeOpen(): bool
-    {
-        return $this->revenged_at === null && $this->revenge_until?->isFuture() === true;
+        return ['revenge_until' => 'datetime', 'revenged_at' => 'datetime', 'countered' => 'boolean'];
     }
 
     public function attacker(): BelongsTo

@@ -6,7 +6,6 @@ use App\Enums\Slot;
 use App\Enums\UseAction;
 use App\Game\BattleLog;
 use App\Game\GameException;
-use App\Models\AttackLog;
 use App\Models\Auction;
 use App\Models\Character;
 use App\Models\EquippedItem;
@@ -26,8 +25,8 @@ use Illuminate\Support\Str;
  * for, wear upgrades, upgrade gear and pets in the workshop with spare gold,
  * sell what they don't need (merchant or auction house), buy upgrades at
  * auction, train, restock potions, trade gold, accept party invites, and pick
- * a fight: revenge first, otherwise someone at or a little above their level
- * they can probably beat, preferring real players. Tunable in config('game.bots').
+ * a fight with someone within a few levels of them
+ * they can probably beat (and counter attacks when they can), preferring real players. Tunable in config('game.bots').
  */
 class BotService
 {
@@ -128,10 +127,7 @@ class BotService
     {
         $count ??= config('game.bots.per_tick');
         $isBot = fn ($q) => $q->where('is_bot', true)->where('name', '<>', 'discord-bot');
-        // Bots with a score to settle go first, then a random handful.
-        $wronged = AttackLog::whereNull('revenged_at')->where('revenge_until', '>', now())
-            ->whereIn('defender_id', Character::whereHas('user', $isBot)->select('id'))->distinct()->limit($count)->pluck('defender_id');
-        $ids = $wronged->merge(Character::whereHas('user', $isBot)->whereNotIn('id', $wronged)->inRandomOrder()->limit(max(0, $count - $wronged->count()))->pluck('id'));
+        $ids = Character::whereHas('user', $isBot)->inRandomOrder()->limit($count)->pluck('id');
         foreach ($ids as $id) {
             try {
                 $did = $this->turn(Character::findOrFail($id));
@@ -462,11 +458,6 @@ class BotService
         return $prices->isEmpty() ? (int) config('game.bots.gold_price') : (int) $prices[intdiv($prices->count(), 2)];
     }
 
-    /**
-     * Picks a fight: revenge on whoever attacked it first; otherwise someone
-     * at or up to five levels above it, preferring real players, whom it
-     * has a fair chance of beating.
-     */
     /** A player (or bot) invited this bot to their party: it joins if it isn't in one. */
     private function acceptInvite(Character $bot): bool
     {
@@ -625,20 +616,18 @@ class BotService
         return true;
     }
 
+    /**
+     * Picks a fight with someone within level_range levels of it, preferring
+     * real players, whom it has a fair chance of beating.
+     */
     private function fight(Character $bot): bool
     {
         $cfg = config('game.bots');
         $c = $bot->fresh();
-        $revenge = AttackLog::where('defender_id', $c->id)->whereNull('revenged_at')->where('revenge_until', '>', now())->latest('id')->first();
-        if ($revenge && ($target = Character::find($revenge->attacker_id)) && $this->pvp->cannotAttack($c, $target) === null) {
-            $this->pvp->attack($c, $target);
-
-            return true;
-        }
         if (random_int(1, 100) > $cfg['attack_pct']) {
             return false;
         }
-        $near = Character::with('user')->whereKeyNot($c->id)->whereBetween('level', [$c->level, $c->level + 5])
+        $near = Character::with('user')->whereKeyNot($c->id)->whereBetween('level', [$c->level - config('game.pvp.level_range'), $c->level + config('game.pvp.level_range')])
             ->where(fn ($q) => $q->whereNull('shield_until')->orWhere('shield_until', '<', now()))->inRandomOrder()->limit(30)->get();
         $players = $near->filter(fn (Character $t) => ! $t->user->is_bot);
         $pool = $players->isNotEmpty() && random_int(1, 100) <= $cfg['player_target_pct'] ? $players : $near;

@@ -78,17 +78,16 @@ class BotBrainTest extends TestCase
         $this->assertSame($item->id, $bot->fresh()->equipped()->where('slot', 1)->value('item_id'));
     }
 
-    public function test_a_bot_strikes_back_and_picks_fights_it_can_win(): void
+    public function test_a_bot_counters_and_picks_fights_it_can_win(): void
     {
         $bot = $this->bot(10, ['atk' => 400, 'def' => 400, 'max_hp' => 3000, 'hp' => 3000]);
-        $player = $this->player(['level' => 8, 'atk' => 5, 'def' => 5], 'Player');
-        $this->actingAsPlayer($player)->postJson('/api/v1/players/'.$bot->name().'/attack')->assertOk();
+        $player = $this->player(['level' => 10, 'atk' => 5, 'def' => 5], 'Player');
+        // Attacked by someone its level, it counters on the spot (when it rolls to).
+        config(['game.bots.counter_pct' => 100]);
+        $this->actingAsPlayer($player)->postJson('/api/v1/players/'.$bot->name().'/attack')->assertOk()->assertJsonPath('countered', true)->assertJsonPath('outcome', 'loss');
+        $this->assertTrue(AttackLog::where('attacker_id', $player->id)->where('defender_id', $bot->id)->where('countered', true)->exists());
 
-        // Revenge even though the player is below its level.
-        $this->assertContains('attacked', app(BotService::class)->turn($bot->fresh()));
-        $this->assertTrue(AttackLog::where('attacker_id', $bot->id)->where('defender_id', $player->id)->exists());
-
-        // Otherwise it goes for players at or above its level it can beat.
+        // Otherwise it goes for players within a few levels it can beat.
         config(['game.bots.attack_pct' => 100, 'game.bots.player_target_pct' => 100]);
         $peer = $this->player(['level' => 12, 'atk' => 5, 'def' => 5], 'Peer');
         Character::whereKey($bot->id)->update(['energy' => 100, 'hp' => 3000]);

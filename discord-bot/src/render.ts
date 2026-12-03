@@ -157,16 +157,16 @@ export function previewEmbed(p: any): EmbedBuilder {
   const w = p.odds.win
   const verdict = w >= 75 ? 'Strong favourite' : w >= 50 ? 'Slight favourite' : w >= 25 ? 'Risky' : 'Long shot'
   return new EmbedBuilder()
-    .setTitle(`${p.revenge ? 'Revenge on' : 'Attack'} ${t.name}?`)
+    .setTitle(`Attack ${t.name}?`)
     .setColor(w >= 50 ? 0x3ddc84 : w >= 25 ? 0xff9f1c : 0xff4d5e)
-    .setDescription(`${p.revenge ? `⚔️ **Revenge!** They attacked you: +${p.revenge.atk_pct}% attack and no defending bonus for them, until <t:${Math.floor(Date.parse(p.revenge.until) / 1000)}:t>.\n` : ''}**${verdict}**: ${p.odds.win}% win · ${p.odds.loss}% loss · ${p.odds.draw}% draw (${p.odds.simulations} simulated fights)`)
+    .setDescription(`${p.counter ? `⚔️ **They can counter**: ${p.counter.seconds} seconds to react, and if they do they fight with +${p.counter.atk_pct}% attack and you lose your defending bonus. Odds below are for no counter.\n` : ''}**${verdict}**: ${p.odds.win}% win · ${p.odds.loss}% loss · ${p.odds.draw}% draw (${p.odds.simulations} simulated fights)`)
     .addFields(
       { name: 'You', value: side({ ...y, atk }, t, y.def, p.them_fighting_def).slice(0, 1024), inline: true },
       { name: `${esc(t.name)}${t.is_bot ? ' 🤖' : ''}`, value: side(t, { ...y, atk }, p.them_fighting_def, y.def).slice(0, 1024), inline: true },
       ...(p.combat ? [{ name: 'Combat (you / them)', value: (['hit', 'dodge', 'parry', 'block'] as const).map((k) => `${k[0].toUpperCase() + k.slice(1)}${k === 'hit' ? ' chance' : ''}: ${p.combat.you[k]}% / ${p.combat.them[k]}%`).join('\n'), inline: false }] : []),
       { name: 'Stakes', value: `Win: 🪙 +${n(p.stakes.win.silver)} · +${p.stakes.win.rating} rating\nLose: 🪙 ${n(p.stakes.loss.silver)} · ${p.stakes.loss.rating} rating`, inline: false },
     )
-    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy.${p.revenge ? '' : ' Their defence includes the +20% defenders get.'}${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
+    .setFooter({ text: p.can_attack ? `Costs ${p.energy_cost} energy. Their defence includes the +20% defenders get.${p.your_shield_until ? ' Attacking ends your new-player shield.' : ''}` : p.reason })
 }
 
 const raidStatus = (s: string) => ({ slain: '🏆 Slain', expired: '💨 Escaped' } as Record<string, string>)[s] ?? s
@@ -244,13 +244,12 @@ export function profileEmbed(p: any): EmbedBuilder {
 
 /** A DM to a player who was just attacked. */
 export function attackedEmbed(a: any): EmbedBuilder {
-  const result = a.outcome === 'won' ? `You beat them off: 🪙 +${n(a.silver)} · +${a.rating_change} rating`
+  const result = a.outcome === 'won' ? `You won: 🪙 +${n(a.silver)} · +${a.rating_change} rating`
     : a.outcome === 'lost' ? `They won: 🪙 -${n(a.silver)} · ${a.rating_change} rating` : 'A draw. Nothing changed hands.'
   const e = new EmbedBuilder()
-    .setTitle(`⚔️ ${esc(a.attacker)} ${a.was_revenge ? 'took revenge on you' : 'attacked you'}`)
+    .setTitle(`⚔️ ${esc(a.attacker)} attacked you${a.countered ? ' and you countered' : ''}`)
     .setColor(a.outcome === 'won' ? 0x3ddc84 : a.outcome === 'lost' ? 0xff4d5e : 0xff9f1c)
     .setDescription(result)
-  if (a.revenge_until) e.addFields({ name: 'Revenge', value: `Counter-attack before <t:${Math.floor(Date.parse(a.revenge_until) / 1000)}:t> for +${a.revenge_atk_pct}% attack, and they lose their defending bonus.` })
   return e
 }
 

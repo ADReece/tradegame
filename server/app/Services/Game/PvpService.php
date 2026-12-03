@@ -11,6 +11,9 @@ use App\Game\GameException;
 use App\Game\Hit;
 use App\Models\AttackLog;
 use App\Models\Character;
+use App\Models\PendingAttack;
+use App\Events\AttackIncoming;
+use App\Events\AttackSettled;
 
 /** Blood Ranks: player-versus-player attacks. */
 class PvpService
@@ -24,45 +27,48 @@ class PvpService
         private readonly ChatService $chat,
     ) {}
 
-    /** The attack by $target on $me that $me can still take revenge for, if any. */
-    public function openRevenge(Character $me, Character $target): ?AttackLog
-    {
-        return AttackLog::where('defender_id', $me->id)->where('attacker_id', $target->id)
-            ->whereNull('revenged_at')->where('revenge_until', '>', now())
-            ->latest('id')->first();
-    }
-
     /**
-     * Ids of everyone $me can still take revenge on, for checking a whole
-     * list of players with one query.
+     * Ids of everyone in an attack still waiting on its counter window, for
+     * checking a whole list of players with one query.
      *
      * @return array<int, true>
      */
-    public function openRevengeIds(Character $me): array
+    public function busyIds(): array
     {
-        return AttackLog::where('defender_id', $me->id)->whereNull('revenged_at')->where('revenge_until', '>', now())
-            ->distinct()->pluck('attacker_id')->flip()->map(fn () => true)->all();
+        $open = PendingAttack::open()->get(['attacker_id', 'defender_id']);
+
+        return $open->pluck('attacker_id')->merge($open->pluck('defender_id'))->flip()->map(fn () => true)->all();
+    }
+
+    private function busy(Character $c, ?array $busyIds): bool
+    {
+        return $busyIds !== null ? isset($busyIds[$c->id])
+            : PendingAttack::open()->where(fn ($q) => $q->where('attacker_id', $c->id)->orWhere('defender_id', $c->id))->exists();
     }
 
     /**
-     * Why $a cannot attack $d right now, or null. Pass $revengeIds (from
-     * openRevengeIds) when checking many players to skip a query per player.
+     * Why $a cannot attack $d right now, or null. Pass $busyIds (from
+     * busyIds) when checking many players to skip queries per player.
      *
-     * @param  array<int, true>|null  $revengeIds
+     * @param  array<int, true>|null  $busyIds
      */
-    public function cannotAttack(Character $a, Character $d, ?array $revengeIds = null): ?string
+    public function cannotAttack(Character $a, Character $d, ?array $busyIds = null): ?string
     {
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
-        $revenge = fn () => $revengeIds !== null ? isset($revengeIds[$d->id]) : (bool) $this->openRevenge($a, $d);
-        // Revenge works through a shield: they started it.
-        if ($d->isShielded() && ! $revenge()) {
+        if ($d->isShielded()) {
             return "{$d->name()} is shielded and cannot be attacked right now.";
         }
-        // Attack anyone your level or higher; players below you only as a counterattack.
-        if ($d->level < $a->level && ! $revenge()) {
-            return 'That player is below your level. You can only counterattack them after they attack you.';
+        $range = (int) config('game.pvp.level_range');
+        if (abs($d->level - $a->level) > $range) {
+            return "You can only attack players within {$range} levels of you (level ".max(1, $a->level - $range).'–'.($a->level + $range).').';
+        }
+        if ($this->busy($a, $busyIds)) {
+            return 'You are already in a fight. Wait a few seconds for it to finish.';
+        }
+        if ($this->busy($d, $busyIds)) {
+            return "{$d->name()} is in the middle of a fight. Try again in a few seconds.";
         }
         if ($a->energy < config('game.energy.pvp')) {
             return 'You need '.config('game.energy.pvp').' energy to attack another player.';
@@ -74,26 +80,37 @@ class PvpService
         return null;
     }
 
+    /** Can $d counter an attack by $a? Only someone the attacker's level or lower. */
+    public function canCounter(Character $a, Character $d): bool
+    {
+        return $d->level <= $a->level;
+    }
+
     /**
      * The defender as they fight: dug in, with their defence bonus applied, and
-     * never at 0 HP. Someone taking revenge on them catches them without it.
+     * never at 0 HP. An attacker caught by a counter fights without it.
      */
-    private function defenderCombatant(Character $d, bool $revenge = false): Combatant
+    private function defenderCombatant(Character $d, bool $countered = false): Combatant
     {
         $them = $d->combatant();
-        $bonus = $revenge ? 1.0 : config('game.pvp.defender_def_bonus');
+        $bonus = $countered ? 1.0 : config('game.pvp.defender_def_bonus');
         $them = $them->withDef((int) round($them->def * ($bonus + $them->effect('pvp_def_pct') / 100)));
         $them->hp = max(1, $them->hp);
 
         return $them;
     }
 
-    /** The attacker as they fight; revenge lends them extra attack. */
-    private function attackerCombatant(Character $a, bool $revenge = false): Combatant
+    /** The one striking; a counterattack lends extra attack (and never starts at 0 HP). */
+    private function attackerCombatant(Character $a, bool $counter = false): Combatant
     {
         $me = $a->combatant();
+        if (! $counter) {
+            return $me;
+        }
+        $me = $me->withAtk((int) round($me->atk * (1 + config('game.pvp.counter_atk_pct') / 100)));
+        $me->hp = max(1, $me->hp);
 
-        return $revenge ? $me->withAtk((int) round($me->atk * (1 + config('game.pvp.revenge_atk_pct') / 100))) : $me;
+        return $me;
     }
 
     /**
@@ -195,12 +212,11 @@ class PvpService
     {
         $a = $this->characters->refresh($attacker);
         $d = $this->characters->refresh($defender);
-        $revenge = $this->openRevenge($a, $d);
-        $me = $this->attackerCombatant($a, (bool) $revenge);
+        $me = $this->attackerCombatant($a);
         $counts = ['win' => 0, 'loss' => 0, 'draw' => 0];
         $rounds = 0;
         // Build the defender once; each simulated fight gets a fresh copy.
-        $them = $this->defenderCombatant($d, (bool) $revenge);
+        $them = $this->defenderCombatant($d);
         for ($i = 0; $i < self::PREVIEW_SIMULATIONS; $i++) {
             $r = $this->fight(clone $me, clone $them);
             $counts[$r['outcome']]++;
@@ -211,7 +227,7 @@ class PvpService
         return [
             'attacker' => $a,
             'defender' => $d,
-            'defender_fighting_def' => $this->defenderCombatant($d, (bool) $revenge)->def,
+            'defender_fighting_def' => $them->def,
             'attacker_fighting_atk' => $me->atk,
             'odds' => ['win' => $pct($counts['win']), 'loss' => $pct($counts['loss']), 'draw' => $pct($counts['draw']), 'average_rounds' => round($rounds / self::PREVIEW_SIMULATIONS, 1), 'simulations' => self::PREVIEW_SIMULATIONS],
             'combat' => self::chances($me, $them),
@@ -221,14 +237,20 @@ class PvpService
             'reason' => $this->cannotAttack($a, $d),
             // Attacking ends your own shield.
             'your_shield_until' => $a->isShielded() ? $a->shield_until->toIso8601String() : null,
-            // They attacked you recently: this attack is revenge.
-            'revenge' => $revenge ? ['until' => $revenge->revenge_until->toIso8601String(), 'atk_pct' => config('game.pvp.revenge_atk_pct')] : null,
+            // They'll get a few seconds to counter: then the fight is theirs.
+            'counter' => $this->canCounter($a, $d) && ! $d->user->is_bot ? ['seconds' => (int) config('game.pvp.counter_seconds'), 'atk_pct' => (int) config('game.pvp.counter_atk_pct')] : null,
         ];
     }
 
+    /**
+     * Attack another player. If they can counter (they're your level or
+     * lower), the fight waits counter_seconds for them and this returns
+     * ['pending' => ...]; otherwise (or against a bot) it is settled now and
+     * this returns the result as you saw it.
+     */
     public function attack(Character $attacker, Character $defender): array
     {
-        $r = $this->characters->lockedPair($attacker->id, $defender->id, function (Character $a, Character $d) {
+        $pending = $this->characters->lockedPair($attacker->id, $defender->id, function (Character $a, Character $d) {
             $a->load('user');
             $d->load('user');
             $this->characters->regen($a);
@@ -236,80 +258,223 @@ class PvpService
             if ($why = $this->cannotAttack($a, $d)) {
                 throw new GameException($why);
             }
-
-            $revenge = AttackLog::whereKey($this->openRevenge($a, $d)?->id)->lockForUpdate()->first();
-            $me = $this->attackerCombatant($a, (bool) $revenge);
-            $them = $this->defenderCombatant($d, (bool) $revenge);
-            $stakes = $this->stakes($a, $d, $me->effect('pillage_pct'));
-            $log = new BattleLog;
-            $log->add('start', "You charge at {$d->name()} (level {$d->level}).", ['defender_id' => $d->id]);
-            if ($revenge) {
-                $revenge->update(['revenged_at' => now()]);
-                $log->add('info', "Revenge! You catch {$d->name()} off guard: +".config('game.pvp.revenge_atk_pct').'% attack and no defending bonus for them.', ['revenge' => true]);
-            }
-            if ($a->isShielded()) {
-                // Attacking gives up your own protection.
-                $a->shield_until = null;
-                $log->add('info', 'You lower your shield to attack. Others can attack you again.', ['shield_dropped' => true]);
-            }
-            $fight = $this->fight($me, $them, $log);
-
             $a->energy -= config('game.energy.pvp');
-            $a->hp = max(0, $me->hp);
-            $d->hp = max(0, $them->hp);
-            $silver = $delta = 0;
-            $winner = null;
-            $outcome = $fight['outcome'];
-
-            if ($outcome === 'win') {
-                $winner = $a;
-                $silver = $stakes['win']['silver'];
-                $delta = $stakes['win']['rating'];
-                $a->silver += $silver;
-                $d->silver = max(0, $d->silver - $silver);
-                $a->rating += $delta;
-                $d->rating -= $delta;
-                $d->shield_until = now()->addSeconds(config('game.pvp.shield_seconds'));
-                $log->add('win', "Victory! You overpowered {$d->name()} and took ".number_format($silver)." silver. +$delta rating. {$d->name()} is shielded for an hour.", ['silver' => $silver, 'rating' => $delta]);
-            } elseif ($outcome === 'loss') {
-                $winner = $d;
-                $silver = -$stakes['loss']['silver'];
-                $delta = -$stakes['loss']['rating'];
-                $a->silver = max(0, $a->silver - $silver);
-                $d->silver += $silver;
-                $a->rating -= $delta;
-                $d->rating += $delta;
-                $log->add('loss', "Defeat. {$d->name()} beat you back and took ".number_format($silver)." silver. -$delta rating.", ['silver' => $silver, 'rating' => -$delta]);
-            } else {
-                $log->add('draw', 'Neither of you could land the final blow. A draw.');
-            }
-            if ($delta !== 0) {
-                // Today's rating leaderboard: what each side gained or lost.
-                $gain = $outcome === 'win' ? $delta : -$delta;
-                app(DailyBoardService::class)->addRating($a, $gain);
-                app(DailyBoardService::class)->addRating($d, -$gain);
+            $dropped = $a->isShielded();
+            if ($dropped) {
+                $a->shield_until = null; // attacking gives up your own protection
             }
             $a->last_seen_at = now();
             $a->save();
-            $d->save();
+            // Players who can counter get a few seconds to; bots decide on the spot.
+            $wait = $this->canCounter($a, $d) && ! $d->user->is_bot;
 
-            $record = AttackLog::create([
-                'attacker_id' => $a->id, 'defender_id' => $d->id, 'winner_id' => $winner?->id,
-                'attacker_damage_taken' => $fight['attacker_taken'], 'defender_damage_taken' => $fight['defender_taken'],
-                'silver' => $silver, 'rating_change' => $delta,
-                'revenge_of_id' => $revenge?->id,
-                // A window to strike back. Bots get longer, as they only act every so often.
-                'revenge_until' => now()->addMinutes($d->user->is_bot ? config('game.bots.revenge_minutes') : config('game.pvp.revenge_minutes')),
+            return PendingAttack::create([
+                'attacker_id' => $a->id, 'defender_id' => $d->id, 'shield_dropped' => $dropped,
+                'resolves_at' => $wait ? now()->addSeconds(config('game.pvp.counter_seconds')) : now(),
             ]);
-
-            return ['outcome' => $outcome, 'defender' => $d, 'silver' => $silver, 'rating_change' => $outcome === 'loss' ? -$delta : $delta, 'log' => $log, 'record' => $record];
         });
-        // Tell the defender once the fight is saved.
-        if (! $r['defender']->user->is_bot) {
-            $this->notifyDefender($r['record']);
+        if ($pending->resolves_at->isFuture()) {
+            event(new AttackIncoming($pending));
+
+            return ['pending' => $this->pendingPayload($pending)];
         }
 
-        return $r;
+        return $this->resolve($pending);
+    }
+
+    /** An attack still in its counter window, for either side. */
+    public function pendingPayload(PendingAttack $p): array
+    {
+        $p->loadMissing('attacker.user', 'defender.user');
+
+        return [
+            'id' => $p->id,
+            'attacker' => $p->attacker->name(),
+            'attacker_level' => $p->attacker->level,
+            'defender' => $p->defender->name(),
+            'resolves_at' => $p->resolves_at->toIso8601String(),
+            'seconds' => max(0, (int) ceil(now()->diffInMilliseconds($p->resolves_at, false) / 1000)),
+            'counter_atk_pct' => (int) config('game.pvp.counter_atk_pct'),
+        ];
+    }
+
+    /**
+     * Settles an attack whose window has closed, as a normal attack (or a
+     * bot's counter). Returns the result as the attacker saw it, or
+     * ['pending' => ...] if the window is still open. Safe to call again.
+     */
+    public function resolve(PendingAttack $pending): array
+    {
+        return $this->settleOnce($pending, false) ?? ['pending' => $this->pendingPayload($pending)];
+    }
+
+    /** The defender counters within the window: the fight is fought as theirs. Returns it as they saw it. */
+    public function counter(Character $me, PendingAttack $pending): array
+    {
+        if ($pending->defender_id !== $me->id) {
+            throw new GameException('That attack is not on you.');
+        }
+        $r = $this->settleOnce($pending, true);
+        if (! $r || ! isset($r['counter_view'])) {
+            throw new GameException('Too late: that fight is already over.');
+        }
+
+        return $r['counter_view'];
+    }
+
+    /** Settles every attack whose window has closed (the scheduler's sweep). */
+    public function resolveDue(): int
+    {
+        $due = PendingAttack::open()->where('resolves_at', '<=', now())->orderBy('id')->limit(100)->get();
+        foreach ($due as $p) {
+            try {
+                $this->resolve($p);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
+
+        return $due->count();
+    }
+
+    /**
+     * Settles the attack once, under locks. $counter: the defender pressed
+     * Counter (only accepted inside the window). Returns null when it can't
+     * be settled yet (window still open), and on a counter attempt that
+     * came too late returns the stored result without a counter_view.
+     */
+    private function settleOnce(PendingAttack $pending, bool $counter): ?array
+    {
+        $r = $this->characters->lockedPair($pending->attacker_id, $pending->defender_id, function (Character $a, Character $d) use ($pending, $counter) {
+            $p = PendingAttack::whereKey($pending->id)->lockForUpdate()->firstOrFail();
+            if ($p->resolved_at) {
+                return ['stored' => $p->result];
+            }
+            $open = $p->resolves_at->isFuture();
+            if ($counter && ! $open && $p->resolves_at->diffInMilliseconds(now()) > 1500) {
+                $counter = false; // a moment's grace for the click in flight, no more
+            }
+            if (! $counter && $open) {
+                return null;
+            }
+            $a->load('user');
+            $d->load('user');
+            $this->characters->regen($a);
+            $this->characters->regen($d);
+            // A bot that can counter sometimes does.
+            if (! $counter && $d->user->is_bot && $this->canCounter($a, $d) && random_int(1, 100) <= config('game.bots.counter_pct')) {
+                $counter = true;
+            }
+
+            $log = new BattleLog;
+            if ($counter) {
+                $striker = $d;
+                $target = $a;
+                $log->add('start', "{$a->name()} attacks, and you counter! +".config('game.pvp.counter_atk_pct')."% attack, and no defending bonus for them.", ['defender_id' => $a->id, 'counter' => true]);
+            } else {
+                $striker = $a;
+                $target = $d;
+                $log->add('start', "You charge at {$d->name()} (level {$d->level}).", ['defender_id' => $d->id]);
+                if ($p->shield_dropped) {
+                    $log->add('info', 'You lower your shield to attack. Others can attack you again.', ['shield_dropped' => true]);
+                }
+            }
+            $s = $this->settle($striker, $target, $counter, $log);
+
+            $record = AttackLog::create([
+                'attacker_id' => $a->id, 'defender_id' => $d->id, 'winner_id' => $s['winner']?->id,
+                'attacker_damage_taken' => $counter ? $s['target_taken'] : $s['striker_taken'],
+                'defender_damage_taken' => $counter ? $s['striker_taken'] : $s['target_taken'],
+                'silver' => $s['silver'], 'rating_change' => $s['delta'], 'countered' => $counter,
+            ]);
+            // What the attacker sees: their own log, or, when countered, the gist of it.
+            $aWon = $s['winner']?->id === $a->id;
+            $sign = $s['winner'] === null ? 0 : ($aWon ? 1 : -1);
+            $attackerLog = $log;
+            if ($counter) {
+                $attackerLog = new BattleLog;
+                $attackerLog->add('start', "You charge at {$d->name()} (level {$d->level}).", ['defender_id' => $d->id]);
+                $attackerLog->add('info', "{$d->name()} counters! They hit harder and you lose your defending bonus.", ['countered' => true]);
+                $attackerLog->add($sign > 0 ? 'win' : ($sign < 0 ? 'loss' : 'draw'), match ($sign) {
+                    1 => "You beat off their counter and took ".number_format($s['silver'])." silver. +{$s['delta']} rating.",
+                    -1 => "Their counter beat you. They took ".number_format($s['silver'])." silver. -{$s['delta']} rating. You're shielded for an hour.",
+                    default => 'Neither of you could land the final blow. A draw.',
+                }, ['silver' => $sign * $s['silver'], 'rating' => $sign * $s['delta']]);
+            }
+            $view = fn (int $sign, BattleLog $l, Character $foe) => [
+                'outcome' => ['-1' => 'loss', '0' => 'draw', '1' => 'win'][(string) $sign],
+                'defender' => ['name' => $foe->name(), 'level' => $foe->level],
+                'silver' => $sign * $s['silver'], 'rating_change' => $sign * $s['delta'],
+                'countered' => $counter, 'log' => $l->events(),
+            ];
+            $result = $view($sign, $attackerLog, $d);
+            $p->update(['resolved_at' => now(), 'countered_at' => $counter ? now() : null, 'attack_log_id' => $record->id, 'result' => $result]);
+
+            return ['stored' => $result, 'record' => $record, 'counter_view' => $counter ? $view(-$sign, $log, $a) : null, 'defender_is_bot' => $d->user->is_bot];
+        });
+        if ($r === null) {
+            return null;
+        }
+        if (isset($r['record'])) {
+            // Tell both sides once it's saved: the defender how it went, the attacker's screen to stop waiting.
+            if (! $r['defender_is_bot']) {
+                $this->notifyDefender($r['record']);
+            }
+            event(new AttackSettled($pending->fresh()));
+        }
+
+        return array_filter(['counter_view' => $r['counter_view'] ?? null]) + $r['stored'];
+    }
+
+    /**
+     * The fight itself, $striker against $target, and what changes hands.
+     * Mutates and saves both characters.
+     *
+     * @return array{winner: ?Character, silver: int, delta: int, striker_taken: int, target_taken: int}
+     */
+    private function settle(Character $striker, Character $target, bool $counter, BattleLog $log): array
+    {
+        $me = $this->attackerCombatant($striker, $counter);
+        $them = $this->defenderCombatant($target, $counter);
+        $stakes = $this->stakes($striker, $target, $me->effect('pillage_pct'));
+        $fight = $this->fight($me, $them, $log);
+        $striker->hp = max(0, $me->hp);
+        $target->hp = max(0, $them->hp);
+        $silver = $delta = 0;
+        $winner = null;
+
+        if ($fight['outcome'] === 'win') {
+            $winner = $striker;
+            $silver = $stakes['win']['silver'];
+            $delta = $stakes['win']['rating'];
+            $striker->silver += $silver;
+            $target->silver = max(0, $target->silver - $silver);
+            $striker->rating += $delta;
+            $target->rating -= $delta;
+            $target->shield_until = now()->addSeconds(config('game.pvp.shield_seconds'));
+            $log->add('win', "Victory! You overpowered {$target->name()} and took ".number_format($silver)." silver. +$delta rating. {$target->name()} is shielded for an hour.", ['silver' => $silver, 'rating' => $delta]);
+        } elseif ($fight['outcome'] === 'loss') {
+            $winner = $target;
+            $silver = -$stakes['loss']['silver'];
+            $delta = -$stakes['loss']['rating'];
+            $striker->silver = max(0, $striker->silver - $silver);
+            $target->silver += $silver;
+            $striker->rating -= $delta;
+            $target->rating += $delta;
+            $log->add('loss', "Defeat. {$target->name()} beat you back and took ".number_format($silver)." silver. -$delta rating.", ['silver' => -$silver, 'rating' => -$delta]);
+        } else {
+            $log->add('draw', 'Neither of you could land the final blow. A draw.');
+        }
+        if ($delta !== 0) {
+            // Today's rating leaderboard: what each side gained or lost.
+            $gain = $winner === $striker ? $delta : -$delta;
+            app(DailyBoardService::class)->addRating($striker, $gain);
+            app(DailyBoardService::class)->addRating($target, -$gain);
+        }
+        $striker->save();
+        $target->save();
+
+        return ['winner' => $winner, 'silver' => $silver, 'delta' => $delta, 'striker_taken' => $fight['attacker_taken'], 'target_taken' => $fight['defender_taken']];
     }
 
     /** A system whisper in chat, plus a live alert (and a Discord DM via the bot). */
@@ -317,14 +482,13 @@ class PvpService
     {
         $l->load('attacker.user', 'defender.user');
         $p = PlayerAttacked::payload($l);
-        $what = $p['was_revenge'] ? 'took revenge on you' : 'attacked you';
+        $what = $p['countered'] ? 'attacked you and you countered' : 'attacked you';
         $result = match ($p['outcome']) {
-            'won' => 'You beat them off and took '.number_format($p['silver']).' silver (+'.$p['rating_change'].' rating).',
+            'won' => 'You won and took '.number_format($p['silver']).' silver (+'.$p['rating_change'].' rating).',
             'lost' => 'They won and took '.number_format($p['silver']).' silver ('.$p['rating_change'].' rating).',
             default => 'Neither of you landed the final blow.',
         };
-        $revenge = $p['revenge_until'] ? ' Counter-attack within '.config('game.pvp.revenge_minutes').' minutes for revenge: +'.config('game.pvp.revenge_atk_pct').'% attack and no defending bonus for them.' : '';
-        $this->chat->notify($l->defender->user, "⚔ {$p['attacker']} {$what}. {$result}{$revenge}", [Mention::player($l->attacker)]);
+        $this->chat->notify($l->defender->user, "⚔ {$p['attacker']} {$what}. {$result}", [Mention::player($l->attacker)]);
         event(new PlayerAttacked($l));
     }
 }

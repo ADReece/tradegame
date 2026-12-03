@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Events\PlayerAttacked;
 use App\Http\Resources\FighterResource;
 use App\Http\Resources\PlayerResource;
 use App\Models\AttackLog;
 use App\Models\Character;
+use App\Models\PendingAttack;
 use App\Models\User;
 use App\Services\Game\PvpService;
 use Illuminate\Http\JsonResponse;
@@ -23,11 +23,11 @@ class PlayerController extends Controller
         $me = $this->character($request);
         $page = Character::with('user')->orderByDesc('rating')->orderByDesc('level')->paginate(50);
 
-        $revengeIds = $this->pvp->openRevengeIds($me);
+        $busy = $this->pvp->busyIds();
 
         return response()->json([
-            'players' => collect($page->items())->map(function (Character $c) use ($me, $revengeIds) {
-                $reason = $this->pvp->cannotAttack($me, $c, $revengeIds);
+            'players' => collect($page->items())->map(function (Character $c) use ($me, $busy) {
+                $reason = $this->pvp->cannotAttack($me, $c, $busy);
 
                 return (new PlayerResource($c))->resolve() + ['can_attack' => $reason === null, 'reason' => $reason, 'is_me' => $c->id === $me->id];
             }),
@@ -77,8 +77,8 @@ class PlayerController extends Controller
             // Defenders fight from prepared ground: this is their defence in the fight.
             'them_fighting_def' => $p['defender_fighting_def'],
             'you_fighting_atk' => $p['attacker_fighting_atk'],
-            // They attacked you recently, so this is revenge (or null).
-            'revenge' => $p['revenge'],
+            // If they can counter: how long they get and the boost it gives them (or null).
+            'counter' => $p['counter'],
             'odds' => $p['odds'],
             // Each side's chance to land a swing and to dodge, parry or block the other's.
             'combat' => $p['combat'],
@@ -90,13 +90,54 @@ class PlayerController extends Controller
         ]);
     }
 
-    /** Attack another player. */
+    /**
+     * Attack another player. Either the fight's result, or ['pending' => ...]
+     * while they have a few seconds to counter: then POST attacks/{id}/resolve.
+     */
     public function attack(Request $request, string $name): JsonResponse
     {
         $target = User::where('name', $name)->firstOrFail()->character ?? abort(404);
-        $r = $this->pvp->attack($this->character($request), $target);
 
-        return $this->result($request, ['outcome' => $r['outcome'], 'defender' => new PlayerResource($r['defender']), 'silver' => $r['silver'], 'rating_change' => $r['rating_change']], $r['log']);
+        return $this->fightResult($request, $this->pvp->attack($this->character($request), $target));
+    }
+
+    /** The attacker asks how their attack went: the result once its counter window has closed. */
+    public function resolve(Request $request, int $id): JsonResponse
+    {
+        $me = $this->character($request);
+        $p = PendingAttack::where(fn ($q) => $q->where('attacker_id', $me->id)->orWhere('defender_id', $me->id))->findOrFail($id);
+
+        return $this->fightResult($request, $this->pvp->resolve($p));
+    }
+
+    /** The defender counters an attack in its window. */
+    public function counter(Request $request, int $id): JsonResponse
+    {
+        $me = $this->character($request);
+        $p = PendingAttack::where('defender_id', $me->id)->findOrFail($id);
+
+        return $this->fightResult($request, $this->pvp->counter($me, $p));
+    }
+
+    /** Attacks on you that you can still counter. */
+    public function incoming(Request $request): JsonResponse
+    {
+        $rows = PendingAttack::open()->where('defender_id', $this->character($request)->id)->where('resolves_at', '>', now())->latest('id')->get();
+
+        return response()->json(['attacks' => $rows->map(fn (PendingAttack $p) => $this->pvp->pendingPayload($p))]);
+    }
+
+    private function fightResult(Request $request, array $r): JsonResponse
+    {
+        if (isset($r['pending'])) {
+            return $this->result($request, ['pending' => $r['pending']]);
+        }
+        $log = new \App\Game\BattleLog;
+        foreach ($r['log'] as $e) {
+            $log->add($e['type'], $e['message'], $e['data']);
+        }
+
+        return $this->result($request, ['outcome' => $r['outcome'], 'defender' => $r['defender'], 'silver' => $r['silver'], 'rating_change' => $r['rating_change'], 'countered' => $r['countered']], $log);
     }
 
     /** Your recent fights, as attacker or defender. */
@@ -114,18 +155,7 @@ class PlayerController extends Controller
             'silver' => (int) $l->silver,
             'rating_change' => $l->winner_id === $id ? $l->rating_change : -$l->rating_change,
             'at' => $l->created_at?->toIso8601String(),
-            'was_revenge' => $l->revenge_of_id !== null,
-            // Attacks on you that you can still strike back for.
-            'revenge_until' => $l->defender_id === $id && $l->revengeOpen() ? $l->revenge_until->toIso8601String() : null,
+            'countered' => (bool) $l->countered,
         ])]);
-    }
-
-    /** Attacks on you that you can still take revenge for, newest first. */
-    public function revenge(Request $request): JsonResponse
-    {
-        $rows = AttackLog::with('attacker.user', 'defender.user')->where('defender_id', $this->character($request)->id)
-            ->whereNull('revenged_at')->where('revenge_until', '>', now())->latest('id')->limit(10)->get();
-
-        return response()->json(['attacks' => $rows->map(fn (AttackLog $l) => PlayerAttacked::payload($l))]);
     }
 }

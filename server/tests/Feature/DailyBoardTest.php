@@ -40,7 +40,7 @@ class DailyBoardTest extends TestCase
     public function test_pvp_records_rating_gained_and_lost(): void
     {
         $a = $this->player(['level' => 10, 'atk' => 900, 'def' => 900, 'max_hp' => 9000, 'hp' => 9000, 'energy' => 100], 'striker');
-        $d = $this->player(['level' => 10, 'shield_until' => null], 'target');
+        $d = $this->player(['level' => 11, 'shield_until' => null], 'target'); // above the striker: no counter window
         $this->actingAsPlayer($a)->postJson('/api/v1/players/target/attack')->assertOk()->assertJsonPath('outcome', 'win');
         $gain = (int) $a->fresh()->rating - (int) $a->rating;
         $this->assertGreaterThan(0, $gain);

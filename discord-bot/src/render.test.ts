@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { bar, crateEmbed, encounterEmbed, esc, fightsEmbed, huntEmbed, logText, itemLine, linkedItemEmbed, partyEmbed } from './render.js'
 import { formatChat } from './relay.js'
-import { attackedMessage, inviteMessage } from './alerts.js'
+import { attackedMessage, incomingMessage, inviteMessage } from './alerts.js'
+import { settleAttack } from './commands.js'
 import { safely } from './respond.js'
 import { GameError } from './api.js'
 
@@ -61,19 +62,36 @@ describe('errors', () => {
 })
 
 describe('attack alerts', () => {
-  const a = { id: 1, attacker: 'Bully', attacker_level: 10, outcome: 'lost', silver: 150, rating_change: -12, was_revenge: false, revenge_until: new Date(Date.now() + 600_000).toISOString(), revenge_atk_pct: 10 }
-  it('DMs the result with counter-attack buttons while revenge is open', () => {
-    const m = attackedMessage(a)
-    const e = m.embeds[0].toJSON()
-    expect(e.title).toBe('⚔️ Bully attacked you')
-    expect(e.description).toContain('-150')
-    expect(e.fields?.[0].name).toBe('Revenge')
-    expect(m.components[0].toJSON().components.map((b: any) => b.custom_id)).toEqual(['attack:Bully', 'preview:Bully'])
+  it('DMs a Counter button while an attack is coming in', () => {
+    const m = incomingMessage({ id: 7, attacker: 'Bully', attacker_level: 10, resolves_at: '2026-12-03T12:00:10Z', counter_atk_pct: 10 })
+    expect(m.content).toContain('**Bully** (level 10) is attacking you')
+    expect(m.content).toContain(`<t:${Date.parse('2026-12-03T12:00:10Z') / 1000}:R>`)
+    expect(m.components[0].toJSON().components.map((b: any) => b.custom_id)).toEqual(['counter:7'])
   })
-  it('has no buttons once revenge is gone', () => {
-    const m = attackedMessage({ ...a, revenge_until: null, outcome: 'won', rating_change: 12 })
+  it('then shows how it went, without buttons', () => {
+    const a = { id: 1, attacker: 'Bully', attacker_level: 10, outcome: 'lost', silver: 150, rating_change: -12, countered: false, pending_id: 7 }
+    const m = attackedMessage(a)
+    expect(m.embeds[0].toJSON().title).toBe('⚔️ Bully attacked you')
+    expect(m.embeds[0].toJSON().description).toContain('-150')
     expect(m.components).toEqual([])
-    expect(m.embeds[0].toJSON().description).toContain('beat them off')
+    const won = attackedMessage({ ...a, countered: true, outcome: 'won', rating_change: 12 }).embeds[0].toJSON()
+    expect(won.title).toBe('⚔️ Bully attacked you and you countered')
+    expect(won.description).toContain('You won')
+  })
+})
+
+describe('attacking someone who can counter', () => {
+  it('waits out their window, then asks for the result', async () => {
+    const calls: string[] = []
+    const replies = [{ pending: { id: 3, resolves_at: new Date(Date.now() + 10_000).toISOString() } }, { outcome: 'win', countered: false, log: [] }]
+    const ctx: any = { discordId: 'u', api: { call: async (_d: string, method: string, path: string) => (calls.push(`${method} ${path}`), replies.shift()) } }
+    const waits: number[] = []
+    const r = await settleAttack(ctx, { pending: { id: 3, resolves_at: new Date(Date.now() + 10_000).toISOString() } }, async (ms) => void waits.push(ms))
+    expect(r.outcome).toBe('win')
+    expect(calls).toEqual(['POST /attacks/3/resolve', 'POST /attacks/3/resolve'])
+    expect(waits[0]).toBeGreaterThan(9_000)
+    // A fight with no window comes straight back.
+    expect(await settleAttack(ctx, { outcome: 'loss' }, async () => { throw new Error('no wait') })).toEqual({ outcome: 'loss' })
   })
 })
 
