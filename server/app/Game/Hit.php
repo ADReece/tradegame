@@ -12,6 +12,8 @@ final class Hit
         public readonly bool $crit = false,
         public readonly bool $dodged = false,
         public readonly string $result = 'hit',
+        /** How big the blow was before the defender's defence (and block) cut it: what thorns reflect. 0 when it didn't land. */
+        public readonly int $raw = 0,
     ) {}
 
     /** True when the blow did nothing: a miss, dodge or parry. */

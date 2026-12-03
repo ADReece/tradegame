@@ -275,10 +275,14 @@ return [
         'pillage_pct' => '+%d%% silver stolen in Blood Ranks',
         'hunt_energy' => '-%d energy per hunt',
         'crate_pct' => '+%d%% crate drop chance',
+        'thorns_pct' => 'Reflect %d%% of damage taken (before defence)',
     ],
 
+    /* Thorns from all your gear together reflect at most this share (%) of a blow. */
+    'thorns_max_pct' => 40,
+
     /* The most any single item can give of these effects, upgrades included. */
-    'effect_caps' => ['xp_pct' => 15],
+    'effect_caps' => ['xp_pct' => 15, 'thorns_pct' => 25],
 
     /* Effects only consumables use: applied once when used, never summed as gear. */
     'consume_effects' => ['hp_pct', 'hp', 'energy', 'gold'],

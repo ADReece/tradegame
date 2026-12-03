@@ -114,17 +114,19 @@ final class Balance
         }
         $blocked = $x < $avoid['dodge'] + $avoid['parry'] + $avoid['block'];
 
-        $dmg = $att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $att->level - $def->def * 0.35;
+        $raw = $att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $att->level;
+        $dmg = $raw - $def->def * 0.35;
         $crit = false;
         if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
             $dmg *= 1.6;
+            $raw *= 1.6;
             $crit = true;
         }
         if ($blocked) {
             $dmg *= 1 - $c['block_reduction'];
         }
 
-        return new Hit((int) max(1, round($dmg)), $crit, result: $blocked ? 'block' : 'hit');
+        return new Hit((int) max(1, round($dmg)), $crit, result: $blocked ? 'block' : 'hit', raw: (int) max(1, round($raw)));
     }
 
     /** One blow from $att to $def in a hunt (see config game.hunt_combat). */
@@ -136,14 +138,14 @@ final class Balance
         $c = config('game.hunt_combat');
         $gap = max($c['gap_min_pct'], min($c['gap_max_pct'], 100 + $c['level_gap_pct'] * ($att->level - $def->level))) / 100;
         $k = $c['armour_base'] + $c['armour_per_level'] * $att->level;
-        $dmg = ($att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $c['level_add'] * $att->level) * $gap * $k / ($k + max(0, $def->def));
+        $raw = ($att->atk * $this->rng->int($c['variance'][0], $c['variance'][1]) / 100 + $c['level_add'] * $att->level) * $gap;
         $crit = false;
         if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
-            $dmg *= 1.6;
+            $raw *= 1.6;
             $crit = true;
         }
 
-        return new Hit((int) max(1, round($dmg)), $crit);
+        return new Hit((int) max(1, round($raw * $k / ($k + max(0, $def->def)))), $crit, raw: (int) max(1, round($raw)));
     }
 
     /** One blow from $att to $def in a raid. */
@@ -152,14 +154,28 @@ final class Balance
         if ($def->effect('dodge_pct') > 0 && $this->rng->int(1, 100) <= min(50, $def->effect('dodge_pct'))) {
             return new Hit(0, dodged: true);
         }
-        $dmg = $att->atk * $this->rng->int(90, 110) / 100 + $att->level - $def->def * 0.35;
+        $raw = $att->atk * $this->rng->int(90, 110) / 100 + $att->level;
+        $dmg = $raw - $def->def * 0.35;
         $crit = false;
         if ($att->effect('crit_pct') > 0 && $this->rng->int(1, 100) <= min(75, $att->effect('crit_pct'))) {
             $dmg *= 1.6;
+            $raw *= 1.6;
             $crit = true;
         }
 
-        return new Hit((int) max(1, round($dmg * $mult)), $crit);
+        return new Hit((int) max(1, round($dmg * $mult)), $crit, raw: (int) max(1, round($raw * $mult)));
+    }
+
+    /**
+     * Damage thrown back at the attacker by $def's thorns: thorns_pct% of the
+     * blow before $def's defence cut it (capped at config game.thorns_max_pct),
+     * dealt straight to the attacker. Nothing for a blow that didn't land.
+     */
+    public static function thorns(Combatant $def, Hit $hit): int
+    {
+        $pct = min((int) config('game.thorns_max_pct'), $def->effect('thorns_pct'));
+
+        return $pct > 0 && $hit->raw > 0 ? (int) max(1, round($hit->raw * $pct / 100)) : 0;
     }
 
     /** @return array{0:int,1:int} level window for hunting at $level */

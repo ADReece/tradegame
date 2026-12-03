@@ -162,6 +162,10 @@ class ContentSeeder extends Seeder
         };
         $wildPets = [
             // name, level, rarity, effects, description
+            // Thorns: reflect a share of each blow taken, before your defence.
+            ['Bramble Hedgehog', 9, 2, ['thorns_pct' => 5], 'Rolls into a ball, pointy side out.'],
+            ['Quillback Porcupine', 28, 3, ['thorns_pct' => 8], 'Nobody pets it twice.'],
+            ['Thornback Drake', 70, 5, ['thorns_pct' => 14, 'crit_pct' => 4], 'Its scales end in hooks.'],
             ['Stray Dog', 1, 1, [], 'Loyal, hungry, yours.'],
             ['Field Mouse', 2, 1, [], 'Fits in a pocket.'],
             ['Barn Cat', 3, 1, [], 'Tolerates you.'],
@@ -262,6 +266,11 @@ class ContentSeeder extends Seeder
         // Trinkets found in the wild
         // ===========================================================================
         $wildTrinkets = [
+            ['Bramble Charm', 6, 1, ['thorns_pct' => 4], 'A twist of briar that bites back.'],
+            ['Hedge Knight\'s Spur', 18, 2, ['thorns_pct' => 6], 'Worn on the wrong end.'],
+            ['Thornmail Clasp', 32, 3, ['thorns_pct' => 9], 'Holds a cloak of nails together.'],
+            ['Briar Crown', 58, 4, ['thorns_pct' => 12, 'pvp_def_pct' => 6], 'Heavy is the head. Heavier the hand that strikes it.'],
+            ['Heart of the Bramble', 95, 5, ['thorns_pct' => 16, 'lifesteal_pct' => 3], 'Beats with sap and spite.'],
             ['Lucky Rabbit\'s Foot', 1, 1, ['loot_pct' => 2], 'Not lucky for the rabbit.'],
             ['Copper Ring', 3, 1, ['silver_pct' => 3], 'Turns your finger green.'],
             ['Wooden Charm', 5, 1, [], 'Carved by someone who cared.', [0, 0, 10]],
