@@ -26,6 +26,7 @@ interface Market {
   volume_24h: number; turnover_24h: number; trades_24h: number; high_24h: number | null; low_24h: number | null
   recent: Trade[]; fee_pct: number; max_open_orders: number; my_orders: Order[]; my_trades: Trade[]
   supply?: { bot_gold: number; float: number; pct: number | null }
+  gold_supply?: number; market_cap?: number | null
 }
 const INTERVALS = ['5m', '15m', '1h', '4h', '1d'] as const
 type Interval = (typeof INTERVALS)[number]
@@ -194,6 +195,10 @@ const clockTime = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { h
       <div><dt>24h turnover</dt><dd>{{ n(market.turnover_24h) }} <small class="muted">silver</small></dd></div>
       <div><dt>Bid / ask</dt><dd><span class="up">{{ bestBid ? n(bestBid) : '—' }}</span> / <span class="down">{{ bestAsk ? n(bestAsk) : '—' }}</span></dd></div>
       <div><dt>Spread</dt><dd>{{ spread !== null ? n(spread) : '—' }}<small v-if="spread !== null && mid" class="muted"> ({{ ((spread / mid) * 100).toFixed(1) }}%)</small></dd></div>
+      <div v-if="market.market_cap != null" title="All the gold in the game (held by everyone, plus what's on sale) at the last traded price">
+        <dt>Market cap</dt>
+        <dd>{{ n(market.market_cap) }} <small class="muted">silver</small><br><small class="muted">{{ n(market.gold_supply) }} gold</small></dd>
+      </div>
       <div v-if="market.supply?.pct != null" :title="SUPPLY_HINT">
         <dt>Merchant gold</dt>
         <dd :class="supplyClass">{{ market.supply.pct }}%<small class="muted"> of {{ n(market.supply.float) }}</small></dd>

@@ -180,6 +180,8 @@ class ExchangeService
         // The price 24 hours ago: the last trade before then, else the first one since.
         $open = ExchangeFill::where('created_at', '<=', $since)->latest('id')->value('price') ?? (clone $day)->orderBy('id')->value('price');
         $change = $last && $open ? $last->price - $open : null;
+        // All the gold there is: what everyone holds, plus what's on sale.
+        $supply = (int) Character::sum('gold') + (int) ExchangeOrder::where('status', 'open')->where('side', 'sell')->sum('remaining');
 
         return [
             'last_price' => $last?->price,
@@ -192,6 +194,8 @@ class ExchangeService
             'trades_24h' => (clone $day)->count(),
             'high_24h' => (clone $day)->max('price'),
             'low_24h' => (clone $day)->min('price'),
+            'gold_supply' => $supply,
+            'market_cap' => $last ? $supply * $last->price : null,
             'recent' => ExchangeFill::latest('id')->limit(30)->get()->map(fn ($f) => self::trade($f))->all(),
         ];
     }
