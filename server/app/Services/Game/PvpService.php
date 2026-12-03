@@ -111,16 +111,29 @@ class PvpService
             $hit = $this->balance->rollPvpAttack($me, $them);
             $them->hp -= $hit->damage;
             $dTaken += $hit->damage;
-            $data = ['round' => $round, 'damage' => $hit->damage, 'crit' => $hit->crit, 'result' => $hit->result];
+            // Their thorns throw part of your blow back at you.
+            $spikes = Balance::thorns($them, $hit);
+            $me->hp -= $spikes;
+            $aTaken += $spikes;
+            $yours = self::yourSwing($hit, $them->name).($spikes ? " Their thorns hit you for {$spikes}." : '');
+            $data = ['round' => $round, 'damage' => $hit->damage, 'crit' => $hit->crit, 'result' => $hit->result, 'thorns_taken' => $spikes];
             if ($them->hp <= 0) {
-                $log?->add('player_hit', self::yourSwing($hit, $them->name)." {$them->name} goes down.", $data);
+                $log?->add('player_hit', "$yours {$them->name} goes down.", $data + ['player_hp' => max(0, $me->hp), 'enemy_hp' => 0]);
+                break;
+            }
+            if ($me->hp <= 0) {
+                $log?->add('round', "$yours You go down.", $data + ['taken' => $spikes, 'player_hp' => 0, 'enemy_hp' => max(0, $them->hp)]);
                 break;
             }
             $back = $this->balance->rollPvpAttack($them, $me);
             $me->hp -= $back->damage;
             $aTaken += $back->damage;
-            $log?->add('round', self::yourSwing($hit, $them->name).' '.self::theirSwing($back, $them->name),
-                $data + ['taken' => $back->damage, 'their_result' => $back->result, 'dodged' => $back->dodged, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $them->hp)]);
+            // Your thorns throw part of their blow back.
+            $thorns = Balance::thorns($me, $back);
+            $them->hp -= $thorns;
+            $dTaken += $thorns;
+            $log?->add('round', $yours.' '.self::theirSwing($back, $them->name).($thorns ? " Your thorns hit back for {$thorns}." : ''),
+                $data + ['taken' => $back->damage + $spikes, 'thorns' => $thorns, 'their_result' => $back->result, 'dodged' => $back->dodged, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $them->hp)]);
         }
         $outcome = $them->hp <= 0 ? 'win' : ($me->hp <= 0 ? 'loss' : 'draw');
 

@@ -429,7 +429,13 @@ class HuntService
             $line[] = $t === 0
                 ? ($back->dodged ? "The {$name} swings and you dodge." : "The {$name} hits you for {$back->damage}.")
                 : ($back->dodged ? "The {$name} swings at {$target->name}, who dodges." : "The {$name} hits {$target->name} for {$back->damage}.".($target->hp <= 0 ? " {$target->name} falls." : ''));
-            $log?->add('round', implode(' ', $line), $data + ['taken' => $t === 0 ? $back->damage : 0, 'dodged' => $t === 0 && $back->dodged, 'target' => $t === 0 ? null : $target->name, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $foe->hp)]);
+            // Thorns: the one it hit throws part of the blow straight back.
+            if (($thorns = Balance::thorns($target, $back)) > 0) {
+                $dealt[$t] += min($thorns, max(0, $foe->hp));
+                $foe->hp -= $thorns;
+                $line[] = ($t === 0 ? 'Your thorns' : "{$target->name}'s thorns")." hit back for {$thorns}.".($foe->hp <= 0 ? " The {$name} falls." : '');
+            }
+            $log?->add($foe->hp <= 0 ? 'player_hit' : 'round', implode(' ', $line), $data + ['taken' => $t === 0 ? $back->damage : 0, 'dodged' => $t === 0 && $back->dodged, 'target' => $t === 0 ? null : $target->name, 'thorns' => $thorns, 'player_hp' => max(0, $me->hp), 'enemy_hp' => max(0, $foe->hp)]);
         }
 
         return ['outcome' => $foe->hp <= 0 ? 'win' : ($me->hp <= 0 ? 'loss' : 'draw'), 'rounds' => $round, 'dealt' => $dealt];

@@ -240,7 +240,10 @@ class RaidService
             $c->energy -= config('game.energy.raid');
             $c->last_seen_at = now();
             $c->save();
-            $log->add('enemy_hit', $back->dodged ? "The {$boss->name} lashes out and you dodge." : "The {$boss->name} lashes back for {$back->damage}.", ['taken' => $back->damage]);
+            // Thorns throw part of its blow back, and count toward your damage.
+            $thorns = Balance::thorns($me, $back);
+            $total += $thorns;
+            $log->add('enemy_hit', ($back->dodged ? "The {$boss->name} lashes out and you dodge." : "The {$boss->name} lashes back for {$back->damage}.").($thorns ? " Your thorns hit back for {$thorns}." : ''), ['taken' => $back->damage, 'thorns' => $thorns]);
 
             $p = RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->first();
             if ($p) {
