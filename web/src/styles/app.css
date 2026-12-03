@@ -148,6 +148,8 @@ b.win { color: var(--r2); } b.loss { color: var(--danger); }
 .ex-price { position: relative; font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; border-radius: 6px; padding: 0 4px; margin-left: -4px; }
 .ex-change { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ex-change.up { color: var(--ok); } .ex-change.down { color: var(--danger); } .ex-change.flat { color: var(--muted); }
+.ex-figs dd.warn { color: var(--accent); }
+.ex-scarce { flex-basis: 100%; margin: 8px 0 0; padding: 6px 10px; border-radius: 6px; background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .ex-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px 20px; margin: 0; flex: 1; min-width: 260px; }
 .ex-figs dt, .ex-summary dt { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
 .ex-figs dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

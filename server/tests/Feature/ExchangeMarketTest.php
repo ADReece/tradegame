@@ -92,7 +92,7 @@ class ExchangeMarketTest extends TestCase
         });
         $gold = fn () => (int) Character::sum('gold') + (int) ExchangeOrder::where('status', 'open')->where('side', 'sell')->sum('remaining');
         $before = $gold();
-        config(['game.bots.market.makers' => 2, 'game.bots.market.takers' => [3, 3]]);
+        config(['game.bots.market.makers' => 2, 'game.bots.market.takers' => [3, 3], 'game.bots.market.float_gold' => 0]);
         $market = app(MarketService::class);
         for ($i = 0; $i < 15; $i++) {
             $market->tick();
@@ -110,12 +110,83 @@ class ExchangeMarketTest extends TestCase
 
     public function test_the_fair_price_stays_within_its_band(): void
     {
-        config(['game.bots.market.volatility_pct' => 30, 'game.bots.gold_price' => 100]);
+        config(['game.bots.market.volatility_pct' => 30, 'game.bots.gold_price' => 100, 'game.bots.market.float_gold' => 0]);
         $market = app(MarketService::class);
         for ($i = 0; $i < 50; $i++) {
             $p = $market->drift();
             $this->assertGreaterThanOrEqual(50, $p);
             $this->assertLessThanOrEqual(150, $p);
         }
+    }
+    /** Six trading bots holding $gold each. */
+    private function bots(int $gold)
+    {
+        return collect(range(1, 6))->map(function ($i) use ($gold) {
+            $c = $this->player(['gold' => $gold, 'silver' => 500_000, 'level' => 10], "Bot$i");
+            $c->user->forceFill(['is_bot' => true])->save();
+
+            return $c;
+        });
+    }
+
+    public function test_the_bots_refill_their_float_bit_by_bit(): void
+    {
+        Event::fake([ExchangeUpdated::class]);
+        $this->bots(100); // 600 of a 6,000 float
+        config(['game.bots.market.float_gold' => 6000, 'game.bots.market.refill_pct' => 1, 'game.bots.market.strike_per_mille' => 0]);
+        $r = app(MarketService::class)->tick();
+
+        $this->assertSame(54, $r['minted'], '1% of the 5,400 shortfall');
+        $this->assertFalse($r['strike']);
+        $this->assertSame(654, MarketService::botGold());
+        $this->assertSame(['bot_gold' => 654, 'float' => 6000, 'pct' => 11], MarketService::supply());
+
+        // A full float gets nothing.
+        config(['game.bots.market.float_gold' => 600]);
+        $this->assertSame(0, app(MarketService::class)->tick()['minted']);
+    }
+
+    public function test_gold_gets_dear_as_players_buy_up_the_float(): void
+    {
+        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1, 'game.bots.market.band_pct' => 100]);
+        $bots = $this->bots(1000);
+        config(['game.bots.market.float_gold' => 6000]);
+        $market = app(MarketService::class);
+        $this->assertSame(100, $market->drift(), 'full float: the normal price');
+
+        $bots->each(fn ($b) => $b->forceFill(['gold' => 500])->save()); // half bought up
+        $this->assertSame(round(100 * 2 ** 0.7), (float) $market->drift(), 'scarce: dearer');
+
+        $bots->each(fn ($b) => $b->forceFill(['gold' => 50])->save());
+        $this->assertSame(200, $market->drift(), 'never past the band');
+    }
+
+    public function test_a_gold_strike_floods_the_market_and_the_price_falls(): void
+    {
+        Event::fake([ExchangeUpdated::class]);
+        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1]);
+        $this->bots(100); // 10% of the float
+        config(['game.bots.market.float_gold' => 6000]);
+        $market = app(MarketService::class);
+        $this->assertSame(150, $market->drift(), 'scarce: at the ceiling');
+
+        config(['game.bots.market.reversion' => 0.03, 'game.bots.market.strike_per_mille' => 1000, 'game.bots.market.strike_pct' => [80, 80], 'game.bots.market.refill_pct' => 0]);
+        $r = $market->tick();
+
+        $this->assertTrue($r['strike']);
+        $this->assertSame(4800, $r['minted'], '80% of the float');
+        $this->assertLessThan(130, $r['fair'], 'the price drops at once, not just a few % a minute');
+        $this->assertDatabaseHas('chat_messages', ['body' => '⛏ A rich new gold seam has been struck! Merchants are bringing 4,800 gold to the exchange.']);
+
+        // No strikes while the float is healthy.
+        $this->assertFalse($market->tick()['strike']);
+    }
+
+    public function test_the_exchange_shows_how_much_gold_the_merchants_hold(): void
+    {
+        $this->bots(500);
+        config(['game.bots.market.float_gold' => 6000]);
+        $me = $this->player([], 'Me');
+        $this->actingAsPlayer($me)->getJson('/api/v1/exchange')->assertOk()->assertJsonPath('supply', ['bot_gold' => 3000, 'float' => 6000, 'pct' => 50]);
     }
 }

@@ -25,6 +25,7 @@ interface Market {
   last_price: number | null; last_side: Side | null; open_24h: number | null; change_24h: number | null; change_pct_24h: number | null
   volume_24h: number; turnover_24h: number; trades_24h: number; high_24h: number | null; low_24h: number | null
   recent: Trade[]; fee_pct: number; max_open_orders: number; my_orders: Order[]; my_trades: Trade[]
+  supply?: { bot_gold: number; float: number; pct: number | null }
 }
 const INTERVALS = ['5m', '15m', '1h', '4h', '1d'] as const
 type Interval = (typeof INTERVALS)[number]
@@ -54,6 +55,12 @@ const bestAsk = computed(() => market.value?.asks[0]?.price ?? null)
 const bestBid = computed(() => market.value?.bids[0]?.price ?? null)
 const spread = computed(() => (bestAsk.value && bestBid.value ? bestAsk.value - bestBid.value : null))
 const mid = computed(() => (bestAsk.value && bestBid.value ? (bestAsk.value + bestBid.value) / 2 : null))
+// The bots' gold float: low means players have bought it up and the price is inflated.
+const SUPPLY_HINT = 'Gold the merchants hold, out of their usual stock. When players buy it up, gold gets dear; new gold keeps arriving to refill it, and a gold strike can bring a lot at once, pulling the price back down.'
+const supplyClass = computed(() => {
+  const p = market.value?.supply?.pct ?? 100
+  return p < 35 ? 'down' : p < 70 ? 'warn' : ''
+})
 const direction = computed(() => {
   const c = market.value?.change_24h ?? 0
   return c > 0 ? 'up' : c < 0 ? 'down' : 'flat'
@@ -187,7 +194,14 @@ const clockTime = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { h
       <div><dt>24h turnover</dt><dd>{{ n(market.turnover_24h) }} <small class="muted">silver</small></dd></div>
       <div><dt>Bid / ask</dt><dd><span class="up">{{ bestBid ? n(bestBid) : '—' }}</span> / <span class="down">{{ bestAsk ? n(bestAsk) : '—' }}</span></dd></div>
       <div><dt>Spread</dt><dd>{{ spread !== null ? n(spread) : '—' }}<small v-if="spread !== null && mid" class="muted"> ({{ ((spread / mid) * 100).toFixed(1) }}%)</small></dd></div>
+      <div v-if="market.supply?.pct != null" :title="SUPPLY_HINT">
+        <dt>Merchant gold</dt>
+        <dd :class="supplyClass">{{ market.supply.pct }}%<small class="muted"> of {{ n(market.supply.float) }}</small></dd>
+      </div>
     </dl>
+    <p v-if="market.supply?.pct != null && market.supply.pct < 60" class="small ex-scarce">
+      <Icon name="gold" /> Merchants are short of gold, so it's dear. New gold is on its way, and a gold strike can bring a lot at once: prices bought now may not last.
+    </p>
   </div>
 
   <div v-if="market" class="ex-grid">
