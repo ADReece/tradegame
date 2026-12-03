@@ -176,9 +176,9 @@ export function raidEmbed(raid: any): EmbedBuilder {
   const left = Math.max(0, Math.floor((Date.parse(raid.ends_at) - Date.now()) / 60000))
   const top = raid.leaderboard.slice(0, 5).map((b: any, i: number) => `${i + 1}. ${esc(b.name)} · ${n(b.damage)}`).join('\n')
   return new EmbedBuilder()
-    .setTitle(`${raid.kind === 'world' ? '🌍' : '⚔️'} ${raid.label}: ${raid.boss.name}`)
+    .setTitle(`${raid.kind === 'world' ? '🌍' : '⚔️'} ${raid.title ?? raid.label}${raid.kind === 'world' ? `: ${raid.boss.name}` : ''}`)
     .setColor(raid.kind === 'weekly' ? 0xa970ff : raid.kind === 'daily' ? 0xff9f1c : 0xff4d5e)
-    .setDescription(`${bar(raid.hp, raid.max_hp, 16)}\n**${n(raid.hp)}** / ${n(raid.max_hp)} HP · level ${raid.boss.level}`)
+    .setDescription(`${(raid.stage_count ?? 1) > 1 ? `Boss ${raid.stage} of ${raid.stage_count}: **${esc(raid.boss.name)}**\n` : ''}${bar(raid.hp, raid.max_hp, 16)}\n**${n(raid.hp)}** / ${n(raid.max_hp)} HP · level ${raid.boss.level}`)
     .addFields(
       // Public posts (no my_hits) use a Discord timestamp, so the countdown never goes stale.
       { name: raid.status === 'active' ? (raid.kind === 'world' ? 'Ends' : 'Escapes') : 'Status', value: raid.status === 'active' ? (pub ? `<t:${Math.floor(Date.parse(raid.ends_at) / 1000)}:R>` : left >= 60 ? `in ${Math.floor(left / 60)}h ${left % 60}m` : `in ${left}m`) : raidStatus(raid.status), inline: true },
@@ -286,7 +286,7 @@ export function raidLootEmbed(raid: any, loot: { rank: number; name: string; dam
   }
   const more = raid.participants - loot.length
   return new EmbedBuilder()
-    .setTitle(`🏆 ${raid.label}: ${raid.boss.name} has fallen!`)
+    .setTitle(raid.kind === 'world' ? `🏆 ${raid.label}: ${raid.boss.name} has fallen!` : `🏆 ${raid.title ?? raid.label} is cleared!`)
     .setColor(0x3ddc84)
     .setDescription((text || '_No raiders._') + (more > 0 ? `\n…and ${more} more ${more === 1 ? 'raider' : 'raiders'}, who each got a crate.` : ''))
     .setFooter({ text: `${raid.participants} ${raid.participants === 1 ? 'raider' : 'raiders'} took part` })

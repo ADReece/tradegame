@@ -47,8 +47,9 @@ class AdminInsightController extends Controller
         return response()->json([
             'live' => RaidResource::collection($live)->resolve($request),
             'recent' => Raid::with('enemy')->where('status', '<>', 'active')->latest('id')->limit(10)->get()
-                ->map(fn (Raid $r) => ['id' => $r->id, 'kind' => $r->kind, 'label' => $r->label(), 'boss' => $r->enemy->name, 'status' => $r->status, 'raiders' => $r->participants()->count(), 'ended_at' => $r->ended_at?->toIso8601String()]),
+                ->map(fn (Raid $r) => ['id' => $r->id, 'kind' => $r->kind, 'label' => $r->title(), 'boss' => $r->enemy->name, 'status' => $r->status, 'raiders' => $r->participants()->count(), 'ended_at' => $r->ended_at?->toIso8601String()]),
             'events' => collect(config('game.raids.events'))->map(fn ($e, $k) => ['kind' => $k, 'label' => $e['label'], 'minutes' => $e['minutes']])->values(),
+            'tiers' => collect(config('game.raids.tiers'))->map(fn ($t, $k) => ['tier' => $k, 'name' => $t['name'], 'min' => $t['min'], 'max' => $t['max']])->values(),
         ]);
     }
 
@@ -63,9 +64,9 @@ class AdminInsightController extends Controller
 
     public function startEvent(Request $request): JsonResponse
     {
-        $q = $request->validate(['kind' => 'required|string', 'minutes' => 'nullable|integer|min:5|max:720']);
-        $raid = $this->raids->startEvent($q['kind'], $q['minutes'] ?? null);
-        $this->log($request, 'start raid', ['kind' => $q['kind'], 'boss' => $raid->enemy->name, 'minutes' => $q['minutes'] ?? null]);
+        $q = $request->validate(['kind' => 'required|string', 'minutes' => 'nullable|integer|min:5|max:720', 'tier' => 'nullable|integer|min:1']);
+        $raid = $this->raids->startEvent($q['kind'], $q['minutes'] ?? null, $q['tier'] ?? null);
+        $this->log($request, 'start raid', ['kind' => $q['kind'], 'tier' => $q['tier'] ?? null, 'boss' => $raid->enemy->name, 'minutes' => $q['minutes'] ?? null]);
 
         return $this->raids($request);
     }

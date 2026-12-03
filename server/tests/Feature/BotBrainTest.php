@@ -177,8 +177,10 @@ class BotBrainTest extends TestCase
     public function test_a_bot_strikes_a_live_raid_and_sends_spare_pets_on_missions(): void
     {
         config(['game.bots.raid_pct' => 100, 'game.bots.pet_mission_pct' => 100]);
-        $boss = \App\Models\Enemy::where('is_boss', true)->orderBy('level')->firstOrFail();
-        $raid = \App\Models\Raid::create(['status' => 'active', 'kind' => 'daily', 'scheduled_for' => now()->startOfMinute(), 'enemy_id' => $boss->id, 'max_hp' => 100000, 'hp' => 100000, 'starts_at' => now(), 'ends_at' => now()->addHour()]);
+        $boss = \App\Models\Enemy::where('raid_tier', 1)->orderBy('level')->firstOrFail();
+        // A level 10 bot raids in tier 1 (levels 1-20); a raid for another tier is left alone.
+        $other = \App\Models\Raid::create(['status' => 'active', 'kind' => 'daily', 'tier' => 2, 'scheduled_for' => now()->startOfMinute(), 'enemy_id' => $boss->id, 'stages' => [['enemy_id' => $boss->id, 'max_hp' => 100000]], 'max_hp' => 100000, 'hp' => 100000, 'starts_at' => now(), 'ends_at' => now()->addHour()]);
+        $raid = \App\Models\Raid::create(['status' => 'active', 'kind' => 'daily', 'tier' => 1, 'scheduled_for' => now()->startOfMinute(), 'enemy_id' => $boss->id, 'stages' => [['enemy_id' => $boss->id, 'max_hp' => 100000]], 'max_hp' => 100000, 'hp' => 100000, 'starts_at' => now(), 'ends_at' => now()->addHour()]);
         $bot = $this->bot(10, ['energy' => 100, 'max_hp' => 500, 'hp' => 500]);
         $pet = Item::where('slot', \App\Enums\Slot::Pet->value)->where('rarity', '<=', 3)->orderBy('id')->firstOrFail();
         app(CharacterService::class)->locked($bot, fn ($c) => app(InventoryService::class)->give($c, $pet->id, 2, petLevel: 5));
@@ -186,6 +188,7 @@ class BotBrainTest extends TestCase
         $did = implode(', ', app(BotService::class)->turn($bot->fresh()));
         $this->assertStringContainsString('struck a boss', $did);
         $this->assertLessThan(100000, (int) $raid->fresh()->hp);
+        $this->assertSame(100000, (int) $other->fresh()->hp);
         $this->assertStringContainsString('sent a pet on a mission', $did);
         $this->assertSame(1, \App\Models\PetMission::where('character_id', $bot->id)->where('status', 'away')->count());
     }

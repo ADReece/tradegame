@@ -22,43 +22,140 @@ class RaidTest extends TestCase
         $this->assertSame(['daily Sat 12:00Z', 'daily Sat 20:00Z', 'weekly Sat 21:00Z', 'daily Sun 11:00Z', 'daily Sun 19:00Z'], $fmt);
     }
 
-    public function test_events_spawn_once_during_their_slot_and_announce_in_chat(): void
+    public function test_events_spawn_once_per_tier_with_players_and_announce_in_chat(): void
     {
-        $this->player(['level' => 15, 'last_seen_at' => now()]);
+        $this->player(['level' => 15, 'last_seen_at' => now()]);   // tier 1
+        $this->player(['level' => 60, 'last_seen_at' => now()]);   // tier 3
         CarbonImmutable::setTestNow('2026-12-02 12:05 UTC');
         Carbon::setTestNow('2026-12-02 12:05 UTC');
         $raids = app(RaidService::class);
         $raids->tick();
         $raids->tick();
-        $this->assertSame(1, Raid::where('kind', 'daily')->count());
-        $raid = Raid::where('kind', 'daily')->first();
-        $this->assertSame('2026-12-02 13:00:00', $raid->ends_at->utc()->format('Y-m-d H:i:s'));
-        $this->assertDatabaseHas('chat_messages', ['sender_id' => null]);
-        Carbon::setTestNow('2026-12-02 13:01 UTC');
-        CarbonImmutable::setTestNow('2026-12-02 13:01 UTC');
+        $this->assertSame([1, 3], Raid::where('kind', 'daily')->orderBy('tier')->pluck('tier')->all(), 'one raid per tier with players');
+        $raid = Raid::where('kind', 'daily')->where('tier', 1)->first();
+        $this->assertSame('2026-12-02 13:30:00', $raid->ends_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertCount(3, $raid->stages, 'tier 1 dailies have three bosses');
+        $this->assertCount(6, Raid::where('tier', 3)->first()->stages);
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '⚔ Daily raid: Barrowdeep (levels 1–20) has begun: 3 bosses%')->exists());
+        Carbon::setTestNow('2026-12-02 13:31 UTC');
+        CarbonImmutable::setTestNow('2026-12-02 13:31 UTC');
         $raids->tick();
         $this->assertSame('expired', $raid->fresh()->status);
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%brought down 0 of 3 bosses%')->exists());
         Carbon::setTestNow();
         CarbonImmutable::setTestNow();
     }
 
-    public function test_striking_and_killing_a_boss_pays_everyone(): void
+    public function test_raid_bosses_are_their_own_and_the_weekly_is_the_longest(): void
+    {
+        $raids = app(RaidService::class);
+        foreach (config('game.raids.tiers') as $t => $cfg) {
+            $daily = $raids->lineup('daily', $t);
+            $weekly = $raids->lineup('weekly', $t);
+            $this->assertCount($cfg['bosses'], $daily);
+            $this->assertCount($cfg['bosses'] + 2, $weekly);
+            $this->assertSame($weekly->sortBy('level')->pluck('id')->all(), $weekly->pluck('id')->all(), 'weakest first');
+            $this->assertNotContains($weekly->last()->id, $daily->pluck('id')->all(), "the weekly's final boss is the weekly's alone");
+            $this->assertSame(10, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', 4)->count());
+            $this->assertSame(1, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', 5)->count());
+            $this->assertSame(4, Item::where('raid_tier', $t)->where('source', 'weekly')->where('rarity', 5)->count());
+        }
+        // Raid bosses never roam as the world boss.
+        for ($i = 0; $i < 5; $i++) {
+            $raids->summonWorld(true);
+            $this->assertNull(Raid::where('kind', 'world')->where('status', 'active')->first()->enemy->raid_tier);
+        }
+    }
+
+    /** Knocks the current boss down to 1 HP, then $who finishes it. */
+    private function finishBoss(Raid $raid, $who)
+    {
+        $raid->refresh()->update(['hp' => 1]);
+        $who->refresh()->forceFill(['energy' => 100, 'hp' => $who->effectiveMaxHp()])->save();
+
+        return $this->actingAsPlayer($who)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+    }
+
+    public function test_bosses_fall_in_turn_and_a_full_clear_hands_out_raid_gear(): void
     {
         $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider1');
         $b = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider2');
         $raids = app(RaidService::class);
-        $raid = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour());
-        $this->assertGreaterThan(0, $raid->max_hp);
+        $raid = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), 1);
+        $first = $raid->enemy->name;
 
-        $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk()->assertJsonPath('raid.my_hits', 1);
-        $raid->update(['hp' => 1]);
+        $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk()->assertJsonPath('raid.my_hits', 1)->assertJsonPath('raid.stage', 1);
         $silverBefore = (int) $a->fresh()->silver;
-        $this->actingAsPlayer($b)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk()->assertJsonPath('raid.status', 'slain');
-        $this->assertGreaterThan($silverBefore, (int) $a->fresh()->silver);
+        $res = $this->finishBoss($raid, $b);
+        $res->assertJsonPath('raid.status', 'active')->assertJsonPath('raid.stage', 2)->assertJsonPath('raid.stages.0.state', 'down')->assertJsonPath('raid.stages.1.state', 'up');
+        $this->assertGreaterThan($silverBefore, (int) $a->fresh()->silver, 'each boss pays out as it falls');
+        $this->assertNotSame($first, $raid->fresh()->enemy->name);
+        $this->assertSame((int) $raid->fresh()->max_hp, (int) $raid->fresh()->hp, 'the next boss starts at full health');
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', "%{$first} has fallen!%")->exists());
+
+        $this->finishBoss($raid, $a);
+        config(['game.raids.legendary_per_mille' => 1000]);
+        $this->finishBoss($raid, $b)->assertJsonPath('raid.status', 'slain');
+
+        $epics = Item::where('raid_tier', 1)->where('source', 'raid')->where('rarity', 4)->pluck('id');
+        $legendary = Item::where('raid_tier', 1)->where('source', 'raid')->where('rarity', 5)->value('id');
+        foreach ([$a, $b] as $who) {
+            $this->assertSame(1, $epics->sum(fn ($id) => $who->fresh()->quantityOf($id)), 'one raid Epic each');
+            $this->assertSame(1, $who->fresh()->quantityOf($legendary));
+        }
         $top = $raid->participants()->orderByDesc('damage')->first()->character;
         $this->assertSame(1, $top->quantityOf(Item::idByKey('crate_gilded')));
         $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertUnprocessable()->assertJsonPath('message', 'That raid is over.');
-        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%has been slain by 2 raiders%')->exists());
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%is cleared: all 3 bosses slain by 2 raiders%')->exists());
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 Raider1 won %from Barrowdeep!')->exists());
+    }
+
+    public function test_a_weekly_clear_guarantees_weekly_only_gear_but_not_for_passengers_or_bots(): void
+    {
+        config(['game.raids.legendary_per_mille' => 0]);
+        $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider1');
+        $tiny = $this->player(['level' => 15, 'atk' => 1, 'last_seen_at' => now()], 'Passenger');
+        $bot = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Botty');
+        $bot->user->forceFill(['is_bot' => true])->save();
+        $raid = app(RaidService::class)->spawnEvent('weekly', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHours(3), 1);
+        $this->assertCount(5, $raid->stages);
+
+        $this->actingAsPlayer($tiny)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        \App\Models\RaidParticipant::where('raid_id', $raid->id)->where('character_id', $tiny->id)->update(['damage' => 1]);
+        $this->actingAsPlayer($bot)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        for ($i = 0; $i < 5; $i++) {
+            $this->finishBoss($raid, $a);
+        }
+        \App\Models\RaidParticipant::where('raid_id', $raid->id)->where('character_id', $a->id)->update(['damage' => 1_000_000]);
+        $this->assertSame('slain', $raid->fresh()->status);
+
+        $weekly = Item::where('raid_tier', 1)->where('source', 'weekly')->pluck('id');
+        $raidGear = Item::where('raid_tier', 1)->pluck('id');
+        $this->assertSame(1, $weekly->sum(fn ($id) => $a->fresh()->quantityOf($id)), 'one weekly-only Legendary');
+        $this->assertSame(0, $raidGear->sum(fn ($id) => $tiny->fresh()->quantityOf($id)), 'too little damage for raid gear');
+        $this->assertSame(0, $raidGear->sum(fn ($id) => $bot->fresh()->quantityOf($id)), 'bots never get raid gear');
+        $this->assertSame(2, $a->fresh()->quantityOf(Item::idByKey('crate_gilded')), 'weekly top damage: two Gilded Caches');
+    }
+
+    public function test_players_see_and_strike_only_their_own_tier(): void
+    {
+        $low = $this->player(['level' => 10, 'last_seen_at' => now()]);
+        $high = $this->player(['level' => 30, 'last_seen_at' => now()]);
+        $raids = app(RaidService::class);
+        $t1 = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), 1);
+        $t2 = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), 2);
+
+        $mine = $this->actingAsPlayer($low)->getJson('/api/v1/raids')->assertOk();
+        $this->assertSame([$t1->id], array_column($mine->json('events'), 'id'));
+        $mine->assertJsonPath('tier.name', 'Barrowdeep')->assertJsonPath('tier.bosses', ['daily' => 3, 'weekly' => 5])->assertJsonCount(10, 'tier.loot.epics')->assertJsonCount(4, 'tier.loot.weekly');
+        $this->assertSame([$t2->id], array_column($this->actingAsPlayer($high)->getJson('/api/v1/raids')->json('events'), 'id'));
+
+        $this->actingAsPlayer($high)->postJson("/api/v1/raids/{$t1->id}/strike")->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'levels 1–20'));
+        // Levelling up mid-raid doesn't lock you out of a raid you joined.
+        $this->actingAsPlayer($low)->postJson("/api/v1/raids/{$t1->id}/strike")->assertOk();
+        $low->refresh()->forceFill(['level' => 25, 'energy' => 100])->save();
+        $this->actingAsPlayer($low)->postJson("/api/v1/raids/{$t1->id}/strike")->assertOk();
+        $this->assertContains($t1->id, array_column($this->getJson('/api/v1/raids')->json('events'), 'id'));
     }
 
     public function test_raid_overview_has_world_boss_next_event_and_schedule(): void
@@ -96,14 +193,16 @@ class RaidTest extends TestCase
         $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider1');
         $b = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider2');
         $raids = app(RaidService::class);
-        $raid = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour());
+        $raid = $raids->spawnEvent('daily', CarbonImmutable::now()->subMinute(), CarbonImmutable::now()->addHour(), 1);
         Event::assertDispatched(RaidAnnounced::class, fn ($e) => $e->type === 'spawned' && $e->raid['id'] === $raid->id
             && $e->raid['hp'] === (int) $raid->max_hp && $e->raid['boss']['name'] === $raid->enemy->name && ! array_key_exists('my_hits', $e->raid)
+            && $e->raid['stage_count'] === 3 && $e->raid['title'] === 'Daily raid: Barrowdeep (levels 1–20)'
             && $e->broadcastAs() === 'raid.spawned' && $e->broadcastOn()[0]->name === 'raids');
 
         $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
-        $raid->update(['hp' => 1]);
-        $this->actingAsPlayer($b)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $this->finishBoss($raid, $b);
+        $this->finishBoss($raid, $b);
+        $this->finishBoss($raid, $b);
         Event::assertDispatched(RaidAnnounced::class, function ($e) use ($raid) {
             if ($e->type !== 'slain') {
                 return false;

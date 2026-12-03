@@ -163,10 +163,19 @@ export interface AuctionGroup {
   ends_first: string
 }
 
+export interface RaidTier { tier: number; name: string; min: number; max: number }
+
 export interface Raid {
   id: number
   kind: 'world' | 'daily' | 'weekly'
   label: string
+  /** "Daily raid: Barrowdeep (levels 1–20)"; just the label for the world boss. */
+  title: string
+  tier: RaidTier | null
+  /** Which boss is up (1-based), of how many; 1 of 1 for the world boss. */
+  stage: number
+  stage_count: number
+  stages: { name: string; level: number; state: 'down' | 'up' | 'ahead' }[]
   boss: Enemy
   hp: number
   max_hp: number
@@ -177,6 +186,9 @@ export interface Raid {
   participants: number
   my_damage: number
   my_hits: number
+  /** Silver and experience you've earned so far from this raid's fallen bosses. */
+  my_silver: number
+  my_xp: number
   leaderboard: { name: string; damage: number; hits: number; is_me: boolean }[]
 }
 

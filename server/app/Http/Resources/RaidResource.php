@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Enemy;
 use App\Models\RaidParticipant;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -13,11 +14,23 @@ class RaidResource extends JsonResource
     {
         $me = $request->user()?->character?->id;
         $mine = $me ? RaidParticipant::where('raid_id', $this->id)->where('character_id', $me)->first() : null;
+        // A raid's bosses in order: those already down, the one up now, and those still to come.
+        $ids = array_column($this->stages ?? [], 'enemy_id');
+        $enemies = $ids ? Enemy::whereIn('id', $ids)->get()->keyBy('id') : collect();
+        $tier = $this->tier ? config("game.raids.tiers.{$this->tier}") : null;
 
         return [
             'id' => $this->id,
             'kind' => $this->kind,
             'label' => $this->label(),
+            'title' => $this->title(),
+            'tier' => $this->tier ? ['tier' => (int) $this->tier, 'name' => $tier['name'], 'min' => $tier['min'], 'max' => $tier['max']] : null,
+            'stage' => (int) $this->stage + 1,
+            'stage_count' => $this->stageCount(),
+            'stages' => collect($ids)->map(fn ($id, $i) => [
+                'name' => $enemies[$id]?->name, 'level' => $enemies[$id]?->level,
+                'state' => $this->status === 'slain' || $i < $this->stage ? 'down' : ($i === (int) $this->stage ? 'up' : 'ahead'),
+            ])->values(),
             'boss' => new EnemyResource($this->enemy),
             'hp' => (int) $this->hp,
             'max_hp' => (int) $this->max_hp,
@@ -28,6 +41,8 @@ class RaidResource extends JsonResource
             'participants' => $this->participants()->count(),
             'my_damage' => $mine ? (int) $mine->damage : 0,
             'my_hits' => $mine ? (int) $mine->hits : 0,
+            'my_silver' => $mine ? (int) $mine->silver : 0,
+            'my_xp' => $mine ? (int) $mine->xp : 0,
             'leaderboard' => RaidParticipant::with('character.user')->where('raid_id', $this->id)->orderByDesc('damage')->limit(10)->get()
                 ->map(fn ($p) => ['name' => $p->character?->name(), 'damage' => (int) $p->damage, 'hits' => (int) $p->hits, 'is_me' => $p->character_id === $me]),
         ];

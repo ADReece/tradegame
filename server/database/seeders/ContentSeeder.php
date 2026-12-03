@@ -8,6 +8,7 @@ use App\Game\Balance;
 use App\Models\Enemy;
 use App\Models\Item;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Game content: enemies to level 120 across ten zones, raid bosses, thirteen
@@ -44,7 +45,7 @@ class ContentSeeder extends Seeder
                 'description' => $i['description'] ?? null,
                 'source' => $i['source'] ?? 'drop',
                 'crate_tier' => $i['crate_tier'] ?? null,
-            ]);
+            ] + (isset($i['raid_tier']) ? ['raid_tier' => $i['raid_tier']] : []));
             $this->items++;
         };
 
@@ -458,6 +459,93 @@ class ContentSeeder extends Seeder
             ['Voidmother', 120, 'The Howling Void'],
         ] as [$name, $lvl, $zone]) {
             $enemy($name, $lvl, 6, $zone, true, 50 * $lvl);
+        }
+
+        // ===========================================================================
+        // Raids by tier (config game.raids.tiers): bosses fought in turn, never
+        // found while hunting or as the world boss, and gear found nowhere else.
+        // Skipped until the migration that adds raid_tier has run.
+        // ===========================================================================
+        if (Schema::hasColumn('enemies', 'raid_tier')) {
+            $raidTiers = [
+                // tier => [bosses, weakest first; the last is fought only in the weekly raid], [epic pet name, pet effects],
+                //         the raid legendary [name, slot, effects], weekly legendaries [weapon, shield, armour, trinket]
+                1 => [
+                    ['Snagtooth the Goblin Warchief', 'Old Mother Bramble', 'Gorvak the Bridge Troll', 'The Barrow King', 'Fenrisa, Wolf of the Long Night'],
+                    ['Barrowdeep Ghosthound', ['loot_pct' => 6]],
+                    ["Barrow King's Crown-Splitter", Slot::Weapon->value, ['crit_pct' => 6]],
+                    ['Fang of the Long Night', 'Moonhowl Ward', 'Pelt of Fenrisa', 'Eye of the Hunting Moon'],
+                ],
+                2 => [
+                    ['Captain Rotgut', 'Morwenna the Bog Witch', 'Ironjaw the Siege Ogre', 'Skarvold the Wyrm-Rider', 'The Lantern Wraith', 'Queen Ixathra of the Hive', 'Malgrith, the Bone Colossus'],
+                    ['Drowned Keep Eel', ['lifesteal_pct' => 3]],
+                    ['Tide of the Drowned Captain', Slot::Weapon->value, ['lifesteal_pct' => 5, 'crit_pct' => 4]],
+                    ["Malgrith's Spinebreaker", "Hive-Queen's Carapace", 'Bone Colossus Plate', 'Lantern of Lost Souls'],
+                ],
+                3 => [
+                    ['Sandreaver Khet', 'The Glass Golem', 'Saint Varro the Fallen', 'Dusk, the Nightmare Stallion', 'The Many-Eyed Warden', 'Thornqueen Sylvaine', 'Archmage Corvin the Unbound', 'Ashkara, the Burning Sphinx'],
+                    ['Glass Sepulchre Scarab', ['dodge_pct' => 4]],
+                    ["Sphinx's Final Riddle", Slot::Shield->value, ['dodge_pct' => 6, 'thorns_pct' => 8]],
+                    ["Ashkara's Burning Claw", 'Mirror of the Glass Golem', 'Raiment of the Burning Sphinx', "Corvin's Unbound Grimoire"],
+                ],
+                4 => [
+                    ['Grendlemaw', 'The Clockwork Tyrant', 'Vesh, Lord of Leeches', 'The Weeping Titan', 'Harrowgast the Plague Knight', 'Stormcaller Ulvra', 'The Abyssal Choir', 'Kraggoth the Mountain-Eater', 'Seraphine of the Black Wings', 'Nidhogg, Root-Gnawer'],
+                    ['Titanfall Gryphon', ['crit_pct' => 5]],
+                    ['Titanheart Maul', Slot::Weapon->value, ['crit_pct' => 8, 'lifesteal_pct' => 5]],
+                    ['Root of Nidhogg', 'Black-Wing Bastion', "Kraggoth's Mountain Hide", 'Choirstone of the Abyss'],
+                ],
+                5 => [
+                    ['The Starving Star', 'Lady Mournveil', 'The Oblivion Engine', 'The Last Paladin', 'Thal-Zuun the Dreaming', 'Chronarch Vel', 'The Twin Kings of Ash', 'Morrowmaw', 'The Eclipse Hydra', 'The Unwritten', 'Aeonfather', 'Zenith, the God Who Fell'],
+                    ['Fallen Star Wisp', ['xp_pct' => 4]],
+                    ["Fallen Star's Edge", Slot::Weapon->value, ['crit_pct' => 10, 'lifesteal_pct' => 6]],
+                    ['Zenith, Godslayer', 'Shield of the Fallen Sky', 'Godplate of the Fallen Star', 'Heart of Zenith'],
+                ],
+            ];
+            // The ten raid Epics of each tier: [suffix, slot, attack/defence/health tilts]; pet and trinkets get effects.
+            $epicPieces = [
+                ['Reaver', Slot::Weapon->value, [1.2, 0.6, 0.7]],
+                ['Longsword', Slot::Weapon->value, [1, 1, 1]],
+                ['Warpike', Slot::Weapon->value, [1, 1.4, 0.8]],
+                ['Bulwark', Slot::Shield->value, [0.5, 1.1, 1.2]],
+                ['Aegis', Slot::Shield->value, [1, 1, 1]],
+                ['Warplate', Slot::Armour->value, [0.5, 1.15, 1.2]],
+                ['Hauberk', Slot::Armour->value, [1, 1, 1]],
+            ];
+            foreach ($raidTiers as $t => [$bosses, $pet, $legendary, $weekly]) {
+                $cfg = config("game.raids.tiers.$t");
+                $raid = $cfg['name'];
+                $short = preg_replace('/^The /', '', $raid);
+                // Bosses from a quarter into the tier to its top; the weekly's last boss a little beyond.
+                $n = count($bosses);
+                foreach ($bosses as $i => $name) {
+                    $lvl = $i === $n - 1 ? min(155, $cfg['max'] + 5)
+                        : (int) round($cfg['min'] + ($cfg['max'] - $cfg['min']) * (0.25 + 0.75 * $i / max(1, $n - 2)));
+                    Enemy::updateOrCreate(['name' => $name], Balance::enemyStats($lvl, 6, true) + [
+                        'level' => $lvl, 'rarity' => 6, 'zone' => $raid, 'is_boss' => true, 'raid_tier' => $t, 'bonus_xp' => 50 * $lvl,
+                    ]);
+                    $this->enemies++;
+                }
+                // Gear sized a third of the way into the tier, wearable from its first level.
+                $lq = $cfg['min'];
+                $lvl = (int) round($cfg['min'] + ($cfg['max'] - $cfg['min']) / 3);
+                $from = "Found only in $raid.";
+                foreach ($epicPieces as [$suffix, $slot, [$at, $dt, $ht]]) {
+                    $item(['name' => "$short $suffix", 'rarity' => 4, 'slot' => $slot, 'level_req' => $lq, 'description' => $from, 'source' => 'raid', 'raid_tier' => $t] + $gearStats($slot, $lvl, 4, $at, $dt, $ht));
+                }
+                $item(['name' => $pet[0], 'rarity' => 4, 'slot' => Slot::Pet->value, 'level_req' => $lq, 'effects' => $pet[1], 'description' => $from, 'source' => 'raid', 'raid_tier' => $t] + $petStats($lvl, 4));
+                $item(['name' => "$short Sigil", 'rarity' => 4, 'slot' => Slot::Trinket->value, 'level_req' => $lq, 'effects' => ['crit_pct' => 4 + 2 * $t], 'description' => $from, 'source' => 'raid', 'raid_tier' => $t]);
+                $item(['name' => "$short Charm", 'rarity' => 4, 'slot' => Slot::Trinket->value, 'level_req' => $lq, 'effects' => ['silver_pct' => 8 + 3 * $t, 'loot_pct' => 4 + $t], 'description' => $from, 'source' => 'raid', 'raid_tier' => $t]);
+                // The raid's own Legendary: a rare prize for clearing it.
+                [$ln, $ls, $lfx] = $legendary;
+                $item(['name' => $ln, 'rarity' => 5, 'slot' => $ls, 'level_req' => $lq, 'effects' => $lfx, 'description' => "A rare prize for clearing $raid.", 'source' => 'raid', 'raid_tier' => $t] + $gearStats($ls, $lvl, 5, 1.1, 1.1, 1.1));
+                // Weekly-only Legendaries: the best gear of the tier.
+                $wfrom = "Won only by clearing $raid in the weekly raid.";
+                $wl = (int) round($cfg['min'] + ($cfg['max'] - $cfg['min']) / 2);
+                $item(['name' => $weekly[0], 'rarity' => 5, 'slot' => Slot::Weapon->value, 'level_req' => $lq, 'effects' => ['crit_pct' => 4 + 2 * $t, 'lifesteal_pct' => 2 + $t], 'description' => $wfrom, 'source' => 'weekly', 'raid_tier' => $t] + $gearStats(Slot::Weapon->value, $wl, 5, 1.2, 1.2, 1.2));
+                $item(['name' => $weekly[1], 'rarity' => 5, 'slot' => Slot::Shield->value, 'level_req' => $lq, 'effects' => ['thorns_pct' => 6 + 2 * $t, 'pvp_def_pct' => 5 + 2 * $t], 'description' => $wfrom, 'source' => 'weekly', 'raid_tier' => $t] + $gearStats(Slot::Shield->value, $wl, 5, 1.2, 1.2, 1.2));
+                $item(['name' => $weekly[2], 'rarity' => 5, 'slot' => Slot::Armour->value, 'level_req' => $lq, 'effects' => ['dodge_pct' => 3 + $t, 'thorns_pct' => 4 + $t], 'description' => $wfrom, 'source' => 'weekly', 'raid_tier' => $t] + $gearStats(Slot::Armour->value, $wl, 5, 1.2, 1.2, 1.2));
+                $item(['name' => $weekly[3], 'rarity' => 5, 'slot' => Slot::Trinket->value, 'level_req' => $lq, 'effects' => ['crit_pct' => 6 + 2 * $t, 'xp_pct' => 2 + $t, 'silver_pct' => 10 + 3 * $t], 'description' => $wfrom, 'source' => 'weekly', 'raid_tier' => $t]);
+            }
         }
 
         $this->command?->info("Content: {$this->items} items, {$this->enemies} enemies.");

@@ -8,11 +8,13 @@ import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
 import { timeAgo } from '../format'
 
-interface Data { live: any[]; recent: { id: number; kind: string; label: string; boss: string; status: string; raiders: number; ended_at: string | null }[]; events: { kind: string; label: string; minutes: number }[] }
+interface Data { live: any[]; recent: { id: number; kind: string; label: string; boss: string; status: string; raiders: number; ended_at: string | null }[]; events: { kind: string; label: string; minutes: number }[]; tiers?: { tier: number; name: string; min: number; max: number }[] }
 const data = ref<Data | null>(null)
 const flash = useFlash()
 const { busy, run } = useAction()
 const minutes = ref<Record<string, number>>({})
+// Which tier to start a raid in: 0 means every tier with players.
+const tier = ref(0)
 const now = ref(Date.now())
 
 async function load() {
@@ -51,7 +53,8 @@ onMounted(load)
       <div v-for="e in data?.events ?? []" :key="e.kind" class="admin-raid-action">
         <b>{{ e.label }}</b>
         <label class="small muted">Lasts <input v-model.number="minutes[e.kind]" type="number" min="5" max="720" class="admin-minutes" /> minutes</label>
-        <button class="btn" :disabled="busy || data?.live.some((r) => r.kind === e.kind)" @click="act('/admin/raids/event', { kind: e.kind, minutes: minutes[e.kind] }, `${e.label} started.`)">Start now</button>
+        <label class="small muted">In <select v-model.number="tier"><option :value="0">every tier with players</option><option v-for="t in data?.tiers ?? []" :key="t.tier" :value="t.tier">{{ t.name }} (levels {{ t.min }}–{{ t.max }})</option></select></label>
+        <button class="btn" :disabled="busy || data?.live.some((r) => r.kind === e.kind && (!tier || r.tier?.tier === tier))" @click="act('/admin/raids/event', { kind: e.kind, minutes: minutes[e.kind], tier: tier || null }, `${e.label} started.`)">Start now</button>
       </div>
     </div>
   </div>

@@ -28,7 +28,7 @@ class RaidAnnounced implements ShouldBroadcast, ShouldDispatchAfterCommit
     public static function of(string $type, Raid $raid, array $loot = []): self
     {
         $data = (new RaidResource($raid->fresh(['enemy'])))->resolve(new Request);
-        unset($data['my_damage'], $data['my_hits']);
+        unset($data['my_damage'], $data['my_hits'], $data['my_silver'], $data['my_xp']);
         $data['leaderboard'] = collect($data['leaderboard'])->map(fn ($b) => ['name' => $b['name'], 'damage' => $b['damage'], 'hits' => $b['hits']])->all();
 
         // Reverb caps messages at about 10 KB: the top 20 raiders are plenty for a post.
