@@ -31,6 +31,8 @@ Schedule::call(fn (MarketService $market) => $market->tick())->everyMinute()->na
 // Hourly: bots act, old chat is pruned.
 Schedule::call(fn (BotService $bots) => $bots->act())->everyTwoMinutes()->name('game:bots')->withoutOverlapping();
 Schedule::call(fn (ChatService $chat) => $chat->prune())->hourly()->name('game:chat-prune');
+// New bots at low levels wherever real players are, as the old ones level up and move on.
+Schedule::call(fn (BotService $bots) => $bots->topUp())->hourly()->name('game:bot-topup')->withoutOverlapping();
 
 // Admin insights: an hourly economy snapshot; bot turn logs and old snapshots pruned daily.
 Schedule::call(fn (InsightService $insights) => $insights->snapshot())->hourly()->name('game:economy-snapshot');

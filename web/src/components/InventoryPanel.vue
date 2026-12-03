@@ -26,7 +26,7 @@ const log = ref<LogEvent[]>([])
 const tab = ref<Tab>((['all', 'gear', 'use', 'crates', 'forge'] as Tab[]).includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'all')
 const loaded = ref(false)
 const opening = ref<Item | null>(null)
-const forge = ref<{ dust: number; forge: { item: Item; cost: number }[]; recent_pulls: { player: string; item: Item; at: string }[] } | null>(null)
+const forge = ref<{ dust: number; forge: { item: Item; cost: number }[]; recent_pulls: { player: string; item: Item; from: string | null; looted: boolean; at: string }[] } | null>(null)
 
 const shown = computed(() => items.value.filter(({ item }) =>
   tab.value === 'all' || (tab.value === 'gear' && item.use_action === 'Wear') || (tab.value === 'use' && item.use_action === 'Consume') || (tab.value === 'crates' && [7, 8].includes(item.slot))))
@@ -108,8 +108,8 @@ defineExpose({ load })
     </div>
     <div class="card">
       <h2>Recent big pulls</h2>
-      <p v-if="!forge.recent_pulls.length" class="muted">No Legendary pulls yet. Be the first.</p>
-      <div v-else class="showcase"><div v-for="(p, i) in forge.recent_pulls" :key="i" :class="['pull', rarityClass(p.item.rarity)]"><b>{{ p.player }}</b> pulled <ItemTag :item="p.item" /><div class="muted small">{{ timeAgo(p.at) }}</div></div></div>
+      <p v-if="!forge.recent_pulls.length" class="muted">No Legendary crate pulls or Rare hunting loot yet. Be the first.</p>
+      <div v-else class="showcase"><div v-for="(p, i) in forge.recent_pulls" :key="i" :class="['pull', rarityClass(p.item.rarity)]"><b>{{ p.player }}</b> {{ p.looted ? 'looted' : 'pulled' }} <ItemTag :item="p.item" /><div class="muted small">{{ p.looted && p.from ? `from the ${p.from} · ` : '' }}{{ timeAgo(p.at) }}</div></div></div>
     </div>
   </template>
 

@@ -53,6 +53,35 @@ class BotService
         private readonly WorkshopService $workshop,
     ) {}
 
+    /**
+     * Keeps the low-level brackets stocked with bots wherever real players are
+     * active, so new players always have someone their level to fight.
+     *
+     * @return array<string, int> bots made per bracket ("1-5" => 3)
+     */
+    public function topUp(): array
+    {
+        $cfg = config('game.bots.topup');
+        $since = now()->subHours($cfg['active_hours']);
+        $level = fn (bool $bot) => Character::whereHas('user', fn ($q) => $q->where('is_bot', $bot))
+            ->where('level', '<=', $cfg['max_level'])->toBase();
+        $players = $level(false)->where('last_seen_at', '>=', $since)->pluck('level');
+        $bots = $level(true)->pluck('level');
+        $bracket = fn (int $l) => intdiv($l - 1, $cfg['bracket']);
+        $made = [];
+        foreach ($players->map($bracket)->unique() as $b) {
+            $have = $bots->filter(fn ($l) => $bracket((int) $l) === $b)->count();
+            $need = min($cfg['per_run'], $cfg['min'] - $have);
+            if ($need > 0) {
+                $lo = $b * $cfg['bracket'] + 1;
+                $hi = min($cfg['max_level'], $lo + $cfg['bracket'] - 1);
+                $made["$lo-$hi"] = count($this->seed($need, $lo, $hi));
+            }
+        }
+
+        return $made;
+    }
+
     /** @return list<string> names created */
     public function seed(int $count, int $min, int $max): array
     {

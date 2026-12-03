@@ -59,6 +59,10 @@ return [
        list loot on the auction house, buy upgrades there, trade gold, and
        attack (only when they'd win at least min_win_pct% of the time). */
     'bots' => [
+        /* Hourly, low levels are split into brackets (1-5, 6-10, ...). A bracket
+           with a real player seen in the last active_hours gets new bots until it
+           holds min of them, at most per_run at a time. Bots level up and leave. */
+        'topup' => ['max_level' => 10, 'bracket' => 5, 'min' => 6, 'active_hours' => 24, 'per_run' => 5],
         // Bots take turns every 2 minutes: this many each run (the ones with a score to settle first).
         'per_tick' => 20,
         // Fights per turn at most (they stop sooner when out of energy or after a loss).
@@ -474,6 +478,11 @@ return [
 
     /* Crate pulls of this rarity or better (5 = Legendary) are announced in world chat. */
     'announce_crate_rarity' => 5,
+
+    /* Gear players loot from creatures: this rarity or better (3 = Rare) joins
+       the recent big pulls; this or better (4 = Epic) is announced in world chat. */
+    'loot_log_rarity' => 3,
+    'announce_drop_rarity' => 4,
 
     /* Gold <-> silver exchange between players (an order book). */
     'exchange' => [
