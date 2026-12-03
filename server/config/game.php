@@ -78,31 +78,43 @@ return [
         'max_listings' => 2,           // per bot
         'max_listings_total' => 40,    // all bots together, so players' listings aren't buried
         'buy_auction_pct' => 30,
-        'exchange_pct' => 25,
+        'exchange_pct' => 40,
         'max_orders' => 2,
         'gold_price' => 150,
         // Bots making a market on the gold exchange every minute (MarketService):
         // a hidden fair price drifts (volatility_pct a minute, pulled back by
-        // `reversion` toward the week's median trade, a jump of jump_pct now and
-        // then, kept within band_pct of gold_price). `makers` bots quote to buy
-        // and sell spread_pct either side of it (replacing quotes older than
-        // quote_minutes); takers bots trade with the best price on offer.
+        // `reversion` toward its target, a jump of jump_pct now and then, kept
+        // within band_pct of gold_price). The target is halfway between
+        // gold_price and the week's median trade, times
+        // (float_gold / gold the bots hold) ^ scarcity: dearer while players
+        // have bought the bots' gold up. Each minute refill_pct of the bots'
+        // shortfall is new gold; below strike_below_pct of the float there's a
+        // strike_per_mille chance of a gold strike adding strike_pct of it at
+        // once (announced in world chat). `makers` bots quote to buy and sell
+        // spread_pct either side of the fair price (replacing quotes older
+        // than quote_minutes); takers bots trade with the best price on offer.
         'market' => [
             'enabled' => true,
-            'makers' => 2,
-            'takers' => [0, 2],
+            'makers' => 4,
+            'takers' => [2, 5],
             'volatility_pct' => 0.6,
             'reversion' => 0.03,
             'jump_per_mille' => 15,
             'jump_pct' => [3, 7],
             'band_pct' => 50,
             'spread_pct' => [1, 4],
-            'quote_gold' => [3, 20],
+            'quote_gold' => [10, 60],
             'quote_minutes' => 15,
-            'take_gold' => [1, 8],
-            'take_within_pct' => 4,
+            'take_gold' => [3, 25],
+            'take_within_pct' => 5,
             'gold_reserve' => 20,
             'silver_reserve' => 2000,
+            'float_gold' => 8000,
+            'refill_pct' => 0.5,
+            'scarcity' => 0.7,
+            'strike_below_pct' => 35,
+            'strike_per_mille' => 20,
+            'strike_pct' => [40, 70],
         ],
         // Chance (%) a bot counters an attack when it can.
         'counter_pct' => 60,
