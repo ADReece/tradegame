@@ -30,7 +30,7 @@ class CrateController extends Controller
             'pity_max' => config('game.pity_threshold'),
             'dust' => (int) $c->dust,
             'forge' => $this->crates->forgePool()->map(fn ($i) => ['item' => new ItemResource($i), 'cost' => config("game.forge_cost.{$i->rarity}")]),
-            'recent_pulls' => $this->crates->recentBigPulls()->map(fn ($o) => ['player' => $o->character?->name(), 'item' => new ItemResource($o->item), 'at' => $o->created_at?->toIso8601String()]),
+            'recent_pulls' => $this->crates->recentBigPulls()->map(fn ($p) => ['item' => new ItemResource($p['item'])] + $p),
         ]);
     }
 

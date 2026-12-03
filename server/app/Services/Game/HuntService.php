@@ -13,6 +13,7 @@ use App\Models\Enemy;
 use App\Models\Encounter;
 use App\Models\EncounterFighter;
 use App\Models\Item;
+use App\Models\LootDrop;
 use App\Enums\Rarity;
 use App\Events\PlayerNotice;
 use Illuminate\Support\Facades\RateLimiter;
@@ -702,6 +703,9 @@ class HuntService
             for ($i = 0; $i < $count; $i++) {
                 if ($item = $this->pickDrop($this->balance->rollDropRarity($enemy->rarity), $enemy->level)) {
                     $grant($item, "The {$enemy->name} drops {$item->name}!");
+                    if (! $isBot) {
+                        $this->showOff($c, $enemy, $item);
+                    }
                 }
             }
         }
@@ -722,6 +726,20 @@ class HuntService
         }
 
         return $got;
+    }
+
+    /** Rare and better drops join the recent big pulls; Epic and better are announced in world chat. */
+    private function showOff(Character $c, Enemy $enemy, Item $item): void
+    {
+        if ($item->rarity >= config('game.loot_log_rarity')) {
+            LootDrop::create(['character_id' => $c->id, 'enemy_id' => $enemy->id, 'item_id' => $item->id, 'rarity' => $item->rarity]);
+        }
+        if ($item->rarity >= config('game.announce_drop_rarity')) {
+            $c->loadMissing('user');
+            $rarity = $item->rarityEnum()->label();
+            $mark = $item->rarity >= 6 ? '🌟' : '✨';
+            $this->chat->system("{$mark} {$c->name()} looted ".CrateService::article($rarity)." {$rarity} {$item->name} from the {$enemy->name}!", links: [Mention::player($c), Mention::item($item), Mention::enemy($enemy)]);
+        }
     }
 
     private function pickDrop(int $rarity, int $level): ?Item

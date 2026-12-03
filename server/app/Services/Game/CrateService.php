@@ -8,6 +8,7 @@ use App\Game\Balance;
 use App\Game\GameException;
 use App\Models\Character;
 use App\Models\CrateOpening;
+use App\Models\LootDrop;
 use App\Models\Item;
 use Illuminate\Support\Collection;
 
@@ -150,8 +151,20 @@ class CrateService
         });
     }
 
+    /**
+     * The showcase: Legendary and better crate pulls, and Rare and better gear
+     * looted from creatures, newest first.
+     *
+     * @return Collection<int, array{player: ?string, item: Item, from: ?string, looted: bool, at: ?string}>
+     */
     public function recentBigPulls(int $limit = 12): Collection
     {
-        return CrateOpening::with(['item', 'character.user'])->where('rarity', '>=', 5)->latest('id')->limit($limit)->get();
+        $crates = CrateOpening::with(['item', 'character.user'])->where('rarity', '>=', 5)->latest('id')->limit($limit)->get()
+            ->map(fn (CrateOpening $o) => ['player' => $o->character?->name(), 'item' => $o->item, 'from' => null, 'looted' => false, 'at' => $o->created_at]);
+        $drops = LootDrop::with(['item', 'enemy', 'character.user'])->where('rarity', '>=', config('game.loot_log_rarity'))->latest('id')->limit($limit)->get()
+            ->map(fn (LootDrop $d) => ['player' => $d->character?->name(), 'item' => $d->item, 'from' => $d->enemy?->name, 'looted' => true, 'at' => $d->created_at]);
+
+        return $crates->concat($drops)->sortByDesc(fn ($p) => $p['at']?->getTimestamp() ?? 0)->take($limit)
+            ->map(fn ($p) => ['at' => $p['at']?->toIso8601String()] + $p)->values();
     }
 }
