@@ -81,6 +81,29 @@ return [
         'exchange_pct' => 25,
         'max_orders' => 2,
         'gold_price' => 150,
+        // Bots making a market on the gold exchange every minute (MarketService):
+        // a hidden fair price drifts (volatility_pct a minute, pulled back by
+        // `reversion` toward the week's median trade, a jump of jump_pct now and
+        // then, kept within band_pct of gold_price). `makers` bots quote to buy
+        // and sell spread_pct either side of it (replacing quotes older than
+        // quote_minutes); takers bots trade with the best price on offer.
+        'market' => [
+            'enabled' => true,
+            'makers' => 2,
+            'takers' => [0, 2],
+            'volatility_pct' => 0.6,
+            'reversion' => 0.03,
+            'jump_per_mille' => 15,
+            'jump_pct' => [3, 7],
+            'band_pct' => 50,
+            'spread_pct' => [1, 4],
+            'quote_gold' => [3, 20],
+            'quote_minutes' => 15,
+            'take_gold' => [1, 8],
+            'take_within_pct' => 4,
+            'gold_reserve' => 20,
+            'silver_reserve' => 2000,
+        ],
         // How long a bot has to strike back at someone who attacked it.
         'revenge_minutes' => 60,
     ],
