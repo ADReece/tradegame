@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Events\AttackIncoming;
+use App\Events\AttackSettled;
 use App\Events\PlayerAttacked;
 use App\Models\AttackLog;
 use App\Models\Character;
 use App\Models\User;
 use App\Services\Game\CharacterService;
+use App\Services\Game\PvpService;
 use Illuminate\Broadcasting\BroadcastManager;
 use Illuminate\Support\Facades\Event;
 use Laravel\Sanctum\Sanctum;
@@ -18,7 +21,7 @@ class PvpTest extends TestCase
     {
         $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 0], 'Attacker');
         $d = $this->player(['level' => 10, 'silver' => 1000], 'Defender');
-        $res = $this->actingAsPlayer($a)->postJson('/api/v1/players/Defender/attack')->assertOk()->assertJsonPath('outcome', 'win');
+        $res = $this->actingAsPlayer($a)->attackSettled('Defender')->assertJsonPath('outcome', 'win');
         $this->assertSame(150, $res->json('silver'));
         $this->assertSame(850, (int) $d->fresh()->silver);
         $this->assertSame(500 + $res->json('rating_change'), $a->fresh()->rating);
@@ -31,9 +34,13 @@ class PvpTest extends TestCase
     public function test_attack_rules(): void
     {
         $a = $this->player(['level' => 10], 'Me');
-        $this->player(['level' => 3], 'Small');
-        // Anyone below you can only be counterattacked.
-        $this->actingAsPlayer($a)->postJson('/api/v1/players/Small/attack')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'below your level'));
+        $this->player(['level' => 4], 'Small');
+        $this->player(['level' => 16], 'Big');
+        $this->player(['level' => 5], 'Edge');
+        // Only players within 5 levels either way.
+        $this->actingAsPlayer($a)->postJson('/api/v1/players/Small/attack')->assertUnprocessable()->assertJsonPath('message', 'You can only attack players within 5 levels of you (level 5–15).');
+        $this->postJson('/api/v1/players/Big/attack')->assertUnprocessable();
+        $this->getJson('/api/v1/players/Edge/preview')->assertJsonPath('can_attack', true);
         $this->postJson('/api/v1/players/Me/attack')->assertUnprocessable()->assertJsonPath('message', 'You cannot attack yourself.');
         $this->postJson('/api/v1/players/Nobody/attack')->assertNotFound();
         $a->update(['energy' => 10]);
@@ -73,9 +80,9 @@ class PvpTest extends TestCase
     public function test_preview_explains_why_you_cannot_attack(): void
     {
         $a = $this->player(['level' => 10], 'Me');
-        $this->player(['level' => 9], 'Lower');
+        $this->player(['level' => 4], 'Lower');
         $this->actingAsPlayer($a)->getJson('/api/v1/players/Lower/preview')->assertOk()
-            ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'That player is below your level. You can only counterattack them after they attack you.');
+            ->assertJsonPath('can_attack', false)->assertJsonPath('reason', 'You can only attack players within 5 levels of you (level 5–15).');
         $this->getJson('/api/v1/players/Nobody/preview')->assertNotFound();
     }
 
@@ -111,7 +118,7 @@ class PvpTest extends TestCase
 
         // ...until they attack someone themselves.
         $this->actingAsPlayer($newbie)->getJson('/api/v1/players/Veteran/preview')->assertOk()->assertJsonPath('your_shield_until', fn ($v) => $v !== null);
-        $log = $this->postJson('/api/v1/players/Veteran/attack')->assertOk()->json('log');
+        $log = $this->attackSettled('Veteran')->json('log');
         $this->assertContains('info', array_column($log, 'type'));
         $this->assertNull($newbie->fresh()->shield_until); // attackers never get a shield, win or lose
     }
@@ -122,66 +129,66 @@ class PvpTest extends TestCase
         $this->assertNull(app(CharacterService::class)->createFor($bot)->shield_until);
     }
 
-    public function test_defenders_are_notified_and_can_take_revenge_once(): void
+    public function test_the_victim_gets_ten_seconds_to_counter_and_then_the_fight_is_theirs(): void
     {
-        Event::fake([PlayerAttacked::class]);
-        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 0], 'Bully');
-        $d = $this->player(['level' => 10, 'silver' => 1000, 'atk' => 100, 'def' => 50], 'Victim');
-        $this->actingAsPlayer($a)->postJson('/api/v1/players/Victim/attack')->assertOk()->assertJsonPath('outcome', 'win');
+        Event::fake([PlayerAttacked::class, AttackIncoming::class, AttackSettled::class]);
+        $a = $this->player(['atk' => 20, 'def' => 10, 'level' => 10, 'silver' => 1000], 'Bully');
+        $d = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 0], 'Victim');
+        $this->player(['level' => 10], 'Bystander');
 
-        // A live alert and a system whisper in chat.
-        Event::assertDispatched(PlayerAttacked::class, function ($e) use ($d) {
-            $p = $e->broadcastWith();
+        $this->actingAsPlayer($a)->getJson('/api/v1/players/Victim/preview')->assertJsonPath('counter.seconds', 10)->assertJsonPath('counter.atk_pct', 10);
+        $id = $this->postJson('/api/v1/players/Victim/attack')->assertOk()
+            ->assertJsonPath('pending.defender', 'Victim')->assertJsonPath('pending.seconds', 10)->assertJsonPath('character.energy', 70)->json('pending.id');
+        Event::assertDispatched(AttackIncoming::class, fn ($e) => $e->broadcastWith()['attacker'] === 'Bully');
+        $this->assertDatabaseCount('attack_logs', 0);
+        // While it's waiting, nobody else can get into it, and asking early just says it's still waiting.
+        $this->postJson('/api/v1/players/Bystander/attack')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'already in a fight'));
+        $this->postJson("/api/v1/attacks/$id/resolve")->assertOk()->assertJsonPath('pending.id', $id);
 
-            return $e->log->defender_id === $d->id && $p['outcome'] === 'lost' && $p['revenge_until'] !== null && $p['attacker'] === 'Bully';
-        });
+        $this->travel(4)->seconds();
+        $this->actingAsPlayer($d->fresh())->getJson('/api/v1/attacks/incoming')->assertJsonCount(1, 'attacks')->assertJsonPath('attacks.0.attacker', 'Bully');
+        $res = $this->postJson("/api/v1/attacks/$id/counter")->assertOk()
+            ->assertJsonPath('outcome', 'win')->assertJsonPath('countered', true)->assertJsonPath('defender.name', 'Bully');
+        $this->assertSame(150, $res->json('silver'));
+        $this->assertTrue((bool) ($res->json('log.0.data.counter')));
+        $this->assertSame(150, (int) $d->fresh()->silver);
+        $this->assertTrue($a->fresh()->isShielded(), 'the beaten attacker gets the usual shield');
+        // One fight, logged as Bully's attack that Victim countered.
+        $this->assertDatabaseCount('attack_logs', 1);
+        $this->assertDatabaseHas('attack_logs', ['attacker_id' => $a->id, 'defender_id' => $d->id, 'winner_id' => $d->id, 'countered' => true]);
+        $this->postJson("/api/v1/attacks/$id/counter")->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'Too late'));
+        Event::assertDispatched(PlayerAttacked::class, fn ($e) => $e->broadcastWith()['countered'] === true && $e->broadcastWith()['outcome'] === 'won' && $e->broadcastWith()['pending_id'] === $id);
+        Event::assertDispatched(AttackSettled::class);
         $this->assertDatabaseHas('chat_messages', ['recipient_id' => $d->user_id, 'sender_id' => null]);
 
-        // The victim lost, so they're shielded, but revenge works through shields both ways.
-        $this->assertTrue($d->fresh()->isShielded());
-        $this->actingAsPlayer($d->fresh())->getJson('/api/v1/revenge')->assertOk()->assertJsonCount(1, 'attacks')->assertJsonPath('attacks.0.attacker', 'Bully');
-        $this->getJson('/api/v1/attacks')->assertJsonPath('attacks.0.revenge_until', fn ($v) => $v !== null);
-        $p = $this->getJson('/api/v1/players/Bully/preview')->assertOk()->assertJsonPath('revenge.atk_pct', 10);
-        $this->assertNotNull($p->json('revenge.until'));
-        $this->assertSame($p->json('them.def'), $p->json('them_fighting_def')); // no +20% defending bonus
-        $this->assertSame((int) round($p->json('you.atk') * 1.1), $p->json('you_fighting_atk'));
-
-        // A third player sees Bully as a normal defender.
-        $other = $this->player(['level' => 10], 'Bystander');
-        $q = $this->actingAsPlayer($other)->getJson('/api/v1/players/Bully/preview')->assertJsonPath('revenge', null);
-        $this->assertSame((int) round($q->json('them.def') * 1.2), $q->json('them_fighting_def'));
-        $this->assertSame($q->json('you.atk'), $q->json('you_fighting_atk'));
-
-        $d->refresh()->update(['hp' => $d->max_hp]); // patched up after the beating
-        $res = $this->actingAsPlayer($d->fresh())->postJson('/api/v1/players/Bully/attack');
-        $log = $res->assertOk()->json('log');
-        $this->assertTrue(collect($log)->contains(fn ($e) => ($e['data']['revenge'] ?? false) === true));
-        $this->getJson('/api/v1/revenge')->assertJsonCount(0, 'attacks');
-        $this->getJson('/api/v1/players/Bully/preview')->assertJsonPath('revenge', null);
-        $this->assertDatabaseHas('attack_logs', ['attacker_id' => $d->id, 'defender_id' => $a->id, 'revenge_of_id' => AttackLog::where('attacker_id', $a->id)->value('id')]);
+        // The attacker's screen asks how it went: countered and beaten.
+        $this->actingAsPlayer($a->fresh())->postJson("/api/v1/attacks/$id/resolve")->assertOk()
+            ->assertJsonPath('outcome', 'loss')->assertJsonPath('countered', true)->assertJsonPath('silver', -150)->assertJsonPath('defender.name', 'Victim');
+        $this->getJson('/api/v1/attacks')->assertJsonPath('attacks.0.outcome', 'lost')->assertJsonPath('attacks.0.countered', true);
     }
 
-    public function test_revenge_expires_and_bots_get_a_longer_window(): void
+    public function test_without_a_counter_the_attack_is_settled_when_the_window_closes(): void
     {
-        Event::fake([PlayerAttacked::class]);
-        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10], 'Raider');
-        $this->player(['level' => 10, 'atk' => 50, 'def' => 50], 'Target');
-        $this->actingAsPlayer($a)->postJson('/api/v1/players/Target/attack')->assertOk();
-        $this->travel(11)->minutes();
-        $target = User::where('name', 'Target')->first()->character;
-        $this->actingAsPlayer($target)->getJson('/api/v1/revenge')->assertJsonCount(0, 'attacks');
-        $this->getJson('/api/v1/players/Raider/preview')->assertJsonPath('revenge', null);
+        Event::fake([PlayerAttacked::class, AttackIncoming::class, AttackSettled::class]);
+        $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 0], 'Raider');
+        $d = $this->player(['level' => 10, 'silver' => 1000], 'Target');
+        $id = $this->actingAsPlayer($a)->postJson('/api/v1/players/Target/attack')->json('pending.id');
+        $this->travel(13)->seconds();
+        // Too late to counter: the fight goes ahead as a normal attack.
+        $this->actingAsPlayer($d->fresh())->postJson("/api/v1/attacks/$id/counter")->assertUnprocessable();
+        $this->assertDatabaseHas('attack_logs', ['attacker_id' => $a->id, 'winner_id' => $a->id, 'countered' => false]);
+        $this->actingAsPlayer($a->fresh())->postJson("/api/v1/attacks/$id/resolve")->assertOk()->assertJsonPath('outcome', 'win')->assertJsonPath('countered', false)->assertJsonPath('silver', 150);
+        Event::assertDispatched(PlayerAttacked::class, fn ($e) => $e->broadcastWith()['outcome'] === 'lost' && ! $e->broadcastWith()['countered']);
 
-        $botUser = User::factory()->create(['is_bot' => true, 'name' => 'BotDummy']);
-        $bot = app(CharacterService::class)->createFor($botUser);
-        $bot->forceFill(['level' => 10, 'atk' => 10, 'def' => 10])->save();
-        Event::fake([PlayerAttacked::class]);
-        $this->actingAsPlayer($a->fresh())->postJson('/api/v1/players/BotDummy/attack')->assertOk();
-        Event::assertNotDispatched(PlayerAttacked::class);
-        // Bots only act every so often, so they get an hour to strike back (and no alert is sent).
-        $until = AttackLog::where('defender_id', $bot->id)->value('revenge_until');
-        $this->assertNotNull($until);
-        $this->assertEqualsWithDelta(now()->addMinutes(60)->timestamp, \Illuminate\Support\Carbon::parse($until)->timestamp, 5);
+        // Nobody asking? The scheduler settles it.
+        $this->player(['level' => 10, 'silver' => 1000], 'Other');
+        $this->travel(2)->hours(); // past the target's shield and back to full energy
+        $a->refresh()->forceFill(['energy' => 100])->save();
+        $this->actingAsPlayer($a)->postJson('/api/v1/players/Other/attack')->assertJsonPath('pending.defender', 'Other');
+        $this->travel(11)->seconds();
+        $this->assertSame(1, app(PvpService::class)->resolveDue());
+        $this->assertDatabaseCount('attack_logs', 2);
+        $this->assertSame(0, app(PvpService::class)->resolveDue());
     }
 
     public function test_only_the_bot_token_may_listen_for_discord_alerts(): void
@@ -196,17 +203,35 @@ class PvpTest extends TestCase
         $this->postJson('/api/broadcasting/auth', ['socket_id' => '1.1', 'channel_name' => 'private-discord.alerts'])->assertOk();
     }
 
-    public function test_you_can_attack_any_higher_level_and_they_can_only_counterattack(): void
+    public function test_higher_level_victims_and_bots_cannot_wait_so_those_fights_are_instant(): void
     {
+        Event::fake([PlayerAttacked::class, AttackIncoming::class, AttackSettled::class]);
         $small = $this->player(['level' => 5, 'atk' => 300, 'def' => 300, 'max_hp' => 2000, 'hp' => 2000], 'Small');
-        $giant = $this->player(['level' => 40], 'Giant');
-        $this->actingAsPlayer($giant)->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', false);
+        $this->player(['level' => 10], 'Giant');
+        // The giant is above the attacker, so there's no counter and no wait.
+        $this->actingAsPlayer($small)->getJson('/api/v1/players/Giant/preview')->assertJsonPath('counter', null);
+        $this->postJson('/api/v1/players/Giant/attack')->assertOk()->assertJsonPath('pending', null)->assertJsonPath('countered', false)->assertJsonPath('outcome', fn ($o) => in_array($o, ['win', 'loss', 'draw'], true));
+        Event::assertNotDispatched(AttackIncoming::class);
 
-        $this->actingAsPlayer($small)->postJson('/api/v1/players/Giant/attack')->assertOk();
-        Character::whereKey($giant->id)->update(['hp' => 100]); // patched up after the fight
-        // Now the giant can strike back, once, as a counterattack.
-        $this->actingAsPlayer($giant->fresh())->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', true);
-        $this->postJson('/api/v1/players/Small/attack')->assertOk();
-        $this->getJson('/api/v1/players/Small/preview')->assertJsonPath('can_attack', false);
+        // Bots decide on the spot whether to counter.
+        $botUser = User::factory()->create(['is_bot' => true, 'name' => 'BotDummy']);
+        app(CharacterService::class)->createFor($botUser)->forceFill(['level' => 5, 'atk' => 10, 'def' => 10])->save();
+        $this->travel(2)->hours();
+        $small->refresh()->forceFill(['energy' => 100, 'hp' => 2000])->save();
+        config(['game.bots.counter_pct' => 100]);
+        $this->actingAsPlayer($small->fresh())->postJson('/api/v1/players/BotDummy/attack')->assertOk()->assertJsonPath('countered', true);
+        Event::assertDispatchedTimes(PlayerAttacked::class, 1); // the giant was told; bots aren't
+    }
+
+    /** Attacks, and if the defender gets a counter window, lets it run out and asks for the result. */
+    private function attackSettled(string $name): \Illuminate\Testing\TestResponse
+    {
+        $r = $this->postJson("/api/v1/players/$name/attack")->assertOk();
+        if (! $id = $r->json('pending.id')) {
+            return $r;
+        }
+        $this->travel(11)->seconds();
+
+        return $this->postJson("/api/v1/attacks/$id/resolve")->assertOk();
     }
 }

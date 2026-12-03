@@ -104,8 +104,8 @@ return [
             'gold_reserve' => 20,
             'silver_reserve' => 2000,
         ],
-        // How long a bot has to strike back at someone who attacked it.
-        'revenge_minutes' => 60,
+        // Chance (%) a bot counters an attack when it can.
+        'counter_pct' => 60,
     ],
 
     /* Hunting never finds a creature you'd have less than this chance (%) to beat
@@ -192,8 +192,10 @@ return [
         'max_minutes' => 1440,
     ],
 
-    // You can attack anyone your level or higher. Players below you can only be
-    // hit as a counterattack (revenge) after they attacked you.
+    // You can attack anyone within level_range levels of you. Someone attacked by a
+    // player their level or higher gets counter_seconds to counterattack: the fight
+    // is then theirs, with +counter_atk_pct% attack and no defending bonus for the
+    // attacker. Otherwise it is settled as a normal attack when the time runs out.
     'pvp' => [
         'shield_seconds' => 3600,
         'pillage_pct' => 0.15,
@@ -201,10 +203,9 @@ return [
         'defender_def_bonus' => 1.2,
         // New players can't be attacked for this long. Attacking someone ends it early.
         'new_player_shield_hours' => 48,
-        // After being attacked you can counter-attack for this long: they lose their
-        // defending bonus and you hit harder. Works through their shield.
-        'revenge_minutes' => 10,
-        'revenge_atk_pct' => 10,
+        'level_range' => 5,
+        'counter_seconds' => 10,
+        'counter_atk_pct' => 10,
     ],
 
     'auction' => [

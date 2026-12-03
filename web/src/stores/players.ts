@@ -1,5 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import type { ActionResult } from '../api/types'
+
+/** A settled fight, as you saw it (attacker, or defender who countered). */
+export interface FightResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; silver: number; rating_change: number; countered: boolean; defender: { name: string } }
+/** An attack waiting out its counter window. */
+export interface PendingAttack { id: number; attacker: string; attacker_level: number; defender: string; resolves_at: string; seconds: number; counter_atk_pct: number }
 
 /**
  * What happens when you click a player's name anywhere: a small menu
@@ -14,6 +20,13 @@ export const usePlayers = defineStore('players', () => {
   const whisperTo = ref<string | null>(null)
   /** Goes up after every attack, so pages showing ratings can reload. */
   const attacks = ref(0)
+  /** The fight result shown in a popup. */
+  const result = ref<FightResult | null>(null)
+
+  function showResult(r: FightResult) {
+    result.value = r
+    attacks.value++
+  }
 
   function openMenu(name: string, e: MouseEvent, isBot = false) {
     const r = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect()
@@ -36,5 +49,5 @@ export const usePlayers = defineStore('players', () => {
     previewing.value = name
   }
 
-  return { menu, profile, previewing, whisperTo, attacks, openMenu, closeMenu: () => (menu.value = null), showProfile, whisper, previewAttack }
+  return { menu, profile, previewing, whisperTo, attacks, result, showResult, openMenu, closeMenu: () => (menu.value = null), showProfile, whisper, previewAttack }
 })

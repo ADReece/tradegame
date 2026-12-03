@@ -1,3 +1,4 @@
+import { GameError } from './api.js'
 // Slash commands, autocomplete and buttons. Every handler is a plain function
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
@@ -119,12 +120,12 @@ const exchange = async (ctx: Ctx): Promise<Reply> => {
   }
 }
 
-/** The attack preview, with a button to attack (or counter-attack, for revenge). */
+/** The attack preview, with a button to attack. */
 const sizeUp = async (ctx: Ctx, name: string): Promise<Reply> => {
   const p = await ctx.api.call(ctx.discordId, 'GET', `/players/${encodeURIComponent(name)}/preview`)
   return {
     embeds: [previewEmbed(p)],
-    components: p.can_attack ? [row(button(`attack:${name}`, `${p.revenge ? 'Counter-attack' : 'Attack'} ${name}`.slice(0, 80), ButtonStyle.Danger))] : [],
+    components: p.can_attack ? [row(button(`attack:${name}`, `Attack ${name}`.slice(0, 80), ButtonStyle.Danger))] : [],
     ephemeral: true,
   }
 }
@@ -304,7 +305,7 @@ export const commands: Command[] = [
   },
   {
     data: new SlashCommandBuilder().setName('attack').setDescription('Size up another player, then attack (30 energy)')
-      .addStringOption((o) => o.setName('player').setDescription('Player your level or higher (lower only to counterattack)').setRequired(true).setAutocomplete(true)),
+      .addStringOption((o) => o.setName('player').setDescription('Player within 5 levels of you').setRequired(true).setAutocomplete(true)),
     autocomplete: async (ctx, f) => {
       const r = await ctx.api.call(ctx.discordId, 'GET', '/players')
       return r.players.filter((p: any) => p.can_attack && p.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25).map((p: any) => choice(`${p.name} · Lv ${p.level} · ${p.rating}`, p.name))
@@ -517,7 +518,19 @@ export const commands: Command[] = [
 
 export const byName = new Map(commands.map((c) => [c.data.name, c]))
 
-/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "hunt:help", "fights", "join:<encounter id>", "party:<accept|decline>:<id>", "strike:<raid id>", "preview:<player name>", "attack:<player name>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
+/** Buttons: "hunt" (search), "hunt:fight", "hunt:flee", "hunt:help", "fights", "join:<encounter id>", "party:<accept|decline>:<id>", "strike:<raid id>", "preview:<player name>", "attack:<player name>", "counter:<attack id>", "trade:<accept|decline|cancel>:<id>" and "order:cancel:<id>". */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** An attack whose target can counter waits out their window, then asks how it went. */
+export async function settleAttack(ctx: Ctx, r: any, wait: (ms: number) => Promise<unknown> = sleep): Promise<any> {
+  for (let tries = 0; r.pending && tries < 5; tries++) {
+    await wait(Math.max(0, Date.parse(r.pending.resolves_at) - Date.now()) + 500)
+    r = await ctx.api.call(ctx.discordId, 'POST', `/attacks/${r.pending.id}/resolve`)
+  }
+  if (r.pending) throw new GameError(504, 'The fight is taking longer than expected. Check /ranks in a moment.', null)
+  return r
+}
+
 export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (customId === 'hunt') return hunt(ctx, {})
   if (customId === 'hunt:fight') return huntFight(ctx)
@@ -536,8 +549,13 @@ export async function runButton(ctx: Ctx, customId: string): Promise<Reply> {
   if (s) return sizeUp(ctx, s[1])
   const a = customId.match(/^attack:([A-Za-z0-9_]{3,16})$/)
   if (a) {
-    const r = await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(a[1])}/attack`)
-    return { embeds: [fightEmbed(r, a[1])], ephemeral: false } // PvP results are public
+    const r = await settleAttack(ctx, await ctx.api.call(ctx.discordId, 'POST', `/players/${encodeURIComponent(a[1])}/attack`))
+    return { embeds: [fightEmbed(r, r.countered ? `${a[1]} countered!` : a[1])], ephemeral: false } // PvP results are public
+  }
+  const ct = customId.match(/^counter:(\d+)$/)
+  if (ct) {
+    const r = await ctx.api.call(ctx.discordId, 'POST', `/attacks/${ct[1]}/counter`)
+    return { embeds: [fightEmbed(r, `your counter on ${r.defender.name}`)], components: [], ephemeral: true }
   }
   const t = customId.match(/^trade:(accept|decline|cancel):(\d+)$/)
   if (t) {
