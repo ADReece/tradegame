@@ -189,4 +189,17 @@ class ExchangeMarketTest extends TestCase
         $me = $this->player([], 'Me');
         $this->actingAsPlayer($me)->getJson('/api/v1/exchange')->assertOk()->assertJsonPath('supply', ['bot_gold' => 3000, 'float' => 6000, 'pct' => 50]);
     }
+
+    public function test_the_market_cap_is_all_the_gold_at_the_last_price(): void
+    {
+        $seller = $this->player(['gold' => 100, 'silver' => 0], 'Seller');
+        $buyer = $this->player(['gold' => 0, 'silver' => 100_000], 'Buyer');
+        $this->assertNull($this->actingAsPlayer($buyer)->getJson('/api/v1/exchange')->json('market_cap'), 'no trades, no price');
+        $this->order($seller, 'sell', 120, 30);
+        $this->order($buyer, 'buy', 120, 10);   // 20 gold still on sale
+
+        $res = $this->actingAsPlayer($buyer)->getJson('/api/v1/exchange')->assertOk();
+        $this->assertSame(100, $res->json('gold_supply'));
+        $this->assertSame(12_000, $res->json('market_cap'));
+    }
 }
