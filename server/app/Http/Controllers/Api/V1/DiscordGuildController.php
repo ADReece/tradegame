@@ -17,7 +17,7 @@ class DiscordGuildController extends Controller
 
     public function index(): JsonResponse
     {
-        return response()->json(['guilds' => DiscordGuild::orderBy('id')->get(['guild_id', 'guild_name', 'channel_id', 'world_chat'])]);
+        return response()->json(['guilds' => DiscordGuild::orderBy('id')->get(['guild_id', 'guild_name', 'channel_id', 'world_chat', 'set_by'])]);
     }
 
     public function update(Request $request, string $guild): JsonResponse

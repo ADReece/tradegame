@@ -3,6 +3,7 @@
 // Manage Server, and checked again here in case a server overrides that.
 import { ChannelType, InteractionContextType, PermissionFlagsBits, SlashCommandBuilder, type ChatInputCommandInteraction, type GuildTextBasedChannel } from 'discord.js'
 import type { GuildChannels } from './guilds.js'
+import { checkChannel, describeProblem, type ChannelWatch } from './health.js'
 
 export const setupCommand = {
   data: new SlashCommandBuilder()
@@ -36,19 +37,25 @@ export function inviteUrl(appId: string): string {
   return `https://discord.com/oauth2/authorize?client_id=${appId}&scope=bot+applications.commands&permissions=${perms}`
 }
 
-export async function handleSetup(i: ChatInputCommandInteraction, store: GuildChannels): Promise<string> {
+export async function handleSetup(i: ChatInputCommandInteraction, store: GuildChannels, watch?: ChannelWatch): Promise<string> {
   if (!i.inCachedGuild()) return 'Run this in a server, not in DMs.'
   if (!i.memberPermissions.has(PermissionFlagsBits.ManageGuild)) return 'Only people who can manage this server can choose where the bot posts.'
   const sub = i.options.getSubcommand()
   const current = store.get(i.guildId)
   if (sub === 'show') {
-    return current
-      ? `The bot posts raids and world bosses in <#${current.channel_id}>${current.world_chat ? ', with world chat' : ''}.`
-      : 'The bot does not post in this server yet. Use `/setup channel` to pick a channel.'
+    if (!current) return 'The bot does not post in this server yet. Use `/setup channel` to pick a channel.'
+    const problem = await checkChannel(i.client, current).catch(() => null)
+    if (problem) {
+      void watch?.report(current, problem)
+      return `⚠️ ${describeProblem(current, problem)}`
+    }
+    watch?.ok(i.guildId)
+    return `The bot posts raids and world bosses in <#${current.channel_id}>${current.world_chat ? ', with world chat' : ''}.`
   }
   if (sub === 'off') {
     if (!current) return 'The bot was not posting in this server.'
     await store.remove(i.guildId)
+    watch?.ok(i.guildId)
     return `Done: the bot no longer posts in <#${current.channel_id}>.`
   }
   const channel = i.options.getChannel('channel', true) as GuildTextBasedChannel
@@ -58,6 +65,7 @@ export async function handleSetup(i: ChatInputCommandInteraction, store: GuildCh
   if (missing.length) return `I can't post in <#${channel.id}> yet. Give the bot **${missing.join(', ')}** there (channel settings → Permissions), then run this again.`
   const worldChat = i.options.getBoolean('world_chat') ?? false
   await store.set({ guild_id: i.guildId, guild_name: i.guild.name, channel_id: channel.id, world_chat: worldChat }, i.user.id)
+  watch?.ok(i.guildId)
   await channel.send({ content: `⚔️ tradeGame will post raids and world bosses here${worldChat ? ', and mirror world chat' : ''}. Strike them straight from the posts.`, allowedMentions: { parse: [] } }).catch(() => {})
   return `Done: raids and world bosses will be posted in <#${channel.id}>${worldChat ? ', with world chat' : ''}.`
 }
