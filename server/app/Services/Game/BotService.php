@@ -551,7 +551,7 @@ class BotService
         return true;
     }
 
-    /** Strikes a live raid (usually) or the world boss (sometimes), with energy and health to spare. */
+    /** Strikes its tier's live raid (usually) or the world boss (sometimes), with energy and health to spare. */
     private function raid(Character $bot): bool
     {
         $c = $bot->fresh();
@@ -560,7 +560,8 @@ class BotService
         if ($c->energy < $cost || $c->hp < $c->effectiveMaxHp() * 0.5) {
             return false;
         }
-        $event = $this->raids->activeEvents()->first();
+        $tier = RaidService::tierFor((int) $c->level);
+        $event = $this->raids->activeEvents()->first(fn ($r) => (int) $r->tier === $tier);
         $target = $event && random_int(1, 100) <= config('game.bots.raid_pct') ? $event
             : (random_int(1, 100) <= config('game.bots.world_boss_pct') ? $this->raids->world() : null);
         if (! $target || ! $target->isActive()) {

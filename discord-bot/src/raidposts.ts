@@ -7,9 +7,10 @@ import { raidEmbed, raidLootEmbed } from './render.js'
 
 /** The card for a raid: embed, plus Strike and Open buttons while it is alive. */
 export function raidPostMessage(raid: any, webUrl: string) {
-  const buttons = [new ButtonBuilder().setCustomId(`strike:${raid.id}`).setLabel(`Strike ${raid.kind === 'world' ? 'the world boss' : raid.boss.name}`.slice(0, 80)).setStyle(ButtonStyle.Danger)]
+  const buttons = [new ButtonBuilder().setCustomId(`strike:${raid.id}`).setLabel(raid.kind === 'world' ? 'Strike the world boss' : 'Strike the raid').setStyle(ButtonStyle.Danger)]
   if (webUrl) buttons.push(new ButtonBuilder().setLabel('Open in game').setStyle(ButtonStyle.Link).setURL(`${webUrl}${raid.kind === 'world' ? '/hunt#world-boss' : '/raids'}`))
-  const intro = raid.kind === 'world' ? `🌍 **A world boss has appeared: ${raid.boss.name}!**` : `⚔️ **${raid.label} has begun: ${raid.boss.name}!**`
+  const intro = raid.kind === 'world' ? `🌍 **A world boss has appeared: ${raid.boss.name}!**`
+    : `⚔️ **${raid.title ?? raid.label} has begun!** ${raid.stage_count ?? 1} bosses to bring down, one after another.`
   return {
     content: raid.status === 'active' ? `${intro} Strike it from here or in the game.` : intro,
     embeds: [raidEmbed(raid)],
@@ -19,11 +20,14 @@ export function raidPostMessage(raid: any, webUrl: string) {
 }
 
 /** Raid chat lines the posts replace, so the chat relay can skip them. */
-export const isRaidChatLine = (text: string) => /^(🌍 A world boss has appeared|⚔ .+ has begun|🏆 .+ has been slain|💨 .+ escaped)/u.test(text)
+export const isRaidChatLine = (text: string) => /^(🌍 A world boss has appeared|⚔ .+ has begun|🏆 .+ (has been slain|is cleared)|💨 .+ escaped)/u.test(text)
 
-/** Folds a 'raid.updated' ping (hp, status, raiders) into the last full raid we saw. */
-export function applyUpdate(raid: any, u: { hp: number; maxHp: number; status: string; participants: number }) {
-  return { ...raid, hp: u.hp, max_hp: u.maxHp, status: u.status, participants: u.participants }
+/** Folds a 'raid.updated' ping (hp, status, raiders, and which boss is up) into the last full raid we saw. */
+export function applyUpdate(raid: any, u: { hp: number; maxHp: number; status: string; participants: number; stage?: number; stageCount?: number; boss?: { name: string; level: number } | null }) {
+  const next = { ...raid, hp: u.hp, max_hp: u.maxHp, status: u.status, participants: u.participants }
+  if (u.stage) Object.assign(next, { stage: u.stage, stage_count: u.stageCount ?? raid.stage_count })
+  if (u.boss) next.boss = { ...raid.boss, ...u.boss }
+  return next
 }
 
 export function startRaidPosts(pusher: any, post: (message: any) => Promise<Message[]>, webUrl: string) {
@@ -74,5 +78,7 @@ export function startRaidPosts(pusher: any, post: (message: any) => Promise<Mess
   raids.bind('raid.slain', (e: any) =>
     close(e.raid.id, e.raid, { embeds: [raidLootEmbed(e.raid, e.loot ?? [])], allowedMentions: { parse: [] as never[] } }))
   raids.bind('raid.escaped', (e: any) =>
-    close(e.raid.id, e.raid, { content: `💨 **${e.raid.label}: ${e.raid.boss.name}** escaped before it could be killed.`, allowedMentions: { parse: [] as never[] } }))
+    close(e.raid.id, e.raid, { content: (e.raid.stage_count ?? 1) > 1
+      ? `💨 **${e.raid.title ?? e.raid.label}**: ${e.raid.boss.name} escaped. The raiders brought down ${e.raid.stage - 1} of ${e.raid.stage_count} bosses.`
+      : `💨 **${e.raid.label}: ${e.raid.boss.name}** escaped before it could be killed.`, allowedMentions: { parse: [] as never[] } }))
 }

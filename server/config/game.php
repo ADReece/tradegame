@@ -461,17 +461,43 @@ return [
     |   level_up boss level above the active players' average
     |   rewards  multiplier on the silver/XP pot
     */
+    /*
+    | Raids. The world boss roams for everyone. Daily and weekly raids run per
+    | tier: each tier's players see only their own tier's raid, a run of
+    | bosses (tiers.bosses; the weekly adds weekly_extra) fought one at a time,
+    | each tougher than the last. Raid bosses never appear as world bosses.
+    |
+    | Every boss that falls pays silver and experience by damage dealt to it.
+    | Clearing the whole raid also pays crates and keys by rank, and everyone
+    | who dealt at least epic_min_share_pct% of the raid's damage gets one of
+    | the tier's raid Epics, with a legendary_per_mille in 1,000 chance at the
+    | tier's raid Legendary. A weekly clear also guarantees one of the tier's
+    | weekly-only Legendaries. Bots get the silver, experience and crates only.
+    |
+    | Health is sized so a typical raider needs about `strikes` strikes across
+    | the whole raid, with `raiders` of them taking part.
+    */
     'raids' => [
         'timezone' => 'Europe/London',
         'world' => ['days' => 3, 'cooldown_minutes' => 60],
+        'tiers' => [
+            1 => ['min' => 1, 'max' => 20, 'bosses' => 3, 'name' => 'Barrowdeep'],
+            2 => ['min' => 21, 'max' => 45, 'bosses' => 5, 'name' => 'The Drowned Keep'],
+            3 => ['min' => 46, 'max' => 75, 'bosses' => 6, 'name' => 'The Glass Sepulchre'],
+            4 => ['min' => 76, 'max' => 110, 'bosses' => 8, 'name' => 'Titanfall Spire'],
+            5 => ['min' => 111, 'max' => 150, 'bosses' => 10, 'name' => 'Throne of the Fallen Star'],
+        ],
+        'weekly_extra' => 2,
+        'epic_min_share_pct' => 1,
+        'legendary_per_mille' => 5,
         'events' => [
             'daily' => [
                 'label' => 'Daily raid', 'times' => ['12:00', '20:00'], 'days' => null,
-                'minutes' => 60, 'raiders' => 7.5, 'strikes' => 8, 'level_up' => 3, 'rewards' => 1.5,
+                'minutes' => 90, 'raiders' => 7.5, 'strikes' => 10, 'rewards' => 1.5,
             ],
             'weekly' => [
                 'label' => 'Weekly raid', 'times' => ['21:00'], 'days' => [6],
-                'minutes' => 120, 'raiders' => 12, 'strikes' => 12, 'level_up' => 10, 'rewards' => 4,
+                'minutes' => 180, 'raiders' => 12, 'strikes' => 20, 'rewards' => 4,
             ],
         ],
     ],

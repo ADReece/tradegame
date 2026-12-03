@@ -85,7 +85,7 @@ class HuntBalanceTest extends TestCase
 
     public function test_gear_tier_levels_match_the_epic_gear(): void
     {
-        $levels = Item::where('rarity', 4)->where('slot', Slot::Weapon->value)->where('source', '!=', 'crate')->orderBy('level_req')->pluck('level_req')->unique()->values()->all();
+        $levels = Item::where('rarity', 4)->where('slot', Slot::Weapon->value)->where('source', '!=', 'crate')->whereNull('raid_tier')->orderBy('level_req')->pluck('level_req')->unique()->values()->all();
         $this->assertSame(config('game.gear_tier_levels'), $levels);
     }
 }

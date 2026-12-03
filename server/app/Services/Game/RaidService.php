@@ -11,6 +11,7 @@ use App\Game\GameException;
 use App\Models\Character;
 use App\Models\Enemy;
 use App\Models\Item;
+use App\Models\LootDrop;
 use App\Models\Raid;
 use App\Models\RaidParticipant;
 use Carbon\CarbonImmutable;
@@ -19,7 +20,8 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * World boss (always around) and scheduled raid events (config game.raids).
+ * World boss (always around) and scheduled raid events (config game.raids):
+ * one raid per tier with players, each a run of bosses fought in turn.
  */
 class RaidService
 {
@@ -59,8 +61,9 @@ class RaidService
     {
         $active = Character::whereHas('user', fn ($q) => $q->where('is_bot', false))->where('last_seen_at', '>', now()->subDays(14));
         $avg = max(10, (int) round((clone $active)->avg('level') ?? 10));
-        $boss = Enemy::where('is_boss', true)->where('level', '<=', $avg + 10)->orderByDesc('level')->inRandomOrder()->first()
-            ?? Enemy::where('is_boss', true)->orderBy('level')->first();
+        $world = fn () => Enemy::where('is_boss', true)->whereNull('raid_tier'); // raid bosses stay in their raids
+        $boss = $world()->where('level', '<=', $avg + 10)->orderByDesc('level')->inRandomOrder()->first()
+            ?? $world()->orderBy('level')->first();
         if (! $boss) {
             return null;
         }
@@ -126,16 +129,71 @@ class RaidService
         $expired = Raid::where('kind', '<>', 'world')->where('status', 'active')->where('ends_at', '<', now())->get();
         foreach ($expired as $r) {
             $r->update(['status' => 'expired', 'ended_at' => $r->ends_at]);
-            $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.", links: [Mention::enemy($r->enemy)]);
-            event(RaidUpdated::from($r->refresh()));
-            event(RaidAnnounced::of('escaped', $r));
+            $this->escaped($r);
         }
         $now = CarbonImmutable::now();
         foreach ($this->slots($now, $now) as $s) {
             if ($s['start']->lte($now) && $now->lt($s['end'])) {
-                $this->spawnEvent($s['kind'], $s['start'], $s['end']);
+                $this->spawnTiers($s['kind'], $s['start'], $s['end']);
             }
         }
+    }
+
+    /** Says a raid ran out of time, and how far the raiders got. */
+    private function escaped(Raid $r): void
+    {
+        $how = $r->isEvent() && $r->stageCount() > 1
+            ? " escaped. The raiders brought down {$r->stage} of {$r->stageCount()} bosses."
+            : ' escaped before it could be killed.';
+        $this->chat->system("💨 {$r->title()}: {$r->enemy->name}{$how}", links: [Mention::enemy($r->enemy)]);
+        event(RaidUpdated::from($r->refresh()));
+        event(RaidAnnounced::of('escaped', $r));
+    }
+
+    // ------------------------------------------------------------------
+    // Tiers
+    // ------------------------------------------------------------------
+
+    /** The raid tier for a level (config game.raids.tiers). */
+    public static function tierFor(int $level): int
+    {
+        foreach (config('game.raids.tiers') as $t => $cfg) {
+            if ($level <= $cfg['max']) {
+                return (int) $t;
+            }
+        }
+
+        return (int) array_key_last(config('game.raids.tiers'));
+    }
+
+    /** Real players seen in the last week, by tier: [tier => Collection of characters]. */
+    private function activeByTier(): Collection
+    {
+        return Character::whereHas('user', fn ($q) => $q->where('is_bot', false))->where('last_seen_at', '>', now()->subDays(7))
+            ->orderByDesc('last_seen_at')->get()->groupBy(fn (Character $c) => self::tierFor((int) $c->level));
+    }
+
+    /** Starts the $kind raid in every tier that has players. */
+    public function spawnTiers(string $kind, CarbonImmutable $start, CarbonImmutable $end): Collection
+    {
+        return $this->activeByTier()->keys()->sort()->values()
+            ->map(fn ($t) => $this->spawnEvent($kind, $start, $end, (int) $t))->filter()->values();
+    }
+
+    /**
+     * The bosses a $kind raid of $tier fights, weakest first: the weekly takes
+     * every one of the tier's bosses, a daily raid a random few, never the
+     * weekly's final boss.
+     */
+    public function lineup(string $kind, int $tier): Collection
+    {
+        $pool = Enemy::where('raid_tier', $tier)->orderBy('level')->orderBy('id')->get();
+        if ($kind === 'weekly') {
+            return $pool;
+        }
+        $count = (int) config("game.raids.tiers.$tier.bosses");
+
+        return $pool->slice(0, max(1, $pool->count() - 1))->shuffle()->take($count)->sortBy(fn ($e) => [$e->level, $e->id])->values();
     }
 
     public function activeEvents(): Collection
@@ -148,31 +206,41 @@ class RaidService
         return Raid::where('kind', '<>', 'world')->where('status', '<>', 'active')->latest('scheduled_for')->first();
     }
 
-    public function spawnEvent(string $kind, CarbonImmutable $start, CarbonImmutable $end): ?Raid
+    public function spawnEvent(string $kind, CarbonImmutable $start, CarbonImmutable $end, int $tier = 1): ?Raid
     {
-        if ($existing = Raid::where('kind', $kind)->where('scheduled_for', $start)->first()) {
+        if ($existing = Raid::where('kind', $kind)->where('scheduled_for', $start)->where('tier', $tier)->first()) {
             return $existing;
         }
         $ev = config("game.raids.events.$kind");
-        $raiders = Character::whereHas('user', fn ($q) => $q->where('is_bot', false))->where('last_seen_at', '>', now()->subDays(7))->orderByDesc('last_seen_at')->limit(25)->get();
-        if ($raiders->isEmpty()) {
-            $raiders = Character::orderByDesc('level')->limit(25)->get();
-        }
-        $avg = $raiders->isEmpty() ? 10 : (int) round($raiders->avg('level'));
-        $boss = Enemy::where('is_boss', true)->where('level', '<=', max(5, $avg + $ev['level_up']))->orderByDesc('level')->inRandomOrder()->first()
-            ?? Enemy::where('is_boss', true)->orderBy('level')->first();
-        if (! $boss) {
+        $cfg = config("game.raids.tiers.$tier");
+        $bosses = $this->lineup($kind, $tier);
+        if ($bosses->isEmpty()) {
             return null;
         }
-        $strike = $this->estimateStrike($boss, $raiders);
-        // Sized from expected damage, so it takes about $ev['raiders'] typical players.
-        $hp = max(500, (int) round($strike * $ev['strikes'] * $ev['raiders']));
-        try {
-            $raid = Raid::create(['status' => 'active', 'kind' => $kind, 'scheduled_for' => $start, 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => $start, 'ends_at' => $end]);
-        } catch (QueryException) {
-            return Raid::where('kind', $kind)->where('scheduled_for', $start)->first(); // another process won the race
+        $raiders = $this->activeByTier()->get($tier, collect())->take(25);
+        if ($raiders->isEmpty()) {
+            $raiders = Character::whereBetween('level', [$cfg['min'], $cfg['max']])->orderByDesc('level')->limit(25)->get();
         }
-        $this->chat->system("⚔ {$ev['label']} has begun: {$boss->name} (Lv {$boss->level}) has appeared! You have {$ev['minutes']} minutes to bring it down.", links: [Mention::enemy($boss)]);
+        // Each boss a bit tougher than the last and the final one toughest; all
+        // together about $ev['strikes'] strikes from each of $ev['raiders'] raiders.
+        $n = $bosses->count();
+        $weights = $bosses->keys()->map(fn ($i) => (0.7 + 0.6 * $i / max(1, $n - 1)) * ($i === $n - 1 ? 1.3 : 1.0));
+        $sum = $weights->sum();
+        $stages = $bosses->values()->map(fn (Enemy $b, $i) => [
+            'enemy_id' => $b->id,
+            'max_hp' => max(300, (int) round($this->estimateStrike($b, $raiders) * $ev['strikes'] * $ev['raiders'] * $weights[$i] / $sum)),
+        ])->all();
+        $first = $bosses->first();
+        try {
+            $raid = Raid::create([
+                'status' => 'active', 'kind' => $kind, 'tier' => $tier, 'scheduled_for' => $start, 'enemy_id' => $first->id,
+                'stage' => 0, 'stages' => $stages, 'max_hp' => $stages[0]['max_hp'], 'hp' => $stages[0]['max_hp'], 'starts_at' => $start, 'ends_at' => $end,
+            ]);
+        } catch (QueryException) {
+            return Raid::where('kind', $kind)->where('scheduled_for', $start)->where('tier', $tier)->first(); // another process won the race
+        }
+        $minutes = (int) $start->diffInMinutes($end);
+        $this->chat->system("⚔ {$raid->title()} has begun: {$n} bosses stand in the way, starting with {$first->name} (Lv {$first->level}). You have {$minutes} minutes to bring them all down.", links: [Mention::enemy($first)]);
         event(RaidUpdated::from($raid));
         event(RaidAnnounced::of('spawned', $raid));
 
@@ -214,6 +282,12 @@ class RaidService
                 throw new GameException($r->isEvent() ? 'That raid is over.' : 'No boss is roaming right now. Check back soon.');
             }
             $c = Character::lockForUpdate()->findOrFail($character->id);
+            $p = RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->first();
+            // Each tier raids on its own; anyone who has already struck may see it through.
+            if ($r->tier && ! $p && self::tierFor((int) $c->level) !== (int) $r->tier) {
+                $t = config("game.raids.tiers.{$r->tier}");
+                throw new GameException("This raid is for levels {$t['min']}–{$t['max']}. Look for the one for your level on the Raids page.");
+            }
             $this->characters->regen($c);
             if ($c->energy < config('game.energy.raid')) {
                 throw new GameException('You need '.config('game.energy.raid').' energy to strike the boss.');
@@ -233,7 +307,7 @@ class RaidService
             for ($i = 0; $i < 3; $i++) {
                 $hit = $this->balance->rollDamage($me, $foe, 1.5);
                 $total += $hit->damage;
-                $log->add('player_hit', "You strike the {$boss->name} for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
+                $log->add('player_hit', "You strike ".self::the($boss)." for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
             }
             $back = $this->balance->rollDamage($foe, $me, 0.8);
             $c->hp = max(0, $c->hp - max(0, $back->damage - $boon['hp'])); // the boon's health takes the blow first
@@ -243,19 +317,23 @@ class RaidService
             // Thorns throw part of its blow back, and count toward your damage.
             $thorns = Balance::thorns($me, $back);
             $total += $thorns;
-            $log->add('enemy_hit', ($back->dodged ? "The {$boss->name} lashes out and you dodge." : "The {$boss->name} lashes back for {$back->damage}.").($thorns ? " Your thorns hit back for {$thorns}." : ''), ['taken' => $back->damage, 'thorns' => $thorns]);
+            $log->add('enemy_hit', ($back->dodged ? ucfirst(self::the($boss))." lashes out and you dodge." : ucfirst(self::the($boss))." lashes back for {$back->damage}.").($thorns ? " Your thorns hit back for {$thorns}." : ''), ['taken' => $back->damage, 'thorns' => $thorns]);
 
-            $p = RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->first();
             if ($p) {
-                RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['damage' => $p->damage + $total, 'hits' => $p->hits + 1, 'updated_at' => now()]);
+                RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['damage' => $p->damage + $total, 'stage_damage' => $p->stage_damage + $total, 'hits' => $p->hits + 1, 'updated_at' => now()]);
             } else {
-                RaidParticipant::create(['raid_id' => $r->id, 'character_id' => $c->id, 'damage' => $total, 'hits' => 1]);
+                RaidParticipant::create(['raid_id' => $r->id, 'character_id' => $c->id, 'damage' => $total, 'stage_damage' => $total, 'hits' => 1]);
             }
             $r->hp = max(0, $r->hp - $total);
             $r->save();
             $log->add('summary', 'Total damage this strike: '.number_format($total).'. Boss HP remaining: '.number_format($r->hp).'.', ['damage' => $total, 'boss_hp' => $r->hp]);
             if ($r->hp <= 0) {
-                $this->finish($r, $log);
+                if (! $r->isEvent()) {
+                    $this->finish($r, $log);
+                } else {
+                    $this->bossDown($r, $log);
+                    $r->isLastStage() ? $this->clear($r, $log) : $this->advance($r, $log);
+                }
             }
 
             return ['raid' => $r, 'damage' => $total, 'log' => $log];
@@ -265,13 +343,141 @@ class RaidService
         return $result;
     }
 
-    /** Pays out a slain boss. Call inside a transaction holding the raid lock. */
+    /**
+     * A raid boss fell: everyone who hit it shares silver and experience by
+     * the damage they dealt to it. Call inside the raid's transaction.
+     */
+    private function bossDown(Raid $r, BattleLog $log): void
+    {
+        $boss = $r->enemy;
+        $mult = (float) config("game.raids.events.{$r->kind}.rewards", 1);
+        $rows = RaidParticipant::where('raid_id', $r->id)->where('stage_damage', '>', 0)->get();
+        $total = max(1, (int) $rows->sum('stage_damage'));
+        $pot = 150 * $boss->level * $rows->count() * $mult;
+        $chars = Character::whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        foreach ($rows as $row) {
+            if (! $c = $chars[$row->character_id] ?? null) {
+                continue;
+            }
+            $share = $row->stage_damage / $total;
+            $silver = (int) round($pot * $share + 40 * $boss->level * $mult);
+            $xp = (int) round(($boss->xp() * $share + 8 * $boss->level) * $mult);
+            $c->silver += $silver;
+            $this->characters->addExp($c, $xp);
+            $c->save();
+            RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['silver' => $row->silver + $silver, 'xp' => $row->xp + $xp, 'stage_damage' => 0]);
+        }
+        $log->add('slain', ucfirst(self::the($boss))." has fallen (boss ".($r->stage + 1)." of {$r->stageCount()})! Everyone who struck it shares the spoils.");
+    }
+
+    /** On to the next boss. */
+    private function advance(Raid $r, BattleLog $log): void
+    {
+        $was = $r->enemy;
+        $r->stage++;
+        $next = $r->stages[$r->stage];
+        $r->enemy_id = $next['enemy_id'];
+        $r->hp = $r->max_hp = $next['max_hp'];
+        $r->save();
+        $r->load('enemy');
+        $boss = $r->enemy;
+        $left = $r->stageCount() - $r->stage;
+        $log->add('info', "{$boss->name} (Lv {$boss->level}) steps forward. ".($left === 1 ? 'The final boss!' : "$left bosses left."));
+        $this->chat->system("⚔ {$r->title()}: {$was->name} has fallen! {$boss->name} steps forward".($left === 1 ? ', the final boss.' : " ($left bosses left)."), links: [Mention::enemy($was), Mention::enemy($boss)]);
+    }
+
+    /**
+     * Every boss is down: crates and keys by rank, a tier Epic for everyone
+     * who did their share (and a small chance at the raid's Legendary), and a
+     * weekly-only Legendary each on a weekly clear. Bots get the crates only.
+     */
+    private function clear(Raid $r, BattleLog $log): void
+    {
+        $r->update(['status' => 'slain', 'ended_at' => now()]);
+        $weekly = $r->kind === 'weekly';
+        $rows = RaidParticipant::where('raid_id', $r->id)->orderByDesc('damage')->get();
+        $total = max(1, (int) $rows->sum('damage'));
+        $chars = Character::with('user')->whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $tierLevel = (int) config("game.raids.tiers.{$r->tier}.max");
+        $ids = [
+            'gilded' => Item::idByKey('crate_gilded'), 'void' => Item::idByKey('crate_void'), 'key' => Item::idByKey('key_cache'),
+            'tier' => Item::idByKey(config('game.crate_tiers.'.Balance::crateTierForLevel($tierLevel).'.key')),
+        ];
+        $gear = Item::where('raid_tier', $r->tier)->get();
+        $epics = $gear->where('source', 'raid')->where('rarity', 4)->values();
+        $legendaries = $gear->where('source', 'raid')->where('rarity', 5)->values();
+        $uniques = $gear->where('source', 'weekly')->values();
+        $minShare = config('game.raids.epic_min_share_pct') / 100;
+        $names = Item::whereIn('id', array_values($ids))->pluck('name', 'id');
+        $loot = [];
+        $finalBoss = $r->enemy;
+        foreach ($rows->values() as $i => $row) {
+            $rank = $i + 1;
+            if (! $c = $chars[$row->character_id] ?? null) {
+                continue;
+            }
+            $got = [];
+            $give = function (int $id, int $n = 1) use ($c, &$got) {
+                $this->inventory->give($c, $id, $n);
+                $got[$id] = ($got[$id] ?? 0) + $n;
+            };
+            if ($rank === 1) {
+                $give($ids['gilded'], $weekly ? 2 : 1);
+                $give($ids['key'], $weekly ? 3 : 2);
+            } elseif ($rank <= 3) {
+                $give($weekly ? $ids['gilded'] : $ids['void']);
+                $give($ids['key'], $weekly ? 2 : 1);
+            } elseif ($rank <= 10) {
+                $give($ids['void']);
+                if ($weekly) {
+                    $give($ids['key']);
+                }
+            } else {
+                $give($ids['tier']);
+                if ($weekly) {
+                    $give($ids['key']);
+                }
+            }
+            // Raid gear: for players who pulled their weight (bots never own anything above Rare).
+            $prizes = [];
+            if (! $c->user?->is_bot && $row->damage / $total >= $minShare) {
+                if ($epics->isNotEmpty()) {
+                    $prizes[] = $epics->random();
+                }
+                if ($legendaries->isNotEmpty() && $this->balance->chance(config('game.raids.legendary_per_mille') / 1000)) {
+                    $prizes[] = $legendaries->random();
+                }
+                if ($weekly && $uniques->isNotEmpty()) {
+                    $prizes[] = $uniques->random();
+                }
+            }
+            foreach ($prizes as $item) {
+                $give($item->id);
+                $names[$item->id] = $item->name;
+                if ($item->rarity >= 5) {
+                    LootDrop::create(['character_id' => $c->id, 'enemy_id' => $finalBoss->id, 'item_id' => $item->id, 'rarity' => $item->rarity]);
+                    $this->chat->system("🌟 {$c->name()} won {$item->name} from {$r->tierName()}!", links: [Mention::player($c), Mention::item($item)]);
+                }
+            }
+            $loot[] = [
+                'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => (int) $row->silver, 'xp' => (int) $row->xp,
+                'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
+            ];
+        }
+        event(RaidAnnounced::of('slain', $r, $loot));
+        $log->add('slain', "{$r->tierName()} is cleared! Every boss has fallen. Rewards have been handed out to every raider.");
+        $topChar = $rows->first() ? ($chars[$rows->first()->character_id] ?? null) : null;
+        $this->chat->system("🏆 {$r->title()} is cleared: all {$r->stageCount()} bosses slain by {$rows->count()} ".($rows->count() === 1 ? 'raider' : 'raiders').($topChar ? ". Top damage: {$topChar->name()}." : '.'),
+            links: array_filter([Mention::enemy($finalBoss), $topChar ? Mention::player($topChar) : null]));
+    }
+
+    /** Pays out a slain world boss. Call inside a transaction holding the raid lock. */
     private function finish(Raid $r, BattleLog $log): void
     {
         $r->update(['status' => 'slain', 'ended_at' => now()]);
         $boss = $r->enemy;
-        $mult = (float) config("game.raids.events.{$r->kind}.rewards", 1);
-        $weekly = $r->kind === 'weekly';
+        $mult = 1.0;
+        $weekly = false;
         $rows = RaidParticipant::where('raid_id', $r->id)->orderByDesc('damage')->get();
         $totalDmg = max(1, (int) $rows->sum('damage'));
         $pot = 400 * $boss->level * $rows->count() * $mult;
@@ -321,13 +527,7 @@ class RaidService
             ];
         }
         event(RaidAnnounced::of('slain', $r, $loot));
-        $log->add('slain', "The {$boss->name} has been slain! Rewards have been handed out to every raider.");
-        if ($r->isEvent()) {
-            $topChar = $rows->first() ? ($chars[$rows->first()->character_id] ?? null) : null;
-            $top = $topChar?->name() ?? '';
-            $this->chat->system("🏆 {$r->label()}: {$boss->name} has been slain by {$rows->count()} ".($rows->count() === 1 ? 'raider' : 'raiders').($top !== '' ? ". Top damage: $top." : '.'),
-                links: array_filter([Mention::enemy($boss), $topChar ? Mention::player($topChar) : null]));
-        }
+        $log->add('slain', ucfirst(self::the($boss))." has been slain! Rewards have been handed out to every raider.");
     }
 
     // ------------------------------------------------------------------
@@ -347,15 +547,23 @@ class RaidService
         return $this->spawnWorld() ?? throw new GameException('There is no boss creature to summon.');
     }
 
-    /** Starts a raid event of $kind now, lasting $minutes (default: the event's usual length). */
-    public function startEvent(string $kind, ?int $minutes = null): Raid
+    /**
+     * Starts a raid event of $kind now, lasting $minutes (default: the event's
+     * usual length): in $tier, or in every tier with players (tier 1 if none).
+     */
+    public function startEvent(string $kind, ?int $minutes = null, ?int $tier = null): Raid
     {
         $ev = config("game.raids.events.$kind") ?? throw new GameException('Unknown raid event.');
-        if (Raid::where('kind', $kind)->where('status', 'active')->exists()) {
+        if ($tier !== null && ! config("game.raids.tiers.$tier")) {
+            throw new GameException('Unknown raid tier.');
+        }
+        if (Raid::where('kind', $kind)->where('status', 'active')->when($tier, fn ($q) => $q->where('tier', $tier))->exists()) {
             throw new GameException("A {$ev['label']} is already running.");
         }
         $start = CarbonImmutable::now()->startOfMinute();
-        $raid = $this->spawnEvent($kind, $start, $start->addMinutes($minutes ?? $ev['minutes']));
+        $end = $start->addMinutes($minutes ?? $ev['minutes']);
+        $raids = $tier !== null ? collect([$this->spawnEvent($kind, $start, $end, $tier)])->filter() : $this->spawnTiers($kind, $start, $end);
+        $raid = $raids->first() ?? $this->spawnEvent($kind, $start, $end, 1);
         if (! $raid || $raid->status !== 'active') {
             throw new GameException('That raid could not be started.');
         }
@@ -370,9 +578,7 @@ class RaidService
             throw new GameException('That boss is not active.');
         }
         $r->update(['status' => 'expired', 'ended_at' => now()]);
-        $this->chat->system("💨 {$r->label()}: {$r->enemy->name} escaped before it could be killed.", links: [Mention::enemy($r->enemy)]);
-        event(RaidUpdated::from($r->refresh()));
-        event(RaidAnnounced::of('escaped', $r));
+        $this->escaped($r);
 
         return $r;
     }
@@ -380,5 +586,11 @@ class RaidService
     public function leaderboard(Raid $r, int $limit = 10): Collection
     {
         return RaidParticipant::with('character.user')->where('raid_id', $r->id)->orderByDesc('damage')->limit($limit)->get();
+    }
+
+    /** "the Ancient Wyrm", but raid bosses are named ("Gorvak the Bridge Troll") and some already say "The". */
+    private static function the(Enemy $boss): string
+    {
+        return $boss->raid_tier !== null || str_starts_with($boss->name, 'The ') ? $boss->name : "the {$boss->name}";
     }
 }

@@ -18,11 +18,18 @@ class RaidUpdated implements ShouldBroadcast
         public int $maxHp,
         public string $status,
         public int $participants,
+        public int $stage = 1,
+        public int $stageCount = 1,
+        public ?array $boss = null,
     ) {}
 
+    /** Health and status; for a raid of several bosses, also which one is up (1-based) and who it is. */
     public static function from(Raid $raid): self
     {
-        return new self($raid->id, $raid->kind, (int) $raid->hp, (int) $raid->max_hp, $raid->status, $raid->participants()->count());
+        $boss = $raid->enemy;
+
+        return new self($raid->id, $raid->kind, (int) $raid->hp, (int) $raid->max_hp, $raid->status, $raid->participants()->count(),
+            (int) $raid->stage + 1, $raid->stageCount(), $boss ? ['name' => $boss->name, 'level' => (int) $boss->level] : null);
     }
 
     public function broadcastOn(): array

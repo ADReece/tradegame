@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { get } from './api/client'
 import { realtime } from './realtime'
-import type { Raid } from './api/types'
+import type { Item, Raid, RaidTier } from './api/types'
 
 export interface RaidOverview {
   world: Raid | null
@@ -11,8 +11,13 @@ export interface RaidOverview {
   last: Raid | null
   schedule: { timezone: string }
   energy_cost: number
+  /** Your raid tier: its bosses per raid and the gear its raids hand out. */
+  tier: RaidTier & {
+    bosses: { daily: number; weekly: number }
+    loot: { epics: Item[]; legendary: Item[]; weekly: Item[]; legendary_pct: number; epic_min_share_pct: number }
+  }
 }
-interface RaidUpdate { raidId: number; hp: number; status: string; participants: number }
+interface RaidUpdate { raidId: number; hp: number; maxHp: number; status: string; participants: number; stage?: number }
 
 export function useRaids() {
   const data = ref<RaidOverview | null>(null)
@@ -22,9 +27,14 @@ export function useRaids() {
 
   const load = async () => (data.value = await get<RaidOverview>('/raids'))
   function patch(e: RaidUpdate) {
-    for (const r of [data.value?.world, ...(data.value?.events ?? [])]) if (r && r.id === e.raidId) Object.assign(r, { hp: e.hp, status: e.status, participants: e.participants })
-    // A boss fell, escaped or appeared: fetch the new picture.
-    if (e.status !== 'active' || ![data.value?.world?.id, ...(data.value?.events ?? []).map((r) => r.id)].includes(e.raidId)) load()
+    let moved = false
+    for (const r of [data.value?.world, ...(data.value?.events ?? [])]) {
+      if (!r || r.id !== e.raidId) continue
+      moved = !!e.stage && e.stage !== r.stage
+      Object.assign(r, { hp: e.hp, max_hp: e.maxHp ?? r.max_hp, status: e.status, participants: e.participants })
+    }
+    // A boss fell (the next one stepped up), escaped or appeared: fetch the new picture.
+    if (moved || e.status !== 'active' || ![data.value?.world?.id, ...(data.value?.events ?? []).map((r) => r.id)].includes(e.raidId)) load()
   }
   onMounted(() => {
     load()
