@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Icon from '../components/Icon.vue'
-import ItemCard from '../components/ItemCard.vue'
+import ItemTag from '../components/ItemTag.vue'
 import InventoryPanel from '../components/InventoryPanel.vue'
 import { post } from '../api/client'
 import { useAction } from '../action'
@@ -43,14 +43,16 @@ async function unequip(slot: GearSlot) {
         <p v-else class="muted small">None yet. Pets and trinkets carry effects like extra silver, crits and lifesteal.</p>
       </div>
     </div>
-    <h2>Equipped</h2>
-    <div class="slots">
-      <template v-for="s in slots" :key="s">
-        <ItemCard v-if="c.gear[s]" :item="c.gear[s]!">
-          <button class="btn btn-ghost btn-sm" :disabled="busy" @click="unequip(s)">Unequip</button>
-        </ItemCard>
-        <div v-else class="card item-card slot-empty"><div class="muted small">{{ slotLabel(s) }}</div><div class="muted">Empty</div></div>
-      </template>
+    <!-- Laid out like a player's profile, with a way to take each piece off. -->
+    <div class="card">
+      <h2>Equipment</h2>
+      <div class="profile-gear with-actions">
+        <div v-for="s in slots" :key="s" class="gear-row">
+          <span class="muted small">{{ slotLabel(s) }}</span>
+          <ItemTag v-if="c.gear[s]" :item="c.gear[s]!" /><span v-else class="muted small">—</span>
+          <button v-if="c.gear[s]" class="btn btn-ghost btn-sm" :disabled="busy" @click="unequip(s)">Unequip</button><span v-else></span>
+        </div>
+      </div>
     </div>
     <InventoryPanel ref="bags" />
   </template>
