@@ -21,10 +21,10 @@ class HuntController extends Controller
         $c = $this->character($request);
         $current = $this->hunts->current($c);
 
-        // 'ended': a fight of yours someone else just finished (for screens that missed the live update).
+        // 'ended': a fight of yours someone else finished, and what you got (for screens that missed the live update).
         return $this->result($request, [
             'encounter' => $this->encounter($current),
-            'ended' => $current ? null : $this->hunts->recentlyEnded($c),
+            'ended' => $current ? null : $this->ended($c),
             // What hunting costs you (after pet bonuses), for the page header.
             'energy' => $this->hunts->energyCosts($c),
         ]);
@@ -39,7 +39,12 @@ class HuntController extends Controller
     /** Fight the enemy you found. */
     public function fight(Request $request): JsonResponse
     {
-        $r = $this->hunts->fight($this->character($request));
+        $c = $this->character($request);
+        // Someone else finished it just before you swung: show how it ended rather than an error.
+        if (! $this->hunts->current($c) && ($ended = $this->ended($c))) {
+            return $this->result($request, ['outcome' => 'ended', 'ended' => $ended, 'encounter' => null]);
+        }
+        $r = $this->hunts->fight($c);
 
         return $this->result($request, [
             'outcome' => $r['outcome'],
@@ -77,6 +82,13 @@ class HuntController extends Controller
         $enemy = $this->hunts->flee($this->character($request));
 
         return $this->result($request, ['fled' => new EnemyResource($enemy)]);
+    }
+
+    private function ended(\App\Models\Character $c): ?array
+    {
+        $e = $this->hunts->endedFor($c);
+
+        return $e ? ['enemy' => new EnemyResource($e['enemy'])] + array_diff_key($e, ['enemy' => 1]) : null;
     }
 
     private function encounter(?array $e): ?array

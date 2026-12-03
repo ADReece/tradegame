@@ -18,17 +18,26 @@ import { n, rarityClass, timeUntil } from '../format'
 import type { ActionResult, Encounter, EncounterSummary, Enemy, InventoryRow } from '../api/types'
 
 interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; gold?: number; items: Record<string, number> }; encounter: Encounter | null }
+/** A fight of yours someone else finished, and what you got from it (null rewards: you didn't do enough to share). */
+interface Ended { id: number; enemy: Enemy; by: string | null; shared: boolean; rewards: { silver: number; xp: number; gold?: number; item_names?: string[] } | null }
 
 const session = useSession()
 const flash = useFlash()
 const { busy, run } = useAction()
 const found = ref<Encounter | null>(null)
 const last = ref<HuntResult | null>(null)
-/** A fight that ended while you watched: an ally landed the final blow (or it ended elsewhere). */
-interface AllyWin { enemy: Enemy | null; name: string; by: string | null; rewards: { silver: number; xp: number; gold?: number; item_names?: string[] } | null; shared: boolean }
-const allyWin = ref<AllyWin | null>(null)
-// Whether allyWin came from the live notice (which says if you shared the spoils) rather than a later check.
-const liveWon = ref(false)
+/** A fight of yours that someone else finished: its results, as the server recorded them for you. */
+const allyWin = ref<Ended | null>(null)
+function showEnded(e: Ended) {
+  const fresh = allyWin.value?.id !== e.id
+  allyWin.value = e
+  found.value = null
+  last.value = null
+  if (fresh) {
+    session.refresh().catch(() => {})
+    loadPotions()
+  }
+}
 const joinable = ref<EncounterSummary[]>([])
 const loaded = ref(false)
 // Health potions you carry, strongest first (the inventory lists them first).
@@ -56,16 +65,10 @@ watch(boss, async (b, before) => {
 })
 
 async function refresh() {
-  const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: { id: number; enemy: string; by: string | null } | null; energy?: typeof costs.value }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
+  const [h, j] = await Promise.all([get<{ encounter: Encounter | null; ended: Ended | null; energy?: typeof costs.value }>('/hunt'), get<{ encounters: EncounterSummary[] }>('/encounters')])
   if (h.energy) costs.value = h.energy
-  // The fight we were showing is over and no live update said so: say who finished it rather than letting it vanish.
-  if (found.value && !h.encounter && !busy.value && !allyWin.value) {
-    const by = h.ended?.id === found.value.id ? h.ended.by : null
-    allyWin.value = { enemy: found.value.enemy, name: found.value.enemy.name, by, rewards: null, shared: false }
-    liveWon.value = false
-    session.refresh().catch(() => {})
-    loadPotions()
-  }
+  // Someone else finished a fight of yours (while you watched, or while you were away): show how it went.
+  if (!h.encounter && h.ended && !busy.value) showEnded(h.ended)
   found.value = h.encounter
   joinable.value = j.encounters
 }
@@ -92,8 +95,12 @@ async function search() {
   }
 }
 async function fight() {
-  const r = await run(() => post<HuntResult>('/hunt/fight'))
-  if (r) {
+  const r = await run(() => post<HuntResult | (ActionResult & { outcome: 'ended'; ended: Ended })>('/hunt/fight'))
+  if (r && r.outcome === 'ended') {
+    // Someone else landed the killing blow just before you swung.
+    showEnded(r.ended)
+    loadJoinable()
+  } else if (r) {
     allyWin.value = null
     last.value = r
     found.value = r.encounter
@@ -137,18 +144,13 @@ onMounted(async () => {
   await Promise.all([refresh(), loadPotions()])
   loaded.value = true
   stop = onNotice(async (note) => {
-    if (busy.value) return
     if (note.data.event === 'won') {
-      // Someone else landed the final blow: show it, with what you earned.
-      const d = note.data
-      const same = found.value && found.value.id === d.encounter?.id
-      allyWin.value = { enemy: same ? found.value!.enemy : null, name: d.encounter?.enemy?.name ?? 'creature', by: d.by ?? null, rewards: d.rewards ?? null, shared: !!d.rewards }
-      liveWon.value = true
-      found.value = null
-      last.value = null
-      session.refresh().catch(() => {})
-      loadPotions()
-    } else if (found.value) {
+      // Someone else landed the final blow: show the results. Mid-action, the action's reply (or the next check) shows them.
+      if (!busy.value) await refresh()
+      return
+    }
+    if (busy.value) return
+    if (found.value) {
       const h = await get<{ encounter: Encounter | null }>('/hunt')
       found.value = h.encounter
     }
@@ -227,13 +229,15 @@ onUnmounted(() => {
   </div>
 
   <div v-if="allyWin" class="card fight fight-win ally-win" role="status">
-    <EnemyCard v-if="allyWin.enemy" :enemy="allyWin.enemy">
-      <div class="small"><b class="win">Victory</b> · the {{ allyWin.name }} fell{{ allyWin.by ? ` to ${allyWin.by}'s blow` : '' }}.</div>
+    <EnemyCard :enemy="allyWin.enemy">
+      <div class="small"><b class="win">Victory</b> · the {{ allyWin.enemy.name }} fell{{ allyWin.by ? ` to ${allyWin.by}'s blow` : '' }}<template v-if="allyWin.rewards"> · <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} · <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} xp<template v-if="allyWin.rewards.gold"> · <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template></template></div>
     </EnemyCard>
-    <div v-else class="small"><b class="win">Victory</b> · the {{ allyWin.name }} fell{{ allyWin.by ? ` to ${allyWin.by}'s blow` : '' }}.</div>
-    <p v-if="allyWin.rewards" class="small">You earned <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} · <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} xp<template v-if="allyWin.rewards.gold"> · <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template><template v-if="allyWin.rewards.item_names?.length">, plus {{ allyWin.rewards.item_names.join(', ') }}</template>.</p>
-    <p v-else-if="allyWin.by && allyWin.shared === false && allyWin.rewards === null && liveWon" class="small muted">You didn't deal enough damage to share the spoils. Deal at least a tenth of its health to earn experience and loot.</p>
-    <p v-else class="small muted">Anything you earned is already in your bags; the details are in chat.</p>
+    <template v-if="allyWin.rewards">
+      <p class="small">You fought it together and share the spoils: <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} silver and <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} experience<template v-if="allyWin.rewards.gold">, <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template>.</p>
+      <p v-if="allyWin.rewards.item_names?.length" class="small">Loot: <b>{{ allyWin.rewards.item_names.join(', ') }}</b></p>
+      <p v-else class="small muted">No loot this time.</p>
+    </template>
+    <p v-else class="small muted">You didn't deal enough damage to share the spoils. Deal at least a tenth of its health to earn experience and loot.</p>
   </div>
 
   <div v-if="last" :class="['card', 'fight', 'fight-' + last.outcome]">

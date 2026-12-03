@@ -11,7 +11,7 @@ class EncounterFighter extends Model
 
     protected function casts(): array
     {
-        return ['left_at' => 'datetime'];
+        return ['left_at' => 'datetime', 'seen_at' => 'datetime', 'result' => 'array'];
     }
 
     public function encounter(): BelongsTo

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\RaidAnnounced;
 use App\Models\ChatMessage;
+use App\Models\Enemy;
 use App\Models\Item;
 use App\Models\Raid;
 use App\Services\Game\RaidService;
@@ -225,5 +226,58 @@ class RaidTest extends TestCase
         $world->update(['ends_at' => now()->subMinute()]);
         $raids->world();
         Event::assertDispatched(RaidAnnounced::class, fn ($e) => $e->type === 'escaped' && $e->raid['id'] === $world->id && $e->raid['status'] === 'expired');
+    }
+
+    /** A world boss of exactly $level, live now. */
+    private function worldBoss(int $level): Raid
+    {
+        $boss = Enemy::where('is_boss', true)->whereNull('raid_tier')->where('level', $level)->firstOrFail();
+
+        return Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => 100_000, 'hp' => 100_000, 'starts_at' => now(), 'ends_at' => now()->addDays(3)]);
+    }
+
+    public function test_the_world_boss_suits_the_players_around(): void
+    {
+        $this->player(['level' => 80, 'last_seen_at' => now()]);
+        $this->assertSame(75, app(RaidService::class)->world()->enemy->level, 'the strongest boss at or just above them');
+        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%(Lv 75), for heroes up to level 90.%')->exists());
+    }
+
+    public function test_much_stronger_players_leave_a_world_boss_to_those_it_suits(): void
+    {
+        $raid = $this->worldBoss(15);
+        $over = $this->player(['level' => 31, 'last_seen_at' => now()]);
+        $fits = $this->player(['level' => 30, 'last_seen_at' => now()]);
+
+        $this->actingAsPlayer($over)->getJson('/api/v1/raids')->assertJsonPath('world.max_level', 30);
+        $this->actingAsPlayer($over)->postJson("/api/v1/raids/{$raid->id}/strike")->assertUnprocessable()
+            ->assertJsonPath('message', fn ($m) => str_contains($m, 'up to level 30'));
+        $this->actingAsPlayer($fits)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        // Outlevelling it mid-fight doesn't lock you out.
+        $fits->refresh()->forceFill(['level' => 40, 'energy' => 100])->save();
+        $this->actingAsPlayer($fits)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+    }
+
+    public function test_world_boss_loot_is_gear_from_around_its_level(): void
+    {
+        config(['game.raids.world.gear_upgrade_pct' => 0]);
+        $raid = $this->worldBoss(15);
+        $top = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Top');
+        $bot = $this->player(['level' => 15, 'last_seen_at' => now()], 'Bot');
+        $bot->user->forceFill(['is_bot' => true])->save();
+        $this->actingAsPlayer($bot)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $raid->refresh()->update(['hp' => 1]);
+        $top->refresh()->forceFill(['energy' => 100])->save();
+        $this->actingAsPlayer($top)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $this->assertSame('slain', $raid->fresh()->status);
+
+        $gear = fn ($c) => Item::whereIn('id', $c->fresh()->inventory()->pluck('item_id'))->where('source', 'drop')->get();
+        $mine = $gear($top);
+        $this->assertCount(1, $mine);
+        $this->assertSame(4, (int) $mine->first()->rarity, 'top damage: an Epic');
+        $this->assertTrue($mine->first()->level_req >= 3 && $mine->first()->level_req <= 23, 'from near the boss\'s level');
+        $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);
+        $this->assertTrue($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_warlord'))->exists(), 'a low boss gives low-tier crates');
+        $this->assertFalse($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_gilded'))->exists());
     }
 }
