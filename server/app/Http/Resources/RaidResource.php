@@ -32,6 +32,8 @@ class RaidResource extends JsonResource
                 'state' => $this->status === 'slain' || $i < $this->stage ? 'down' : ($i === (int) $this->stage ? 'up' : 'ahead'),
             ])->values(),
             'boss' => new EnemyResource($this->enemy),
+            // Who may join: the world boss is for those up to a little above it.
+            'max_level' => $this->isEvent() ? ($tier['max'] ?? null) : \App\Services\Game\RaidService::worldMaxLevel($this->resource),
             'hp' => (int) $this->hp,
             'max_hp' => (int) $this->max_hp,
             'status' => $this->status,

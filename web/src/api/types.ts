@@ -168,6 +168,7 @@ export interface RaidTier { tier: number; name: string; min: number; max: number
 export interface Raid {
   id: number
   kind: 'world' | 'daily' | 'weekly'
+  max_level: number | null
   label: string
   /** "Daily raid: Barrowdeep (levels 1–20)"; just the label for the world boss. */
   title: string

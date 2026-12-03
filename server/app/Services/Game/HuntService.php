@@ -138,6 +138,7 @@ class HuntService
         return $this->characters->locked($character, function (Character $c) {
             $this->characters->regen($c);
             $e = $this->active($c);
+            $this->seen($c);
             if (! $e) {
                 if ($why = $this->cannotFight($c)) {
                     throw new GameException($why);
@@ -154,19 +155,40 @@ class HuntService
     }
 
     /**
-     * A fight you were in that someone else finished in the last few minutes,
-     * so a screen that missed the live update can say who won.
+     * A fight you were in that someone else finished, and what you got from
+     * it, until you've moved on (searched or joined another) or half an hour
+     * has passed. However your screen missed it, it can show the result.
      *
-     * @return array{id:int, enemy:string, by:?string}|null
+     * @return array{id:int, enemy:Enemy, by:?string, shared:bool, rewards:?array}|null
      */
-    public function recentlyEnded(Character $c): ?array
+    public function endedFor(Character $c): ?array
     {
-        $e = Encounter::with('killer.user', 'enemy')->where('status', 'won')->where('killer_id', '<>', $c->id)
-            ->where('updated_at', '>', now()->subMinutes(5))
-            ->whereIn('id', EncounterFighter::where('character_id', $c->id)->select('encounter_id'))
-            ->latest('updated_at')->first();
+        $f = EncounterFighter::with('encounter.enemy', 'encounter.killer.user')->where('character_id', $c->id)
+            ->whereNotNull('result')->whereNull('seen_at')->where('updated_at', '>', now()->subMinutes(30))
+            ->latest('updated_at')->latest('id')->first();
+        if (! $f || ! $f->encounter) {
+            return null;
+        }
+        $rewards = $f->result['rewards'] ?? null;
+        if ($rewards) {
+            $names = Item::whereIn('id', array_keys($rewards['items'] ?? []))->pluck('name', 'id');
+            $rewards['item_names'] = collect($rewards['items'] ?? [])->map(fn ($n, $id) => ($names[$id] ?? '?').($n > 1 ? " ×$n" : ''))->values()->all();
+        }
 
-        return $e ? ['id' => $e->id, 'enemy' => $e->enemy->name, 'by' => $e->killer?->name()] : null;
+        return ['id' => $f->encounter_id, 'enemy' => $f->encounter->enemy, 'by' => $f->encounter->killer?->name(), 'shared' => (bool) $rewards, 'rewards' => $rewards];
+    }
+
+    /** Moving on: the results of fights others finished have been seen. */
+    private function seen(Character $c): void
+    {
+        EncounterFighter::where('character_id', $c->id)->whereNotNull('result')->whereNull('seen_at')->update(['seen_at' => now()]);
+    }
+
+    /** Records what a fighter got when someone else finished the fight. */
+    private function record(Encounter $e, int $characterId, ?array $rewards): void
+    {
+        EncounterFighter::where('encounter_id', $e->id)->where('character_id', $characterId)->whereNull('left_at')
+            ->update(['result' => json_encode(['rewards' => $rewards]), 'seen_at' => null]);
     }
 
     /** The fight you are in with your odds, or null. */
@@ -275,6 +297,7 @@ class HuntService
             if (! $e || ! $e->isLive()) {
                 throw new GameException('That fight is over.');
             }
+            $this->seen($c);
             $mates = $c->party_id ? Character::where('party_id', $c->party_id)->pluck('id') : collect();
             if (! $e->is_public && ! $e->present()->whereIn('character_id', $mates)->exists()) {
                 throw new GameException('You can join fights your party is in, or ones someone has called for help with.');
@@ -568,6 +591,7 @@ class HuntService
             // Fighters who did too little to share the spoils.
             foreach ($e->present()->whereNotIn('character_id', array_keys($earned))->with('character.user')->get() as $f) {
                 Character::whereKey($f->character_id)->where('encounter_id', $e->id)->update(['encounter_id' => null]);
+                $this->record($e, $f->character_id, null);
                 $this->chat->notify($f->character->user, "The {$r['enemy']->name} fell to {$character->name()}'s blow, but you didn't do enough damage to share the spoils.", [Mention::enemy($r['enemy']), Mention::player($character)]);
                 event(new PlayerNotice($f->character->user, 'encounter', ['event' => 'won', 'by' => $character->name(), 'encounter' => $this->summary($e)]));
             }
@@ -660,6 +684,7 @@ class HuntService
 
             return [$rewards, $c->user];
         });
+        $this->record($e, $id, $rewards);
         $dropped = Item::whereIn('id', array_keys($rewards['items']))->get();
         $items = $dropped->pluck('name')->all();
         $this->chat->notify($user, "⚔️ The {$enemy->name} fell to {$killer->name()}'s blow! You earned ".number_format($rewards['silver']).' silver and '.number_format($rewards['xp']).' experience'.($items ? ', plus '.implode(', ', $items) : '').'.',
@@ -729,7 +754,8 @@ class HuntService
     }
 
     /** Rare and better drops join the recent big pulls; Epic and better are announced in world chat. */
-    private function showOff(Character $c, Enemy $enemy, Item $item): void
+    /** Logs a good drop for Recent big pulls, and announces a great one. */
+    public function showOff(Character $c, Enemy $enemy, Item $item): void
     {
         if ($item->rarity >= config('game.loot_log_rarity')) {
             LootDrop::create(['character_id' => $c->id, 'enemy_id' => $enemy->id, 'item_id' => $item->id, 'rarity' => $item->rarity]);
@@ -742,7 +768,8 @@ class HuntService
         }
     }
 
-    private function pickDrop(int $rarity, int $level): ?Item
+    /** A random hunt-drop item of $rarity (or lower, if none fits) near $level. */
+    public static function pickDrop(int $rarity, int $level): ?Item
     {
         $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value, Slot::Pet->value, Slot::Trinket->value];
         for ($r = $rarity; $r >= 1; $r--) {

@@ -178,7 +178,7 @@ export function raidEmbed(raid: any): EmbedBuilder {
   return new EmbedBuilder()
     .setTitle(`${raid.kind === 'world' ? '🌍' : '⚔️'} ${raid.title ?? raid.label}${raid.kind === 'world' ? `: ${raid.boss.name}` : ''}`)
     .setColor(raid.kind === 'weekly' ? 0xa970ff : raid.kind === 'daily' ? 0xff9f1c : 0xff4d5e)
-    .setDescription(`${(raid.stage_count ?? 1) > 1 ? `Boss ${raid.stage} of ${raid.stage_count}: **${esc(raid.boss.name)}**\n` : ''}${bar(raid.hp, raid.max_hp, 16)}\n**${n(raid.hp)}** / ${n(raid.max_hp)} HP · level ${raid.boss.level}`)
+    .setDescription(`${(raid.stage_count ?? 1) > 1 ? `Boss ${raid.stage} of ${raid.stage_count}: **${esc(raid.boss.name)}**\n` : ''}${bar(raid.hp, raid.max_hp, 16)}\n**${n(raid.hp)}** / ${n(raid.max_hp)} HP · level ${raid.boss.level}${raid.kind === 'world' && raid.max_level ? `\nFor heroes up to level ${raid.max_level}` : ''}`)
     .addFields(
       // Public posts (no my_hits) use a Discord timestamp, so the countdown never goes stale.
       { name: raid.status === 'active' ? (raid.kind === 'world' ? 'Ends' : 'Escapes') : 'Status', value: raid.status === 'active' ? (pub ? `<t:${Math.floor(Date.parse(raid.ends_at) / 1000)}:R>` : left >= 60 ? `in ${Math.floor(left / 60)}h ${left % 60}m` : `in ${left}m`) : raidStatus(raid.status), inline: true },

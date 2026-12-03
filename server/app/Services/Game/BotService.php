@@ -567,6 +567,9 @@ class BotService
         if (! $target || ! $target->isActive()) {
             return false;
         }
+        if (! $target->isEvent() && $c->level > RaidService::worldMaxLevel($target)) {
+            return false; // left to those it suits
+        }
         $this->raids->strike($c, $target);
 
         return true;

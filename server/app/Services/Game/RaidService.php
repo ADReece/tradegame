@@ -60,9 +60,11 @@ class RaidService
     private function spawnWorld(): ?Raid
     {
         $active = Character::whereHas('user', fn ($q) => $q->where('is_bot', false))->where('last_seen_at', '>', now()->subDays(14));
-        $avg = max(10, (int) round((clone $active)->avg('level') ?? 10));
+        // Suits a random active player, so every level band gets its turn (and
+        // a busy band more often). Players far above it can't strike it.
+        $level = (int) ((clone $active)->inRandomOrder()->value('level') ?? 10);
         $world = fn () => Enemy::where('is_boss', true)->whereNull('raid_tier'); // raid bosses stay in their raids
-        $boss = $world()->where('level', '<=', $avg + 10)->orderByDesc('level')->inRandomOrder()->first()
+        $boss = $world()->where('level', '<=', $level + 5)->orderByDesc('level')->first()
             ?? $world()->orderBy('level')->first();
         if (! $boss) {
             return null;
@@ -71,7 +73,7 @@ class RaidService
         $hp = $boss->hp * max(3, min(40, $players));
 
         $raid = Raid::create(['status' => 'active', 'kind' => 'world', 'enemy_id' => $boss->id, 'max_hp' => $hp, 'hp' => $hp, 'starts_at' => now(), 'ends_at' => now()->addDays(config('game.raids.world.days'))]);
-        $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}). It stays for ".config('game.raids.world.days').' days, or until it falls.', links: [Mention::enemy($boss)]);
+        $this->chat->system("🌍 A world boss has appeared: {$boss->name} (Lv {$boss->level}), for heroes up to level ".self::worldMaxLevel($raid).'. It stays for '.config('game.raids.world.days').' days, or until it falls.', links: [Mention::enemy($boss)]);
         event(RaidUpdated::from($raid));
         event(RaidAnnounced::of('spawned', $raid));
 
@@ -288,6 +290,10 @@ class RaidService
                 $t = config("game.raids.tiers.{$r->tier}");
                 throw new GameException("This raid is for levels {$t['min']}–{$t['max']}. Look for the one for your level on the Raids page.");
             }
+            // Likewise the world boss is left to those it suits.
+            if (! $r->isEvent() && ! $p && $c->level > self::worldMaxLevel($r)) {
+                throw new GameException("{$r->enemy->name} is for heroes up to level ".self::worldMaxLevel($r).'. Leave it to them; a stronger one will come.');
+            }
             $this->characters->regen($c);
             if ($c->energy < config('game.energy.raid')) {
                 throw new GameException('You need '.config('game.energy.raid').' energy to strike the boss.');
@@ -481,11 +487,12 @@ class RaidService
         $rows = RaidParticipant::where('raid_id', $r->id)->orderByDesc('damage')->get();
         $totalDmg = max(1, (int) $rows->sum('damage'));
         $pot = 400 * $boss->level * $rows->count() * $mult;
-        $ids = [
-            'gilded' => Item::idByKey('crate_gilded'), 'void' => Item::idByKey('crate_void'), 'key' => Item::idByKey('key_cache'),
-            'tier' => Item::idByKey(config('game.crate_tiers.'.Balance::crateTierForLevel($boss->level).'.key')),
-        ];
-        $chars = Character::whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        // Crates by the boss's level: the top raider gets one a tier above its
+        // usual crate, the next two its usual one plus a step up for the top.
+        $base = Balance::crateTierForLevel($boss->level);
+        $crate = fn (int $t) => Item::idByKey(config('game.crate_tiers.'.min(4, $t).'.key'));
+        $ids = ['gilded' => $crate($base + 1), 'void' => $crate($base), 'key' => Item::idByKey('key_cache'), 'tier' => $crate($base)];
+        $chars = Character::with('user')->whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $names = Item::whereIn('id', array_values($ids))->pluck('name', 'id');
         $loot = [];
         foreach ($rows->values() as $i => $row) {
@@ -520,6 +527,13 @@ class RaidService
                 if ($weekly) {
                     $give('key');
                 }
+            }
+            // A piece of gear from near the boss's level.
+            if ($item = $this->worldGear($c, $rank, $boss->level)) {
+                $this->inventory->give($c, $item->id);
+                $got[$item->id] = ($got[$item->id] ?? 0) + 1;
+                $names[$item->id] = $item->name;
+                app(HuntService::class)->showOff($c, $boss, $item);
             }
             $loot[] = [
                 'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => $silver, 'xp' => $xp,
@@ -592,5 +606,32 @@ class RaidService
     private static function the(Enemy $boss): string
     {
         return $boss->raid_tier !== null || str_starts_with($boss->name, 'The ') ? $boss->name : "the {$boss->name}";
+    }
+
+    /** The highest level that may join the world boss. */
+    public static function worldMaxLevel(Raid $r): int
+    {
+        return (int) $r->enemy->level + (int) config('game.raids.world.max_over');
+    }
+
+    /** The gear a world boss raider of $rank wins: rarity by rank (bots top out at Rare), from near the boss's level. */
+    private function worldGear(Character $c, int $rank, int $level): ?Item
+    {
+        $ladder = config('game.raids.world.gear');
+        ksort($ladder);
+        $rarity = 1;
+        foreach ($ladder as $from => $r) {
+            if ($rank >= $from) {
+                $rarity = $r;
+            }
+        }
+        if ($this->balance->percent((int) config('game.raids.world.gear_upgrade_pct'))) {
+            $rarity++;
+        }
+        if ($c->user?->is_bot) {
+            $rarity = min($rarity, BotService::MAX_RARITY);
+        }
+
+        return HuntService::pickDrop(min(6, $rarity), $level);
     }
 }

@@ -479,7 +479,17 @@ return [
     */
     'raids' => [
         'timezone' => 'Europe/London',
-        'world' => ['days' => 3, 'cooldown_minutes' => 60],
+        /* World boss: one roams at a time, picked to suit a random active player.
+           Players more than max_over levels above it can't strike it (it's
+           for those it suits), unless they joined before outlevelling it.
+           Its loot is gear near its own level: gear[rank] is the rarity for
+           that damage rank (ranks past the last key get the last rarity),
+           with gear_upgrade_pct a chance of one rarity better. */
+        'world' => [
+            'days' => 3, 'cooldown_minutes' => 60, 'max_over' => 15,
+            'gear' => [1 => 4, 2 => 3, 3 => 3, 4 => 3, 11 => 2],
+            'gear_upgrade_pct' => 20,
+        ],
         'tiers' => [
             1 => ['min' => 1, 'max' => 20, 'bosses' => 3, 'name' => 'Barrowdeep'],
             2 => ['min' => 21, 'max' => 45, 'bosses' => 5, 'name' => 'The Drowned Keep'],

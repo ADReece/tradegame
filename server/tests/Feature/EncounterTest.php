@@ -197,4 +197,41 @@ class EncounterTest extends TestCase
         $this->assertGreaterThan(0, (int) $e->fighters()->where('character_id', $ally->id)->value('damage'));
         $this->assertSame(100, (int) $ally->fresh()->energy, "the ally didn't act, so spends no energy");
     }
+
+    public function test_everyone_in_the_fight_sees_the_results_when_someone_else_finishes_it(): void
+    {
+        $enemy = $this->weakest();
+        $finder = $this->player(['energy' => 100], 'finder');
+        $helper = $this->player(['level' => 10, 'atk' => 500, 'def' => 200, 'energy' => 100], 'helper');
+        $idler = $this->player(['energy' => 100], 'idler');
+        $e = $this->face($finder, $enemy, (int) ceil($enemy->hp / 2));
+        $e->fighters()->where('character_id', $finder->id)->update(['damage' => $enemy->hp - $e->hp]);
+        $e->update(['is_public' => true]);
+        $this->actingAsPlayer($idler)->postJson("/api/v1/encounters/{$e->id}/join")->assertOk();
+        $this->actingAsPlayer($helper)->postJson("/api/v1/encounters/{$e->id}/join")->assertOk();
+        $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'win');
+
+        // The finder's screen (however late) shows who won and what they got.
+        $ended = $this->actingAsPlayer($finder)->getJson('/api/v1/hunt')->assertOk()->json('ended');
+        $this->assertSame($e->id, $ended['id']);
+        $this->assertSame('helper', $ended['by']);
+        $this->assertSame($enemy->name, $ended['enemy']['name']);
+        $this->assertTrue($ended['shared']);
+        $this->assertGreaterThan(0, $ended['rewards']['silver']);
+        $this->assertGreaterThan(0, $ended['rewards']['xp']);
+        $this->assertIsArray($ended['rewards']['item_names']);
+        // Swinging at it after it fell shows the results too, not an error.
+        $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'ended')->assertJsonPath('ended.by', 'helper');
+
+        // Someone who did too little is told so.
+        $this->actingAsPlayer($idler)->getJson('/api/v1/hunt')->assertJsonPath('ended.shared', false)->assertJsonPath('ended.rewards', null);
+        // The killer has their own result already.
+        $this->assertNull($this->actingAsPlayer($helper)->getJson('/api/v1/hunt')->json('ended'));
+
+        // Moving on clears it.
+        $this->actingAsPlayer($finder)->postJson('/api/v1/hunt/search')->assertOk();
+        $this->assertNull($this->getJson('/api/v1/hunt')->json('ended'));
+        $this->postJson('/api/v1/hunt/flee')->assertOk();
+        $this->postJson('/api/v1/hunt/fight')->assertUnprocessable();
+    }
 }
