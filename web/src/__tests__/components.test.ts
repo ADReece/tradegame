@@ -6,7 +6,7 @@ import BattleLog from '../components/BattleLog.vue'
 import ItemTag from '../components/ItemTag.vue'
 import type { Item } from '../api/types'
 
-const sword: Item = { id: 1, key: 'iron_sword', plus: 0, name: '<b>Iron</b> Sword', rarity: 1, rarity_name: 'Common', slot: 1, slot_name: 'Weapon', level_req: 5, requirement: 'atk', atk: 6, def: 1, hp: 4, use_action: 'Wear', effects: {}, effect_lines: [], description: null, crate_tier: null, source: 'drop', sell_value: 23 }
+const sword: Item = { id: 1, key: 'iron_sword', plus: 0, suffix: null, display_name: '<b>Iron</b> Sword', reforgeable: true, name: '<b>Iron</b> Sword', rarity: 1, rarity_name: 'Common', slot: 1, slot_name: 'Weapon', level_req: 5, requirement: 'atk', atk: 6, def: 1, hp: 4, use_action: 'Wear', effects: {}, effect_lines: [], description: null, crate_tier: null, source: 'drop', sell_value: 23 }
 
 describe('components', () => {
   it('StatBar fills proportionally and never overflows', () => {
@@ -24,5 +24,14 @@ describe('components', () => {
     expect(w.html()).not.toContain('<b>Iron</b>')
     expect(w.find('.item-name').text()).toBe('<b>Iron</b> Sword')
     expect(w.find('.tip-req').text()).toBe('Requires 5 attack')
+  })
+  it('ItemTag shows a reforged suffix in its own rarity colour, with its bonuses', () => {
+    setActivePinia(createPinia())
+    const suffix = { key: 'bear', name: 'of the Bear', rarity: 3, rarity_name: 'Rare', stats: { hp: 3 }, effects: {}, lines: ['+3 HP'] }
+    const w = mount(ItemTag, { props: { item: { ...sword, name: 'Iron Sword', display_name: 'Iron Sword of the Bear', suffix } } })
+    expect(w.find('.item-name').text()).toBe('Iron Sword of the Bear')
+    expect(w.find('.item-name .sfx').classes()).toContain('r3')
+    expect(w.find('.tip-sfx').text()).toContain('Rare suffix: of the Bear')
+    expect(w.find('.tip-sfx').text()).toContain('+3 HP')
   })
 })

@@ -9,7 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
-/** The workshop: upgrade gear from +1 to +15 with gold. */
+/** The workshop: upgrade gear from +1 to +15 with gold, or reforge it for a random suffix. */
 class WorkshopController extends Controller
 {
     public function __construct(private readonly WorkshopService $workshop) {}
@@ -32,13 +32,40 @@ class WorkshopController extends Controller
             'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
             'pet_level' => ['sometimes', 'integer', 'min:1', 'max:'.config('game.pets.max_level')],
             'pet_xp' => ['sometimes', 'integer', 'min:0'],
+            'suffix' => $this->suffixRule(),
         ]);
-        $r = $this->workshop->upgrade($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0));
+        $r = $this->workshop->upgrade($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0), (string) ($data['suffix'] ?? ''));
 
         return $this->result($request, [
             'upgrade' => ['outcome' => $r['outcome'], 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold'], 'item' => new ItemResource($r['item'])],
             'workshop' => $this->present($this->workshop->view($this->character($request))),
         ]);
+    }
+
+    /**
+     * One reforge: pays silver and dust and rolls a new random suffix for
+     * worn gear (slot: weapon, shield or armour) or a copy in your bags
+     * (item_id, plus and its current suffix, if any).
+     */
+    public function reforge(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'slot' => ['required_without:item_id', 'nullable', Rule::in(['weapon', 'shield', 'armour'])],
+            'item_id' => ['required_without:slot', 'nullable', 'integer'],
+            'plus' => ['sometimes', 'integer', 'min:0', 'max:'.config('game.workshop.max_plus')],
+            'suffix' => $this->suffixRule(),
+        ]);
+        $r = $this->workshop->reforge($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (string) ($data['suffix'] ?? ''));
+
+        return $this->result($request, [
+            'reforge' => ['from' => $r['from'] ?: null, 'to' => $r['to'], 'silver' => $r['silver'], 'dust' => $r['dust'], 'item' => new ItemResource($r['item'])],
+            'workshop' => $this->present($this->workshop->view($this->character($request))),
+        ]);
+    }
+
+    private function suffixRule(): array
+    {
+        return ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))];
     }
 
     private function present(array $v): array

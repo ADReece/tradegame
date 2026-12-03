@@ -84,7 +84,7 @@ class PetService
         $worn = ($w = $c->gear()[Slot::Pet->value] ?? null) ? [$card($w, 'worn')] : [];
         $bags = $c->inventory()->with('item')->get()->filter(fn (InventoryItem $r) => $r->item->isPet())
             ->sortBy(fn (InventoryItem $r) => sprintf('%d-%02d-%02d-%s', 9 - $r->item->rarity, 99 - $r->pet_level, 99 - $r->plus, $r->item->name))
-            ->map(fn (InventoryItem $r) => $card($r->item->withPlus((int) $r->plus)->withPet((int) $r->pet_level, (int) $r->pet_xp), 'bags', (int) $r->quantity))->values()->all();
+            ->map(fn (InventoryItem $r) => $card($r->item->copyFrom($r), 'bags', (int) $r->quantity))->values()->all();
         $missions = PetMission::with('item')->where('character_id', $c->id)->where(fn ($q) => $q->where('status', 'away')->orWhere('returned_at', '>', now()->subDay()))
             ->latest('id')->limit(20)->get()->map(fn (PetMission $m) => [
                 'id' => $m->id,
@@ -114,7 +114,7 @@ class PetService
         return $this->characters->locked($character, function (Character $c) use ($worn, $itemId, $plus, $petLevel, $petXp) {
             if ($worn) {
                 $row = EquippedItem::where('character_id', $c->id)->where('slot', Slot::Pet->value)->lockForUpdate()->first() ?? throw new GameException('You are not wearing a pet.');
-                $pet = $row->item->withPlus((int) $row->plus)->withPet((int) $row->pet_level, (int) $row->pet_xp);
+                $pet = $row->item->copyFrom($row);
             } else {
                 $pet = Item::find($itemId)?->withPlus($plus)->withPet($petLevel, $petXp) ?? throw new GameException('Unknown item.');
                 if (! $pet->isPet()) {

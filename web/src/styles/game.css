@@ -450,6 +450,12 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 
 /* Workshop */
 .item-name .plus { color: var(--accent); font-weight: 800; }
+/* Reforged suffixes take their own rarity's colour (the .rN class on the span). */
+.sfx { color: var(--rc); }
+.item-name .sfx { font-weight: 600; }
+.tip-sfx { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.tip-sfx .sfx { font-weight: 700; }
+.item-card-sfx { margin-top: 6px; }
 .workshop-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
 .workshop-row:first-of-type { border-top: 0; }
 .wr-odds .odds-bar { margin: 0 0 4px; }
@@ -459,6 +465,9 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .wr-success { color: var(--win, #3ecf6e); }
 .wr-broke { color: var(--danger, #ff4d5e); }
 @media (max-width: 640px) { .workshop-row { grid-template-columns: 1fr; } }
+.wr-picked { background: rgba(255, 210, 63, 0.06); }
+.reforge-table { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 10px; }
+.rt-tier h3 { margin: 0 0 4px; font-size: 1rem; }
 
 /* Admin ---------------------------------------------------------------- */
 .admin-stats { margin: 4px 0 14px; }

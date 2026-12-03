@@ -24,7 +24,7 @@ class TradeService
     ) {}
 
     /**
-     * @param  array<int|string,int>  $give  item id (or "id:plus" for an upgraded copy) => quantity from the sender
+     * @param  array<int|string,int>  $give  item id (or "id:plus:petLevel:petXp:suffix" for a particular copy) => quantity from the sender
      * @param  array<int|string,int>  $want  the same, from the recipient
      */
     public function offer(Character $from, User $toUser, array $give, int $giveSilver, array $want, int $wantSilver, ?string $note = null): TradeOffer
@@ -44,8 +44,12 @@ class TradeService
         if (count($give) > config('game.trades.max_lines') || count($want) > config('game.trades.max_lines')) {
             throw new GameException('Up to '.config('game.trades.max_lines').' different items per side.');
         }
-        // Keys are "itemId:plus:petLevel:petXp" (or just an item id for a plain copy).
-        $split = fn ($key) => array_map('intval', explode(':', (string) $key)) + [1 => 0, 2 => 1, 3 => 0];
+        // Keys are "itemId:plus:petLevel:petXp:suffix" (or just an item id for a plain copy).
+        $split = function ($key) {
+            $p = explode(':', (string) $key) + [1 => 0, 2 => 1, 3 => 0, 4 => ''];
+
+            return [(int) $p[0], (int) $p[1], (int) $p[2], (int) $p[3], Item::knownSuffix($p[4]) ? $p[4] : ''];
+        };
         foreach (array_keys($give + $want) as $key) {
             $item = Item::find($split($key)[0]) ?? throw new GameException('One of those items does not exist.');
             if ($item->slotEnum() === \App\Enums\Slot::Key) {
@@ -61,8 +65,8 @@ class TradeService
                 throw new GameException('You do not have that much silver.');
             }
             foreach ($give as $key => $qty) {
-                [$id, $plus, $lvl, $xp] = $split($key);
-                $this->inventory->take($c, $id, $qty, tradeable: true, plus: $plus, petLevel: $lvl, petXp: $xp); // into escrow
+                [$id, $plus, $lvl, $xp, $suffix] = $split($key);
+                $this->inventory->take($c, $id, $qty, tradeable: true, plus: $plus, petLevel: $lvl, petXp: $xp, suffix: $suffix); // into escrow
             }
             $c->silver -= max(0, $giveSilver);
             $c->save();
@@ -73,8 +77,8 @@ class TradeService
             ]);
             foreach (['give' => $give, 'want' => $want] as $side => $lines) {
                 foreach ($lines as $key => $qty) {
-                    [$id, $plus, $lvl, $xp] = $split($key);
-                    $offer->lines()->create(['item_id' => $id, 'plus' => $plus, 'pet_level' => $lvl, 'pet_xp' => $xp, 'side' => $side, 'quantity' => $qty]);
+                    [$id, $plus, $lvl, $xp, $suffix] = $split($key);
+                    $offer->lines()->create(['item_id' => $id, 'plus' => $plus, 'pet_level' => $lvl, 'pet_xp' => $xp, 'suffix' => $suffix, 'side' => $side, 'quantity' => $qty]);
                 }
             }
 
@@ -103,11 +107,11 @@ class TradeService
                     throw new GameException('You do not have the '.number_format($o->want_silver).' silver they asked for.');
                 }
                 foreach ($o->want() as $line) {
-                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
-                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
+                    $this->inventory->take($to, $line->item_id, $line->quantity, tradeable: true, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp, suffix: (string) $line->suffix);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp, suffix: (string) $line->suffix);
                 }
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($to, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp); // out of escrow
+                    $this->inventory->give($to, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp, suffix: (string) $line->suffix); // out of escrow
                 }
                 $to->silver = $to->silver - $o->want_silver + $o->give_silver;
                 $from->silver += $o->want_silver;
@@ -161,7 +165,7 @@ class TradeService
             }
             $this->characters->locked($o->from_id, function (Character $from) use ($o) {
                 foreach ($o->give() as $line) {
-                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp);
+                    $this->inventory->give($from, $line->item_id, $line->quantity, plus: (int) $line->plus, petLevel: (int) $line->pet_level, petXp: (int) $line->pet_xp, suffix: (string) $line->suffix);
                 }
                 $from->silver += $o->give_silver;
                 $from->save();
@@ -178,7 +182,7 @@ class TradeService
     /** "2× Iron Sword + 50 silver for Lucky Totem" */
     private function lineMention($line): Mention
     {
-        return Mention::item($line->item->withPlus((int) $line->plus)->withPet((int) $line->pet_level, (int) $line->pet_xp));
+        return Mention::item($line->item->copyFrom($line));
     }
 
     /** @return list<Mention> */

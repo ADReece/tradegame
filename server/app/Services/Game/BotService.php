@@ -253,7 +253,7 @@ class BotService
                 $gear = $c->gear();
                 $best = null;
                 foreach ($c->inventory()->with('item')->get() as $r) {
-                    $item = $r->item->withPlus((int) $r->plus)->withPet((int) $r->pet_level, (int) $r->pet_xp);
+                    $item = $r->item->copyFrom($r);
                     if ($item->useActionEnum() !== UseAction::Wear || ! $item->slotEnum()->isWearable() || $item->rarity > self::MAX_RARITY || ! $c->meetsRequirement($item)) {
                         continue;
                     }
@@ -270,7 +270,7 @@ class BotService
                     break;
                 }
                 [, $item, $name] = $best;
-                $this->inventory->equip($c, $item, $item->plus, $name, $item->petLevel, $item->petXp);
+                $this->inventory->equip($c, $item, $item->plus, $name, $item->petLevel, $item->petXp, $item->suffix);
                 $n++;
             }
 
@@ -307,11 +307,11 @@ class BotService
             $buyout = (int) round($start * random_int(140, 180) / 100);
             $fee = (int) ceil($buyout * config('game.auction.fee_pct'));
             if ($listings < $cfg['max_listings'] && $botListings < $cfg['max_listings_total'] && $c->silver >= $fee && random_int(1, 100) <= $cfg['auction_pct']) {
-                $this->auctions->post($c, $item, $free, $start, $buyout, 24);
+                $this->auctions->post($c, $item, $free, $start, $buyout, 24, suffix: (string) $r->suffix);
                 $listings++;
                 $botListings++;
             } else {
-                $this->shop->sellToMerchant($c, $item, $free);
+                $this->shop->sellToMerchant($c, $item, $free, 0, suffix: (string) $r->suffix);
             }
             $n++;
             $c->refresh();
@@ -333,7 +333,7 @@ class BotService
             ->whereHas('item', fn ($q) => $q->where('rarity', '<=', self::MAX_RARITY)->where('use_action', UseAction::Wear->value))
             ->orderBy('buyout')->limit(40)->get();
         foreach ($lots as $a) {
-            $item = $a->item->withPlus((int) $a->plus)->withPet((int) $a->pet_level, (int) $a->pet_xp);
+            $item = $a->item->copyFrom($a);
             if (! $c->meetsRequirement($item) || $a->buyout > max(50, ($item->sellValue() ?? 0) * 8)) {
                 continue;
             }

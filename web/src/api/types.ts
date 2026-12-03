@@ -6,6 +6,12 @@ export interface Item {
   name: string
   /** Workshop upgrade level (0-15); atk/def/hp and effects include it. */
   plus: number
+  /** Reforged suffix (null if none); atk/def/hp and effects include its bonuses. */
+  suffix: ItemSuffix | null
+  /** The name with its suffix, e.g. "Iron Sword of the Bear". */
+  display_name: string
+  /** Weapons, shields and armour can be reforged in the workshop. */
+  reforgeable: boolean
   /** Pets only (null otherwise): level 1-20, experience toward the next, and how much that needs. Stats include the level. */
   pet_level?: number | null
   pet_xp?: number | null
@@ -29,6 +35,18 @@ export interface Item {
   sell_value: number | null
 }
 
+/** A reforged suffix on one copy of an item, with what it adds on that item. */
+export interface ItemSuffix {
+  key: string
+  name: string
+  rarity: number
+  rarity_name: string
+  stats: Partial<Record<'atk' | 'def' | 'hp', number>>
+  effects: Record<string, number>
+  /** e.g. "+12 attack", "5% critical hit chance" */
+  lines: string[]
+}
+
 /** A stack in your bags. Bound copies (starter pack) can be used but never sold. */
 export interface InventoryRow {
   quantity: number
@@ -37,6 +55,8 @@ export interface InventoryRow {
   /** Pet level and pet experience of these copies (1 and 0 for anything but pets). */
   pet_level: number
   pet_xp: number
+  /** Reforged suffix key of these copies ('' for none). */
+  suffix: string
   bound: number
   tradeable: number
   item: Item
@@ -138,6 +158,8 @@ export interface AuctionGroup {
   lowest_buyout: number
   plus: { min: number; max: number }
   pet_level: { min: number; max: number }
+  /** How many of the listings carry a reforged suffix. */
+  reforged: number
   ends_first: string
 }
 

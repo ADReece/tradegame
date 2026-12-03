@@ -14,6 +14,11 @@ class ItemResource extends JsonResource
             'id' => $this->id,
             'key' => $this->key,
             'name' => $this->name,
+            // Reforged suffix (null if none) and the name with it, e.g. "Iron Sword of the Bear".
+            // atk/def/hp and effects below include its bonuses.
+            'suffix' => $this->suffixInfo(),
+            'display_name' => $this->displayName(),
+            'reforgeable' => $this->isReforgeable(),
             // Workshop upgrade level; atk/def/hp and effects below include it.
             'plus' => $this->plus,
             // Pets only: level (1-20) and experience toward the next; stats and effects include the level.
