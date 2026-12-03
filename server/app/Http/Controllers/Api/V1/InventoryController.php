@@ -23,15 +23,18 @@ class InventoryController extends Controller
     /** Everything in your bags, gear first. */
     public function index(Request $request): JsonResponse
     {
-        // Health potions always come first (strongest first) so they're quick to
-        // find mid-hunt; then by slot, rarest and highest level first.
+        // Health potions always come first, then energy potions (each strongest
+        // first), so they're quick to find mid-hunt; then by slot, rarest and
+        // highest level first.
         $rows = $this->character($request)->inventory()->with('item')->get()
             ->sortBy(function ($r) {
-                $heal = $r->item->slot === Slot::Consumable->value ? (int) ($r->item->effects['hp_pct'] ?? 0) : 0;
+                $potion = $r->item->slot === Slot::Consumable->value ? $r->item->effects ?? [] : [];
+                $heal = (int) ($potion['hp_pct'] ?? 0);
+                $energy = (int) ($potion['energy'] ?? 0);
 
-                return $heal > 0
-                    ? sprintf('0-%03d-%s', 999 - $heal, $r->item->name)
-                    : sprintf('1-%02d-%d-%05d-%s-%02d-%02d-%06d', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name, 99 - $r->plus, 99 - $r->pet_level, 999999 - $r->pet_xp).'-'.$r->suffix;
+                return $heal > 0 ? sprintf('0-0-%03d-%s', 999 - $heal, $r->item->name)
+                    : ($energy > 0 ? sprintf('0-1-%03d-%s', 999 - $energy, $r->item->name)
+                    : sprintf('1-%02d-%d-%05d-%s-%02d-%02d-%06d', $r->item->slot, 9 - $r->item->rarity, 99999 - $r->item->level_req, $r->item->name, 99 - $r->plus, 99 - $r->pet_level, 999999 - $r->pet_xp).'-'.$r->suffix);
             })->values();
 
         return response()->json(['items' => InventoryItemResource::collection($rows)]);

@@ -52,7 +52,7 @@ class PvpTest extends TestCase
     {
         $me = $this->player(['rating' => 600], 'Top');
         $this->player([], 'Other');
-        $res = $this->actingAsPlayer($me)->getJson('/api/v1/players')->assertOk();
+        $res = $this->actingAsPlayer($me)->getJson('/api/v1/players')->assertOk()->assertJsonPath('energy_cost', config('game.energy.pvp'));
         $this->assertSame('Top', $res->json('players.0.name'));
         $this->assertTrue($res->json('players.0.is_me'));
         $this->assertTrue($res->json('players.1.can_attack'));

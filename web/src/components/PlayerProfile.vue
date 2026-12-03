@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import ItemTag from './ItemTag.vue'
+import EnergyPotions from './EnergyPotions.vue'
 import { get } from '../api/client'
 import { useFlash } from '../stores/flash'
 import { n, timeAgo, timeUntil, GEAR_SLOTS, slotLabel } from '../format'
@@ -14,7 +15,7 @@ interface Profile {
   gear: Record<GearSlot, Item | null>; effect_lines: string[]
   pvp: { wins: number; losses: number; draws: number }
   joined_at: string | null; last_seen_at: string | null; shield_until: string | null
-  can_attack: boolean; reason: string | null
+  can_attack: boolean; reason: string | null; energy_cost?: number
 }
 
 const props = defineProps<{ name: string }>()
@@ -25,9 +26,10 @@ const slots: readonly GearSlot[] = GEAR_SLOTS
 const online = computed(() => !!p.value?.last_seen_at && Date.now() - new Date(p.value.last_seen_at).getTime() < 10 * 60e3)
 const fights = computed(() => (p.value ? p.value.pvp.wins + p.value.pvp.losses + p.value.pvp.draws : 0))
 
+const reload = async () => (p.value = (await get<{ player: Profile }>(`/players/${encodeURIComponent(props.name)}`)).player)
 onMounted(async () => {
   try {
-    p.value = (await get<{ player: Profile }>(`/players/${encodeURIComponent(props.name)}`)).player
+    await reload()
   } catch (e) {
     flash.error(e)
     emit('close')
@@ -68,6 +70,7 @@ onMounted(async () => {
           <button class="btn btn-danger" :disabled="!p.can_attack" :title="p.reason ?? ''" @click="emit('attack', p.name)"><Icon name="skull" /> Attack</button>
         </div>
         <p v-if="!p.is_me && !p.can_attack && p.reason" class="muted small">{{ p.reason }}</p>
+        <EnergyPotions v-if="!p.is_me && !p.can_attack && p.energy_cost" :need="p.energy_cost" label="Too tired to attack." @drank="reload" />
       </template>
     </div>
   </div>
