@@ -25,7 +25,8 @@ class DiscordGuildTest extends TestCase
 
         $this->getJson('/api/v1/discord/guilds', $h)->assertOk()
             ->assertJsonCount(2, 'guilds')
-            ->assertJsonPath('guilds.0', ['guild_id' => '111111111', 'guild_name' => 'Spice', 'channel_id' => '666666666', 'world_chat' => false])
+            ->assertJsonPath('guilds.0', ['guild_id' => '111111111', 'guild_name' => 'Spice', 'channel_id' => '666666666', 'world_chat' => false, 'set_by' => '333333333'])
+            ->assertJsonPath('guilds.1.set_by', null)
             ->assertJsonPath('guilds.1.world_chat', false);
 
         $this->deleteJson('/api/v1/discord/guilds/444444444', [], $h)->assertOk();

@@ -7,11 +7,13 @@ import { safely } from './respond.js'
 import { startRelay } from './relay.js'
 import { startAlerts } from './alerts.js'
 import { GuildChannels } from './guilds.js'
+import { ChannelWatch } from './health.js'
 import { handleSetup, inviteUrl, setupCommand } from './setup.js'
 
 const api = createApi(config.apiUrl, config.apiToken())
 const client = new Client({ intents: [GatewayIntentBits.Guilds] })
 const guilds = new GuildChannels(api)
+const watch = new ChannelWatch(client)
 
 function toDiscord(r: Reply) {
   return { content: r.content, embeds: r.embeds, components: r.components, ...(r.ephemeral === false ? {} : { flags: MessageFlags.Ephemeral as const }) }
@@ -27,7 +29,7 @@ client.on(Events.InteractionCreate, async (i: Interaction) => {
   }
   if (i.isChatInputCommand() && i.commandName === setupCommand.data.name) {
     await i.deferReply({ flags: MessageFlags.Ephemeral })
-    const text = await handleSetup(i, guilds).catch((e) => {
+    const text = await handleSetup(i, guilds, watch).catch((e) => {
       console.error('setup:', e)
       return 'Something went wrong saving that. Try again in a moment.'
     })
@@ -60,6 +62,7 @@ client.on(Events.InteractionCreate, async (i: Interaction) => {
 
 // A server that removes the bot stops getting posts.
 client.on(Events.GuildDelete, (g) => {
+  watch.ok(g.id)
   if (guilds.get(g.id)) guilds.remove(g.id).catch((e) => console.error('forget server:', e.message))
 })
 
@@ -73,8 +76,11 @@ client.once(Events.ClientReady, async (c) => {
       await guilds.set({ guild_id: ch.guild.id, guild_name: ch.guild.name, channel_id: ch.id, world_chat: true }, null).catch((e) => console.error('save relay channel:', e.message))
     }
   }
-  setInterval(() => guilds.load().catch((e) => console.error('reload server channels:', e.message)), 5 * 60_000)
-  startRelay(client, guilds)
+  // Each load also checks every channel still works, and tells the server if not.
+  const check = () => watch.checkAll(guilds.all()).catch((e) => console.error('check server channels:', e.message))
+  await check()
+  setInterval(() => guilds.load().then(check).catch((e) => console.error('reload server channels:', e.message)), 5 * 60_000)
+  startRelay(client, guilds, watch)
   startAlerts(client)
 })
 

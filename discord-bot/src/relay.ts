@@ -5,6 +5,7 @@ import * as PusherModule from 'pusher-js'
 import type { Client, Message, TextChannel } from 'discord.js'
 import { config } from './config.js'
 import type { GuildChannel, GuildChannels } from './guilds.js'
+import { problemFromError, type ChannelWatch } from './health.js'
 import { esc, linkedItemEmbed } from './render.js'
 import { isRaidChatLine, startRaidPosts } from './raidposts.js'
 
@@ -24,22 +25,31 @@ export function formatChat(m: { from: string | null; system: boolean; whisper: b
 }
 
 /** Sends one message to each server's channel; returns the ones that went out. */
-export async function postAll(client: Client, targets: GuildChannel[], message: any): Promise<Message[]> {
+export async function postAll(client: Client, targets: GuildChannel[], message: any, watch?: ChannelWatch): Promise<Message[]> {
   const sent = await Promise.all(targets.map(async (g) => {
-    const channel = (await client.channels.fetch(g.channel_id).catch(() => null)) as TextChannel | null
-    if (!channel) {
-      console.error(`post: cannot see channel ${g.channel_id} in ${g.guild_name ?? g.guild_id}`)
+    // A channel already known to be broken is skipped until it is fixed or changed.
+    if (watch?.problem(g.guild_id)) return null
+    let reported = false
+    const failed = (e: any) => {
+      const p = problemFromError(e)
+      reported = true
+      if (p && watch) void watch.report(g, p)
+      else console.error(`post to ${g.guild_name ?? g.guild_id}:`, e?.message ?? e)
       return null
     }
-    return channel.send(message).catch((e) => {
-      console.error(`post to ${g.guild_name ?? g.guild_id}:`, e.message)
+    const channel = (await client.channels.fetch(g.channel_id).catch(failed)) as TextChannel | null
+    if (reported) return null
+    if (!channel) {
+      if (watch) void watch.report(g, { kind: 'deleted' })
+      else console.error(`post: cannot see channel ${g.channel_id} in ${g.guild_name ?? g.guild_id}`)
       return null
-    })
+    }
+    return channel.send(message).catch(failed)
   }))
   return sent.filter((m): m is Message<true> => m !== null)
 }
 
-export function startRelay(client: Client, guilds: GuildChannels) {
+export function startRelay(client: Client, guilds: GuildChannels, watch?: ChannelWatch) {
   if (!config.reverb.key) return
   // pusher-js is CommonJS; under Node ESM its class is the default export.
   const Pusher = ((PusherModule as any).default ?? PusherModule) as any
@@ -54,8 +64,8 @@ export function startRelay(client: Client, guilds: GuildChannels) {
   pusher.subscribe('chat.world').bind('chat.message', (m: any) => {
     const line = formatChat(m)
     const targets = guilds.forChat()
-    if (line && targets.length) void postAll(client, targets, { content: line.slice(0, 1900), embeds: m.item ? [linkedItemEmbed(m.item)] : [], allowedMentions: { parse: [] } })
+    if (line && targets.length) void postAll(client, targets, { content: line.slice(0, 1900), embeds: m.item ? [linkedItemEmbed(m.item)] : [], allowedMentions: { parse: [] } }, watch)
   })
-  startRaidPosts(pusher, (message) => postAll(client, guilds.all(), message), config.webUrl)
+  startRaidPosts(pusher, (message) => postAll(client, guilds.all(), message, watch), config.webUrl)
   console.log(`Posting to ${guilds.all().length} servers (${guilds.forChat().length} with world chat)`)
 }

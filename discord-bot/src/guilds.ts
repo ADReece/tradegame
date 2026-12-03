@@ -8,6 +8,8 @@ export interface GuildChannel {
   guild_name: string | null
   channel_id: string
   world_chat: boolean
+  /** Discord user who picked the channel; told if it stops working. */
+  set_by?: string | null
 }
 
 export class GuildChannels {
@@ -35,7 +37,7 @@ export class GuildChannels {
 
   async set(g: GuildChannel, setBy: string | null): Promise<void> {
     await this.api.system('PUT', `/discord/guilds/${g.guild_id}`, { channel_id: g.channel_id, guild_name: g.guild_name?.slice(0, 100) ?? null, world_chat: g.world_chat, set_by: setBy })
-    this.byGuild.set(g.guild_id, g)
+    this.byGuild.set(g.guild_id, { ...g, set_by: setBy })
   }
 
   async remove(guildId: string): Promise<void> {
