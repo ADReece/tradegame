@@ -259,7 +259,6 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .stat .k { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }
 .stat .v { font-size: 1.25rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat .v small { color: var(--muted); font-size: .7em; font-weight: 500; }
-.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
 .slot { background: var(--bg); border: 1px dashed var(--line); border-radius: 10px; padding: 10px; display: flex; gap: 10px; align-items: center; min-height: 72px; }
 .slot.filled { border-style: solid; border-color: color-mix(in srgb, var(--rc) 60%, transparent); }
 .slot .k { color: var(--muted); font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; }
