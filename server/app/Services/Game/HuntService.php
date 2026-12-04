@@ -779,7 +779,7 @@ class HuntService
     public static function pickDrop(int $rarity, int $level): ?Item
     {
         $rarity = Balance::capRarity($rarity, $level);
-        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value, Slot::Pet->value, Slot::Trinket->value];
+        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value]; // pets and trinkets come only from caches
         for ($r = $rarity; $r >= 1; $r--) {
             foreach ([[3, 2], [6, 4], [12, 8]] as [$down, $up]) {
                 $item = Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)

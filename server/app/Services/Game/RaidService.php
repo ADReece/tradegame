@@ -393,9 +393,9 @@ class RaidService
     }
 
     /**
-     * Every boss is down: crates and keys by rank, a tier Epic for everyone
-     * who did their share (and a small chance at the raid's Legendary), and a
-     * weekly-only Legendary each on a weekly clear. Bots get the crates only.
+     * Every boss is down: crates and keys by rank, and a tier Epic for everyone
+     * who did their share, with a small chance of a Legendary instead (on a
+     * weekly clear also the weekly-only ones). Bots get the crates only.
      */
     private function clear(Raid $r, BattleLog $log): void
     {
@@ -447,16 +447,10 @@ class RaidService
             }
             // Raid gear: for players who pulled their weight (bots never own anything above Rare).
             $prizes = [];
-            if (! $c->user?->is_bot && $row->damage / $total >= $minShare) {
-                if ($epics->isNotEmpty()) {
-                    $prizes[] = $epics->random();
-                }
-                if ($legendaries->isNotEmpty() && $this->balance->chance(config('game.raids.legendary_per_mille') / 1000)) {
-                    $prizes[] = $legendaries->random();
-                }
-                if ($weekly && $uniques->isNotEmpty()) {
-                    $prizes[] = $uniques->random();
-                }
+            if (! $c->user?->is_bot && $row->damage / $total >= $minShare && $epics->isNotEmpty()) {
+                $pool = $weekly ? $legendaries->concat($uniques) : $legendaries;
+                $odds = config($weekly ? 'game.raids.weekly_legendary_per_mille' : 'game.raids.legendary_per_mille') / 1000;
+                $prizes[] = $pool->isNotEmpty() && $this->balance->chance($odds) ? $pool->random() : $epics->random();
             }
             foreach ($prizes as $item) {
                 $give($item->id);
@@ -629,10 +623,15 @@ class RaidService
         if ($this->balance->percent((int) config('game.raids.world.gear_upgrade_pct'))) {
             $rarity++;
         }
+        // Never better than Epic for sure: an Epic has a small chance of being a Legendary.
+        $rarity = min($rarity, 4);
+        if ($rarity === 4 && $this->balance->chance(config('game.raids.legendary_per_mille') / 1000)) {
+            $rarity = 5;
+        }
         if ($c->user?->is_bot) {
             $rarity = min($rarity, BotService::MAX_RARITY);
         }
 
-        return HuntService::pickDrop(min(6, $rarity), $level);
+        return HuntService::pickDrop($rarity, $level);
     }
 }

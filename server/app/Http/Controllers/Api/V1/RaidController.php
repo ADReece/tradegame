@@ -46,6 +46,7 @@ class RaidController extends Controller
                     'legendary' => ItemResource::collection($gear->where('source', 'raid')->where('rarity', 5)->values()),
                     'weekly' => ItemResource::collection($gear->where('source', 'weekly')->values()),
                     'legendary_pct' => config('game.raids.legendary_per_mille') / 10,
+                    'weekly_legendary_pct' => config('game.raids.weekly_legendary_per_mille') / 10,
                     'epic_min_share_pct' => config('game.raids.epic_min_share_pct'),
                 ],
             ],

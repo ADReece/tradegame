@@ -115,9 +115,9 @@ class RaidTest extends TestCase
         $this->assertFalse(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 % won %from Barrowdeep!')->exists(), 'no Legendaries at tier 1');
     }
 
-    public function test_a_weekly_clear_guarantees_weekly_only_gear_but_not_for_passengers_or_bots(): void
+    public function test_a_weekly_clears_rare_upgrade_can_be_weekly_only_gear_but_not_for_passengers_or_bots(): void
     {
-        config(['game.raids.legendary_per_mille' => 0]);
+        config(['game.raids.weekly_legendary_per_mille' => 1000]);
         $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Raider1');
         $tiny = $this->player(['level' => 15, 'atk' => 1, 'last_seen_at' => now()], 'Passenger');
         $bot = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Botty');
@@ -136,7 +136,9 @@ class RaidTest extends TestCase
 
         $weekly = Item::where('raid_tier', 1)->where('source', 'weekly')->pluck('id');
         $raidGear = Item::where('raid_tier', 1)->pluck('id');
-        $this->assertSame(1, $weekly->sum(fn ($id) => $a->fresh()->quantityOf($id)), 'one weekly-only Legendary');
+        $this->assertSame(1, $weekly->sum(fn ($id) => $a->fresh()->quantityOf($id)), 'the upgrade: a weekly-only prize');
+        $epics = Item::where('raid_tier', 1)->where('source', 'raid')->pluck('id');
+        $this->assertSame(0, $epics->sum(fn ($id) => $a->fresh()->quantityOf($id)), 'instead of the Epic, not as well');
         $this->assertSame(0, $raidGear->sum(fn ($id) => $tiny->fresh()->quantityOf($id)), 'too little damage for raid gear');
         $this->assertSame(0, $raidGear->sum(fn ($id) => $bot->fresh()->quantityOf($id)), 'bots never get raid gear');
         $this->assertSame(2, $a->fresh()->quantityOf(Item::idByKey('crate_gilded')), 'weekly top damage: two Gilded Caches');
@@ -283,5 +285,21 @@ class RaidTest extends TestCase
         $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);
         $this->assertTrue($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_warlord'))->exists(), 'a low boss gives low-tier crates');
         $this->assertFalse($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_gilded'))->exists());
+    }
+
+    public function test_world_boss_never_guarantees_better_than_epic(): void
+    {
+        $level = (int) Enemy::where('is_boss', true)->whereNull('raid_tier')->where('level', '>=', 65)->min('level');
+        foreach ([0 => 4, 1000 => 5] as $perMille => $rarity) {
+            config(['game.raids.world.gear_upgrade_pct' => 100, 'game.raids.legendary_per_mille' => $perMille]);
+            Raid::query()->update(['status' => 'slain', 'ended_at' => now()]);
+            $raid = $this->worldBoss($level);
+            $top = $this->player(['level' => $level, 'atk' => 500, 'energy' => 100, 'last_seen_at' => now()], "Top{$perMille}");
+            $raid->update(['hp' => 1]);
+            $this->actingAsPlayer($top)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+            $this->assertSame('slain', $raid->fresh()->status);
+            $mine = Item::whereIn('id', $top->fresh()->inventory()->pluck('item_id'))->where('source', 'drop')->get();
+            $this->assertSame([$rarity], $mine->pluck('rarity')->map(fn ($r) => (int) $r)->all(), $perMille ? 'the Epic became a Legendary' : 'an upgraded Epic stays Epic');
+        }
     }
 }

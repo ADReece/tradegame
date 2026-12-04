@@ -159,4 +159,13 @@ class HuntTest extends TestCase
         $c->update(['energy' => 9]);
         $this->postJson('/api/v1/hunt/search')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'too tired'));
     }
+
+    public function test_hunts_never_drop_pets_or_trinkets(): void
+    {
+        foreach ([[2, 10], [3, 25], [4, 40], [5, 80]] as [$rarity, $level]) {
+            for ($i = 0; $i < 10; $i++) {
+                $this->assertContains(\App\Services\Game\HuntService::pickDrop($rarity, $level)?->slot, [1, 2, 3]);
+            }
+        }
+    }
 }

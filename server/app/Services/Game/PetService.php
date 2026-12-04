@@ -224,7 +224,7 @@ class PetService
     private function gear(int $rarity, int $level): ?Item
     {
         $rarity = Balance::capRarity($rarity, $level);
-        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value, Slot::Pet->value, Slot::Trinket->value];
+        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value]; // pets and trinkets come only from caches
         for ($r = $rarity; $r >= 1; $r--) {
             $item = Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)->whereBetween('level_req', [max(0, $level - 8), $level + 3])->inRandomOrder()->first()
                 ?? Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)->where('level_req', '<=', $level + 3)->orderByDesc('level_req')->first();

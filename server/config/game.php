@@ -501,7 +501,10 @@ return [
         ],
         'weekly_extra' => 2,
         'epic_min_share_pct' => 1,
+        /* Boss loot never guarantees better than Epic: each Epic prize has
+           this chance (per mille) of being a Legendary instead. */
         'legendary_per_mille' => 5,
+        'weekly_legendary_per_mille' => 20,
         'events' => [
             'daily' => [
                 'label' => 'Daily raid', 'times' => ['12:00', '20:00'], 'days' => null,
