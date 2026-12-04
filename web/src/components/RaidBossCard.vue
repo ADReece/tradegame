@@ -10,8 +10,9 @@ import HealthPotions from './HealthPotions.vue'
 import { post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
+import { showLoot } from '../loot'
 import { n, timeUntil } from '../format'
-import type { ActionResult, LogEvent, Raid, RaidStrike } from '../api/types'
+import type { ActionResult, Item, LogEvent, Raid, RaidStrike } from '../api/types'
 
 /**
  * The world boss, or a raid event: its run of bosses (which have fallen, which
@@ -23,7 +24,10 @@ const props = defineProps<{ raid: Raid; energyCost: number; now: number }>()
 const emit = defineEmits<{ struck: [] }>()
 const session = useSession()
 const { busy, run } = useAction()
+// What your last strike won you (the blows themselves are in the live log).
 const log = ref<LogEvent[]>([])
+const items = ref<Item[]>([])
+const BLOWS = new Set(['player_hit', 'enemy_hit', 'info', 'summary'])
 // Too strong for this world boss (and not already in on it): it's left to lower levels.
 const tooStrong = computed(() => props.raid.kind === 'world' && !props.raid.my_hits && props.raid.max_level !== null && (session.character?.level ?? 0) > props.raid.max_level)
 
@@ -37,7 +41,10 @@ const line = (s: RaidStrike) => `${s.name ?? 'Someone'} hits ${s.boss ?? 'the bo
 async function strike() {
   const res = await run(() => post<ActionResult & { raid: Raid }>(`/raids/${props.raid.id}/strike`))
   if (res) {
-    log.value = res.log
+    log.value = res.log.filter((e) => !BLOWS.has(e.type))
+    items.value = res.log_items ?? []
+    // The card goes when the boss falls, so the loot is celebrated over the page.
+    showLoot(res.log, items.value, props.raid.boss.name)
     emit('struck')
   }
 }
@@ -61,7 +68,7 @@ async function strike() {
       <EnergyPotions :need="energyCost" label="Too tired to strike." :busy="busy" @drank="emit('struck')" />
       <HealthPotions label="You're unconscious and can't strike." :busy="busy" @drank="emit('struck')" />
     </div>
-    <BattleLog :events="log" />
+    <BattleLog :events="log" :items="items" />
     <div class="raid-feed-wrap">
       <h3>Live log</h3>
       <p v-if="!raid.feed?.length" class="muted small">No strikes yet.</p>

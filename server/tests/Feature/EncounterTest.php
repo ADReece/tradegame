@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Events\PlayerNotice;
 use App\Models\Character;
 use App\Models\ChatMessage;
 use App\Models\Encounter;
 use App\Models\Enemy;
+use App\Services\Game\HuntService;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class EncounterTest extends TestCase
@@ -96,7 +99,7 @@ class EncounterTest extends TestCase
         $e->fighters()->where('character_id', $finder->id)->update(['damage' => $enemy->hp - $e->hp]);
         $e->update(['is_public' => true]);
         $before = ['finder' => [$finder->fresh()->exp, $finder->fresh()->silver], 'helper' => [$helper->exp, $helper->silver]];
-        \Illuminate\Support\Facades\Event::fake([\App\Events\PlayerNotice::class]);
+        Event::fake([PlayerNotice::class]);
 
         $this->actingAsPlayer($helper)->postJson("/api/v1/encounters/{$e->id}/join")->assertOk();
         $win = $this->postJson('/api/v1/hunt/fight')->assertOk();
@@ -115,7 +118,7 @@ class EncounterTest extends TestCase
         $this->assertTrue(ChatMessage::where('recipient_id', $finder->user_id)->where('body', 'like', '%fell to helper%You earned%')->exists());
         $this->assertNull($this->actingAsPlayer($finder)->getJson('/api/v1/hunt')->json('encounter'));
         // The finder's hunt screen is told who won and what they earned (with item names to show).
-        \Illuminate\Support\Facades\Event::assertDispatched(\App\Events\PlayerNotice::class, fn ($n) => $n->user->is($finder->user) && $n->type === 'encounter'
+        Event::assertDispatched(PlayerNotice::class, fn ($n) => $n->user->is($finder->user) && $n->type === 'encounter'
             && $n->data['event'] === 'won' && $n->data['by'] === 'helper' && $n->data['rewards']['silver'] > 0 && is_array($n->data['rewards']['item_names']));
     }
 
@@ -169,7 +172,7 @@ class EncounterTest extends TestCase
     {
         $bot = $this->player(['level' => 1, 'atk' => 1, 'def' => 1, 'hp' => 1, 'energy' => 100]);
         $bot->user->forceFill(['is_bot' => true])->save();
-        $hunts = app(\App\Services\Game\HuntService::class);
+        $hunts = app(HuntService::class);
         $r = $hunts->hunt($bot);
         if ($r['outcome'] !== 'win') {
             $this->assertNull($bot->fresh()->encounter_id);
@@ -179,7 +182,7 @@ class EncounterTest extends TestCase
 
     public function test_everyone_in_the_fight_strikes_together_and_counts_in_the_odds(): void
     {
-        $enemy = \App\Models\Enemy::where('is_boss', false)->where('level', '<=', 12)->orderByDesc('level')->orderByDesc('rarity')->first();
+        $enemy = Enemy::where('is_boss', false)->where('level', '<=', 12)->orderByDesc('level')->orderByDesc('rarity')->first();
         $finder = $this->player(['level' => 10, 'atk' => 12, 'def' => 10, 'max_hp' => 120, 'hp' => 120, 'energy' => 100], 'finder');
         $ally = $this->player(['level' => 10, 'atk' => 60, 'def' => 40, 'max_hp' => 400, 'hp' => 400, 'energy' => 100], 'ally');
         $e = $this->face($finder, $enemy);
@@ -196,6 +199,12 @@ class EncounterTest extends TestCase
         $this->assertStringContainsString('ally hits for', $messages, 'the ally strikes in the same combat log');
         $this->assertGreaterThan(0, (int) $e->fighters()->where('character_id', $ally->id)->value('damage'));
         $this->assertSame(100, (int) $ally->fresh()->energy, "the ally didn't act, so spends no energy");
+
+        // Everyone in the fight sees the bout in its live log, with what the ally dealt alongside.
+        $this->assertSame('finder', $res->json('feed.0.name'));
+        $this->assertSame(['ally'], array_column($res->json('feed.0.allies'), 'name'));
+        $seen = $this->actingAsPlayer($ally)->getJson('/api/v1/hunt')->assertOk();
+        $this->assertSame('finder', ($seen->json('encounter.feed') ?? $seen->json('ended.feed'))[0]['name']);
     }
 
     public function test_everyone_in_the_fight_sees_the_results_when_someone_else_finishes_it(): void
@@ -220,6 +229,8 @@ class EncounterTest extends TestCase
         $this->assertGreaterThan(0, $ended['rewards']['silver']);
         $this->assertGreaterThan(0, $ended['rewards']['xp']);
         $this->assertIsArray($ended['rewards']['item_names']);
+        $this->assertIsArray($ended['rewards']['loot']);
+        $this->assertSame('helper', $ended['feed'][0]['name'], 'the live log shows the final blow');
         // Swinging at it after it fell shows the results too, not an error.
         $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('outcome', 'ended')->assertJsonPath('ended.by', 'helper');
 

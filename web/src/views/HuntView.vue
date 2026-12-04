@@ -4,6 +4,8 @@ import { useRoute } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import EnemyCard from '../components/EnemyCard.vue'
 import BattleLog from '../components/BattleLog.vue'
+import LootReveal from '../components/LootReveal.vue'
+import EncounterFeed from '../components/EncounterFeed.vue'
 import StatBar from '../components/StatBar.vue'
 import PlayerName from '../components/PlayerName.vue'
 import RaidBossCard from '../components/RaidBossCard.vue'
@@ -15,11 +17,11 @@ import { useSession } from '../stores/session'
 import { onNotice, liveNotices } from '../notices'
 import { useRaids } from '../raids'
 import { n, rarityClass, timeUntil } from '../format'
-import type { ActionResult, Encounter, EncounterSummary, Enemy, InventoryRow } from '../api/types'
+import type { ActionResult, Encounter, EncounterStrike, EncounterSummary, Enemy, InventoryRow, Item, LogEvent } from '../api/types'
 
-interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; gold?: number; items: Record<string, number> }; encounter: Encounter | null }
+interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; gold?: number; items: Record<string, number> }; feed: EncounterStrike[]; encounter: Encounter | null }
 /** A fight of yours someone else finished, and what you got from it (null rewards: you didn't do enough to share). */
-interface Ended { id: number; enemy: Enemy; by: string | null; shared: boolean; rewards: { silver: number; xp: number; gold?: number; item_names?: string[] } | null }
+interface Ended { id: number; enemy: Enemy; by: string | null; shared: boolean; rewards: { silver: number; xp: number; gold?: number; item_names?: string[]; loot?: Item[] } | null; feed?: EncounterStrike[] }
 
 const session = useSession()
 const flash = useFlash()
@@ -52,6 +54,9 @@ const verdict = computed(() => {
   const w = found.value?.odds.win ?? 0
   return w >= 90 ? ['Easy prey', 'good'] : w >= 65 ? ['Good odds', 'good'] : w >= 35 ? ['Risky', 'warn'] : ['Too strong for you alone', 'bad']
 })
+// The blow-by-blow is in the live log; your own log keeps what you got out of it.
+const BLOWS = new Set(['start', 'round', 'player_hit', 'enemy_hit', 'info', 'summary', 'win'])
+const spoils = (log: LogEvent[]) => log.filter((e) => !BLOWS.has(e.type))
 const mark = (a: number, b: number) => (a > b ? 'better' : a < b ? 'worse' : '')
 
 // The world boss roams here, below your own hunt.
@@ -225,6 +230,7 @@ onUnmounted(() => {
       <span v-if="!potions.length" class="muted">No health potions. <RouterLink to="/merchant">Buy some</RouterLink>.</span>
     </div>
     <EnergyPotions :need="costs.fight" label="Too tired to fight." :busy="busy" @drank="refresh()" />
+    <EncounterFeed :feed="found.feed ?? []" :enemy="found.enemy.name" />
     <p v-if="together" class="muted small" style="margin: 8px 0 0">When it falls, everyone who dealt at least a tenth of its health gets full experience and their own loot roll; silver is split by damage dealt.</p>
   </div>
 
@@ -234,10 +240,12 @@ onUnmounted(() => {
     </EnemyCard>
     <template v-if="allyWin.rewards">
       <p class="small">You fought it together and share the spoils: <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} silver and <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} experience<template v-if="allyWin.rewards.gold">, <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template>.</p>
-      <p v-if="allyWin.rewards.item_names?.length" class="small">Loot: <b>{{ allyWin.rewards.item_names.join(', ') }}</b></p>
+      <LootReveal v-if="allyWin.rewards.loot?.length" :key="'ally-' + allyWin.id" :items="allyWin.rewards.loot" :from="allyWin.enemy.name" />
+      <p v-else-if="allyWin.rewards.item_names?.length" class="small">Loot: <b>{{ allyWin.rewards.item_names.join(', ') }}</b></p>
       <p v-else class="small muted">No loot this time.</p>
     </template>
     <p v-else class="small muted">You didn't deal enough damage to share the spoils. Deal at least a tenth of its health to earn experience and loot.</p>
+    <EncounterFeed v-if="allyWin.feed?.length" :feed="allyWin.feed" :enemy="allyWin.enemy.name" />
   </div>
 
   <div v-if="last" :class="['card', 'fight', 'fight-' + last.outcome]">
@@ -248,7 +256,9 @@ onUnmounted(() => {
         <template v-if="last.outcome === 'win'"> · <Icon name="silver" /> {{ n(last.rewards.silver) }} · <Icon name="xp" /> {{ n(last.rewards.xp) }} xp<template v-if="last.rewards.gold"> · <Icon name="gold" /> {{ n(last.rewards.gold) }} gold</template></template>
       </div>
     </EnemyCard>
-    <BattleLog :events="last.log" />
+    <LootReveal :key="last.feed?.[0]?.id" :log="last.log" :items="last.log_items" :from="last.enemy.name" />
+    <BattleLog :events="spoils(last.log)" :items="last.log_items" />
+    <EncounterFeed v-if="!last.encounter && last.feed?.length" :feed="last.feed" :enemy="last.enemy.name" />
   </div>
 
   <div v-if="loaded && !found && joinable.length" class="card">
