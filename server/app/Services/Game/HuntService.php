@@ -659,15 +659,22 @@ class HuntService
         return ['silver' => $silver, 'xp' => $xp, 'gold' => $gold, 'items' => $this->loot($c, $enemy, $effects, $log)];
     }
 
-    /** A little gold, sometimes: more likely and more of it from rarer creatures. */
+    /** Gold, very rarely: each amount in config game.gold_drops has its own tiny chance. */
     private function goldDrop(Enemy $enemy): int
     {
-        $cfg = config('game.gold_drops');
-        if (! $this->balance->percent((int) ($cfg['chance_pct'][$enemy->rarity] ?? 0))) {
-            return 0;
+        $drops = config('game.gold_drops');
+        krsort($drops);
+        // Rolled in millionths so chances like 0.001% work.
+        $roll = $this->balance->rng()->int(1, 100_000_000);
+        $acc = 0;
+        foreach ($drops as $gold => $pct) {
+            $acc += (int) round($pct * 1_000_000);
+            if ($roll <= $acc) {
+                return (int) $gold;
+            }
         }
 
-        return $this->balance->rng()->int(1, $cfg['max']) * (int) ($cfg['rarity_mult'][$enemy->rarity] ?? 1);
+        return 0;
     }
 
     /** Rewards someone who helped bring the enemy down. Returns the experience and silver they got. */
@@ -771,7 +778,8 @@ class HuntService
     /** A random hunt-drop item of $rarity (or lower, if none fits) near $level. */
     public static function pickDrop(int $rarity, int $level): ?Item
     {
-        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value, Slot::Pet->value, Slot::Trinket->value];
+        $rarity = Balance::capRarity($rarity, $level);
+        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value]; // pets and trinkets come only from caches
         for ($r = $rarity; $r >= 1; $r--) {
             foreach ([[3, 2], [6, 4], [12, 8]] as [$down, $up]) {
                 $item = Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)

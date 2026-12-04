@@ -462,8 +462,7 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 
 /* Workshop */
 .item-name .plus { color: var(--accent); font-weight: 800; }
-/* Reforged suffixes take their own rarity's colour (the .rN class on the span). */
-.sfx { color: var(--rc); }
+/* Reforged suffixes keep the item's colour; their own rarity is shown as text. */
 .item-name .sfx { font-weight: 600; }
 .tip-sfx { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .tip-sfx .sfx { font-weight: 700; }

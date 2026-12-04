@@ -32,10 +32,10 @@ const { data, now, load } = useRaids()
       <h2>{{ data.tier.name }} loot</h2>
       <p class="small muted">Every boss pays silver and experience as it falls, shared by damage. Clear the whole raid and the top raiders win caches and keys, and everyone who dealt at least {{ data.tier.loot.epic_min_share_pct }}% of the damage takes home one of these Epics:</p>
       <div class="raid-loot-list"><ItemTag v-for="i in data.tier.loot.epics" :key="i.id" :item="i" /></div>
-      <p class="small muted">Each clear also has a {{ data.tier.loot.legendary_pct }}% chance at the raid's Legendary:</p>
+      <p class="small muted">Each of those Epics has a {{ data.tier.loot.legendary_pct }}% chance of being the raid's Legendary instead:</p>
       <div class="raid-loot-list"><ItemTag v-for="i in data.tier.loot.legendary" :key="i.id" :item="i" /></div>
       <h3>Weekly raid only</h3>
-      <p class="small muted">Clear the weekly raid and everyone who did their share is guaranteed one of these Legendaries, found nowhere else:</p>
+      <p class="small muted">On a weekly clear that chance rises to {{ data.tier.loot.weekly_legendary_pct }}%, and the Legendary can also be one of these, found nowhere else:</p>
       <div class="raid-loot-list"><ItemTag v-for="i in data.tier.loot.weekly" :key="i.id" :item="i" /></div>
     </div>
   </template>

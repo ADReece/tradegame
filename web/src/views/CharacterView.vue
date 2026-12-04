@@ -32,7 +32,7 @@ async function unequip(slot: GearSlot) {
           <div class="stat"><div class="k"><Icon name="hp" /> Health</div><div class="v">{{ n(c.hp) }} / {{ n(c.max_hp) }}</div></div>
           <div class="stat"><div class="k"><Icon name="energy" /> Energy</div><div class="v">{{ c.energy }} / {{ c.max_energy }}</div></div>
           <div class="stat"><div class="k"><Icon name="xp" /> Experience</div><div class="v">{{ n(c.exp) }} <small class="muted">/ {{ n(c.exp_to_next) }}</small></div></div>
-          <div class="stat"><div class="k"><Icon name="crate" /> Crate pity</div><div class="v">{{ c.crate_pity }} <small class="muted">/ {{ c.pity_max }}</small></div></div>
+          <div v-if="c.pity_active" class="stat"><div class="k"><Icon name="crate" /> Crate pity</div><div class="v">{{ c.crate_pity }} <small class="muted">/ {{ c.pity_max }}</small></div></div>
         </div>
         <p class="muted small" style="margin-top: 10px">Regenerating {{ n(c.regen.hp_per_minute) }} HP and {{ c.regen.energy_per_minute }} energy a minute.
           <template v-if="c.shield_until && timeUntil(c.shield_until) !== 'now'"> Shielded from attacks for {{ timeUntil(c.shield_until) }}.</template></p>

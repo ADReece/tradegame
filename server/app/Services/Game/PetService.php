@@ -12,10 +12,10 @@ use App\Models\Item;
 use App\Models\PetMission;
 
 /**
- * Pets: level them up with gold (never past your own level), or send spare pets from your bags
- * on missions (30 minutes to 24 hours) that bring back silver, gear,
- * potions, sometimes a crate or gold, and pet experience. Pet experience
- * levels a pet up for free once it fills, and makes gold levelling cheaper.
+ * Pets: they level up with pet experience (never past your own level),
+ * earned while worn on hunts or by sending spare pets from your bags on
+ * missions (30 minutes to 24 hours) that bring back silver, gear, potions,
+ * sometimes a crate or gold.
  */
 class PetService
 {
@@ -29,14 +29,6 @@ class PetService
     public static function xpFor(int $target): int
     {
         return config('game.pets.xp_per_level') * $target;
-    }
-
-    /** Gold to level up to $target, less the share of experience already earned toward it. */
-    public static function goldFor(int $target, int $xp): int
-    {
-        $full = config('game.pets.gold_per_level') * $target;
-
-        return (int) max(0, ceil($full * (1 - min($xp, self::xpFor($target)) / self::xpFor($target))));
     }
 
     /**
@@ -77,7 +69,6 @@ class PetService
                 'maxed' => $pet->petLevel >= $max,
                 'too_high' => $pet->petLevel > $c->level,
                 'xp_next' => $pet->petLevel >= $max ? null : self::xpFor($next),
-                'level_cost' => $pet->petLevel >= $max ? null : self::goldFor($next, $pet->petXp),
                 'next' => $pet->petLevel >= $max ? null : (fn ($n) => ['atk' => $n->stat('atk'), 'def' => $n->stat('def'), 'hp' => $n->stat('hp'), 'effect_lines' => $n->effectLines()])($pet->withPet($next)),
             ];
         };
@@ -103,48 +94,6 @@ class PetService
             'max_level' => min((int) $c->level, config('game.pets.max_level')),
             'gold' => (int) $c->gold,
         ];
-    }
-
-    /**
-     * Levels up your worn pet ($worn) or one in your bags (by item and copy)
-     * for gold. @return array{item:Item, from:int, to:int, gold:int}
-     */
-    public function levelUp(Character $character, bool $worn, ?int $itemId = null, int $plus = 0, int $petLevel = 1, int $petXp = 0): array
-    {
-        return $this->characters->locked($character, function (Character $c) use ($worn, $itemId, $plus, $petLevel, $petXp) {
-            if ($worn) {
-                $row = EquippedItem::where('character_id', $c->id)->where('slot', Slot::Pet->value)->lockForUpdate()->first() ?? throw new GameException('You are not wearing a pet.');
-                $pet = $row->item->copyFrom($row);
-            } else {
-                $pet = Item::find($itemId)?->withPlus($plus)->withPet($petLevel, $petXp) ?? throw new GameException('Unknown item.');
-                if (! $pet->isPet()) {
-                    throw new GameException('Only pets have levels.');
-                }
-                if (! $this->inventory->has($c, $pet->id, 1, $plus, $petLevel, $petXp)) {
-                    throw new GameException('You do not have that pet.');
-                }
-            }
-            if ($pet->petLevel >= $c->level) {
-                throw new GameException("{$pet->name} is level {$pet->petLevel}. A pet can't grow past your own level ({$c->level}).");
-            }
-            $to = $pet->petLevel + 1;
-            $cost = self::goldFor($to, $pet->petXp);
-            if ($c->gold < $cost) {
-                throw new GameException("Training {$pet->name} to level $to costs $cost gold. You have {$c->gold}.");
-            }
-            $c->gold -= $cost;
-            if ($worn) {
-                $row->update(['pet_level' => $to, 'pet_xp' => 0]);
-                $c->unsetRelation('equipped');
-            } else {
-                $bound = $this->boundCopy($c, $pet);
-                $this->inventory->take($c, $pet->id, 1, plus: $plus, petLevel: $petLevel, petXp: $petXp);
-                $this->inventory->give($c, $pet->id, 1, bound: $bound, plus: $plus, petLevel: $to);
-            }
-            $c->save();
-
-            return ['item' => $pet->withPet($to), 'from' => $pet->petLevel, 'to' => $to, 'gold' => $cost];
-        });
     }
 
     /** Sends a pet from your bags on a mission of $minutes. */
@@ -274,7 +223,8 @@ class PetService
     /** A gear drop of $rarity (or the nearest below) around $level. */
     private function gear(int $rarity, int $level): ?Item
     {
-        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value, Slot::Pet->value, Slot::Trinket->value];
+        $rarity = Balance::capRarity($rarity, $level);
+        $slots = [Slot::Weapon->value, Slot::Shield->value, Slot::Armour->value]; // pets and trinkets come only from caches
         for ($r = $rarity; $r >= 1; $r--) {
             $item = Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)->whereBetween('level_req', [max(0, $level - 8), $level + 3])->inRandomOrder()->first()
                 ?? Item::where('source', 'drop')->where('rarity', $r)->whereIn('slot', $slots)->where('level_req', '<=', $level + 3)->orderByDesc('level_req')->first();

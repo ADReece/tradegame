@@ -122,6 +122,17 @@ class CharacterTest extends TestCase
         $this->getJson('/api/v1/training')->assertOk()->assertJsonCount(4, 'options');
     }
 
+    public function test_every_fifth_training_level_costs_gold(): void
+    {
+        $c = $this->player(['level' => 20, 'atk' => 5, 'silver' => 100_000, 'gold' => 4]);
+        $opt = collect($this->actingAsPlayer($c)->getJson('/api/v1/training')->assertOk()->json('options'))->firstWhere('stat', 'atk');
+        $this->assertSame([5, 5, 'gold'], [$opt['level'], $opt['cost'], $opt['currency']]);
+        $this->postJson('/api/v1/training', ['stat' => 'atk'])->assertUnprocessable()->assertJsonPath('message', 'You cannot afford that (5 gold).');
+        $c->update(['gold' => 5]);
+        $this->postJson('/api/v1/training', ['stat' => 'atk'])->assertOk()->assertJsonPath('trained.currency', 'gold')->assertJsonPath('character.gold', 0)->assertJsonPath('character.silver', 100_000);
+        $this->postJson('/api/v1/training', ['stat' => 'atk'])->assertOk()->assertJsonPath('trained.currency', 'silver');
+    }
+
     public function test_inventory_lists_items_with_quantities(): void
     {
         $c = $this->player();

@@ -30,8 +30,23 @@ class ContentSeeder extends Seeder
 
     public function run(): void
     {
-        $item = function (array $i): void {
+        $rarityMult = [1 => 1.0, 2 => 1.25, 3 => 1.55, 4 => 1.95, 5 => 2.2, 6 => 2.6];
+        $item = function (array $i) use ($rarityMult): void {
             $key = $i['key'] ?? self::KEYS[$i['name']] ?? null;
+            // No rarity below its minimum level (config game.rarity_min_level): a gear, pet or trinket
+            // too low for its rarity is made the rarest that exists there, its stats scaled to match.
+            // Crate prizes are capped by the opener's level instead.
+            $source = $i['source'] ?? 'drop';
+            if ((int) $i['rarity'] >= 1 && ! in_array($source, ['crate', 'shop', 'none'], true)) {
+                $cap = Balance::capRarity((int) $i['rarity'], (int) ($i['level_req'] ?? 1));
+                if ($cap < (int) $i['rarity']) {
+                    $scale = $rarityMult[$cap] / $rarityMult[(int) $i['rarity']];
+                    foreach (['atk', 'def', 'hp'] as $s) {
+                        $i[$s] = (int) round(($i[$s] ?? 0) * $scale);
+                    }
+                    $i['rarity'] = $cap;
+                }
+            }
             Item::updateOrCreate(['name' => $i['name']], [
                 'key' => $key,
                 'rarity' => (int) $i['rarity'],
@@ -73,7 +88,6 @@ class ContentSeeder extends Seeder
         // ===========================================================================
         // Gear: 13 tiers, generated from the balance curves
         // ===========================================================================
-        $rarityMult = [1 => 1.0, 2 => 1.25, 3 => 1.55, 4 => 1.95, 5 => 2.5, 6 => 3.2];
         $gearStats = function (int $slot, int $level, int $rarity, float $atkTilt = 1, float $defTilt = 1, float $hpTilt = 1) use ($rarityMult): array {
             $m = $rarityMult[$rarity];
             $L = max(1, $level);

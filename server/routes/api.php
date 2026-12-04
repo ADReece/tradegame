@@ -53,7 +53,6 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('raids/{raid}/end', [V1\AdminInsightController::class, 'endRaid'])->whereNumber('raid')->name('raids.end');
         });
         Route::get('pets', [V1\PetController::class, 'index'])->name('pets');
-        Route::post('pets/level', [V1\PetController::class, 'level'])->name('pets.level');
         Route::post('pets/missions', [V1\PetController::class, 'send'])->name('pets.send');
         Route::post('pets/missions/collect', [V1\PetController::class, 'collect'])->name('pets.collect');
         Route::get('workshop', [V1\WorkshopController::class, 'index'])->name('workshop');

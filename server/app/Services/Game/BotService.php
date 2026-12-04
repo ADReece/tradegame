@@ -230,7 +230,6 @@ class BotService
         $step('sold', fn () => $this->sellJunk($bot));
         $step('trained', fn () => $this->train($bot));
         $step('upgraded gear', fn () => $this->upgradeGear($bot));
-        $step('levelled pet', fn () => $this->levelPet($bot));
         $step('restocked', fn () => $this->restock($bot));
         $step('traded gold', fn () => $this->tradeGold($bot));
         $step('attacked', fn () => $this->fight($bot));
@@ -614,19 +613,6 @@ class BotService
             return false;
         }
         $this->workshop->upgrade($c, $pick[0], null);
-
-        return true;
-    }
-
-    /** Levels its worn pet with gold when it can easily afford it. */
-    private function levelPet(Character $bot): bool
-    {
-        $c = $bot->fresh(['equipped.item']);
-        $pet = $c->equipped->first(fn (EquippedItem $e) => $e->item->isPet());
-        if (! $pet || $pet->pet_level >= $c->level || random_int(1, 100) > config('game.bots.pet_level_pct') || $c->gold < ($pet->pet_level + 1) * 4) {
-            return false;
-        }
-        $this->pets->levelUp($c, true);
 
         return true;
     }

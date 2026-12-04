@@ -73,7 +73,6 @@ return [
         'raid_pct' => 80,
         'world_boss_pct' => 25,
         'workshop_pct' => 40,
-        'pet_level_pct' => 30,
         'pet_mission_pct' => 70,
         'attack_pct' => 80,
         'player_target_pct' => 60,
@@ -141,16 +140,13 @@ return [
     // their own level. Power (atk + def + hp/4) = power_per_level[rarity] x
     // (level + 2), split by each pet's own atk/def/hp shape; Workshop +N
     // applies on top. A pet can't be worn or levelled above its owner's level.
-    // New pets arrive 0..new_below levels under their owner. Levelling up
-    // costs gold_per_level x the target level, less the share of that level's
-    // pet experience (xp_per_level x target) already earned; pets earn
-    // experience on missions and by fighting (fight_xp_pct% of your hunts'
-    // experience while worn).
+    // New pets arrive 0..new_below levels under their owner. A level takes
+    // xp_per_level x the target level of pet experience, earned on missions
+    // and by fighting (fight_xp_pct% of your hunts' experience while worn).
     'pets' => [
         'max_level' => 150,
         'power_per_level' => [1 => 1.38, 2 => 1.72, 3 => 2.13, 4 => 2.68, 5 => 3.45, 6 => 4.4],
         'new_below' => 5,
-        'gold_per_level' => 1,
         'xp_per_level' => 30,
         'fight_xp_pct' => 10,
         // Missions: allowed lengths (minutes), how many pets can be away at
@@ -160,13 +156,17 @@ return [
         'xp_per_10_minutes' => 1,
     ],
 
-    // The workshop: upgrade gear from +1 to +15 for gold equal to the level
-    // you're aiming for. Each + adds stat_pct% of the item's base attack,
+    // The workshop: upgrade gear from +1 to +15 for gold. An attempt at +N costs
+    //   ceil(N x gold_per_level[band N falls in] x rarity_mult[item rarity])
+    // so +1..+5 is cheap, +6..+10 much dearer, and Commons far cheaper than
+    // Legendaries. Each + adds stat_pct% of the item's base attack,
     // defence and HP (at least 1) and effect_pct% to its bonus effects.
     // Upgraded items are bound to their owner.
     'workshop' => [
         'max_plus' => 15,
-        'gold_per_level' => 1,
+        // Band => gold per target level: +1..+5, +6..+10, +11..+15.
+        'gold_per_level' => [5 => 1.5, 10 => 4, 15 => 6],
+        'rarity_mult' => [1 => 1, 2 => 1.25, 3 => 1.6, 4 => 2.2, 5 => 3, 6 => 4],
         'stat_pct' => 6,
         'effect_pct' => 4,
         // Chance (%) to reach each level.
@@ -191,19 +191,15 @@ return [
     | attack, 0.9 defence or 3 HP per level at Common). Effects are flat and
     | added to the item's own before the per-item effect_caps.
     |
-    | Cost, in silver and dust (dust comes from salvaging, so spare drops feed
-    | your best piece):
-    |   silver = silver_per_level x (item level + silver_level_add) x silver_rarity_mult[item rarity]
-    |   dust   = dust[item rarity]
+    | Cost: a fixed amount of gold by the rarity of the item being reforged.
+    | Suffixes have a rarity of their own (shown on the item), but the suffix
+    | is written in the item's colour.
     */
     'reforge' => [
         'slots' => [1, 2, 3], // Slot::Weapon, Shield, Armour
         'odds' => [1 => 50, 2 => 27, 3 => 14, 4 => 6.5, 5 => 2, 6 => 0.5],
         'stat_power' => [1 => 0.10, 2 => 0.15, 3 => 0.22, 4 => 0.30, 5 => 0.40, 6 => 0.55],
-        'silver_per_level' => 25,
-        'silver_level_add' => 4,
-        'silver_rarity_mult' => [1 => 1, 2 => 1.5, 3 => 2.5, 4 => 4, 5 => 7, 6 => 12],
-        'dust' => [1 => 2, 2 => 5, 3 => 15, 4 => 40, 5 => 120, 6 => 350],
+        'gold' => [1 => 1, 2 => 2, 3 => 4, 4 => 8, 5 => 15, 6 => 25],
         // Rolling a suffix of this rarity or higher is announced in world chat.
         'announce_from' => 5,
         'suffixes' => [
@@ -258,13 +254,15 @@ return [
         'invite_hours' => 1,
     ],
 
-    /* Creatures sometimes carry a little gold: chance (%) by rarity, then
-       1..max gold times the rarity's multiplier. */
-    'gold_drops' => [
-        'chance_pct' => [1 => 5, 2 => 6, 3 => 8, 4 => 10, 5 => 12, 6 => 15],
-        'max' => 3,
-        'rarity_mult' => [1 => 1, 2 => 1, 3 => 1, 4 => 2, 5 => 2, 6 => 3],
-    ],
+    /* Creatures very rarely carry gold: gold => chance (%) per won hunt,
+       checked largest first (10 gold at 0.001%, else 1 gold at 0.01%). */
+    'gold_drops' => [10 => 0.001, 1 => 0.01],
+
+    /* The lowest item level each rarity exists at: no Epics below level 30,
+       Legendaries and Mythics only in the upper end game. Gear, pets and
+       trinkets below these are seeded a rarity lower, and drops, crates,
+       pet missions and world bosses never give a rarer item to a lower level. */
+    'rarity_min_level' => [4 => 30, 5 => 65, 6 => 65],
 
     'regen' => [
         'hp_pct_per_minute' => 3,
@@ -368,12 +366,16 @@ return [
     /* Effects only consumables use: applied once when used, never summed as gear. */
     'consume_effects' => ['hp_pct', 'hp', 'energy', 'gold'],
 
+    /* Sensei training: each step adds `step` to a stat from its `base`. Every
+       gold_every-th training level (5, 10, 15...) costs its number in gold;
+       the levels in between cost silver (Balance::trainCost). */
     'train' => [
-        'atk' => ['label' => 'Attack', 'step' => 1],
-        'def' => ['label' => 'Defence', 'step' => 1],
-        'max_hp' => ['label' => 'Max HP', 'step' => 10],
-        'max_energy' => ['label' => 'Max Energy', 'step' => 5],
+        'atk' => ['label' => 'Attack', 'step' => 1, 'base' => 1],
+        'def' => ['label' => 'Defence', 'step' => 1, 'base' => 1],
+        'max_hp' => ['label' => 'Max HP', 'step' => 10, 'base' => 100],
+        'max_energy' => ['label' => 'Max Energy', 'step' => 5, 'base' => 100],
     ],
+    'train_gold_every' => 5,
 
     /* Gold every new character starts with. */
     'starter_gold' => 500,
@@ -499,7 +501,10 @@ return [
         ],
         'weekly_extra' => 2,
         'epic_min_share_pct' => 1,
+        /* Boss loot never guarantees better than Epic: each Epic prize has
+           this chance (per mille) of being a Legendary instead. */
         'legendary_per_mille' => 5,
+        'weekly_legendary_per_mille' => 20,
         'events' => [
             'daily' => [
                 'label' => 'Daily raid', 'times' => ['12:00', '20:00'], 'days' => null,
