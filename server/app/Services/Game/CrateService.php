@@ -30,12 +30,21 @@ class CrateService
             ->orderByDesc('rarity')->orderBy('slot')->orderBy('name')->get();
     }
 
-    /** Crate tiers with their odds and contents, for display before opening. */
-    public function tiers(): array
+    /**
+     * Crate tiers with their odds and contents, for display before opening, as
+     * a player of $level would see them: rarities above their cap fold into it.
+     */
+    public function tiers(int $level = PHP_INT_MAX): array
     {
+        $cap = Balance::maxRarityForLevel($level);
         $out = [];
         foreach (config('game.crate_tiers') as $tier => $def) {
-            $out[] = ['tier' => $tier, 'crate' => Item::byKey($def['key']), 'odds' => $def['odds'], 'contents' => $this->pool($tier)];
+            $odds = [];
+            foreach ($def['odds'] as $r => $pct) {
+                $odds[min($r, $cap)] = round(($odds[min($r, $cap)] ?? 0) + $pct, 2);
+            }
+            $contents = $this->pool($tier)->where('rarity', '<=', $cap)->values();
+            $out[] = ['tier' => $tier, 'crate' => Item::byKey($def['key']), 'odds' => $odds, 'contents' => $contents];
         }
 
         return $out;
@@ -70,8 +79,10 @@ class CrateService
 
             $prizes = [];
             for ($n = 0; $n < $quantity; $n++) {
-                // Epics and up only for players of their minimum level (config game.rarity_min_level).
-                $rarity = Balance::capRarity($this->balance->rollCrateRarity($tier, $c->crate_pity), (int) $c->level);
+                // Epics and up only for players of their minimum level (config game.rarity_min_level);
+                // pity only counts once Legendaries can be won.
+                $pityActive = Balance::maxRarityForLevel((int) $c->level) >= 5;
+                $rarity = Balance::capRarity($this->balance->rollCrateRarity($tier, $pityActive ? $c->crate_pity : 0), (int) $c->level);
                 $pool = collect();
                 for ($r = $rarity; $r >= 2 && $pool->isEmpty(); $r--) {
                     $pool = $this->pool($tier, $r);
@@ -83,8 +94,7 @@ class CrateService
                 $this->inventory->take($c, $crate->id);
                 $this->inventory->take($c, $keyId);
                 $this->inventory->give($c, $won->id);
-                // Pity only builds once Legendaries can be won.
-                if (Balance::maxRarityForLevel((int) $c->level) >= 5) {
+                if ($pityActive) {
                     $c->crate_pity = $won->rarity >= 5 ? 0 : $c->crate_pity + 1;
                 }
                 CrateOpening::create(['character_id' => $c->id, 'crate_item_id' => $crate->id, 'item_id' => $won->id, 'rarity' => $won->rarity]);

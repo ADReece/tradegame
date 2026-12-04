@@ -11,7 +11,7 @@ import { isMuted, reveal, setMuted, tick, unlock, whoosh } from '../sound'
 import type { ActionResult, Item } from '../api/types'
 
 interface Tier { tier: number; crate: Item; owned: number; odds: Record<string, number>; contents: Item[] }
-interface CrateInfo { tiers: Tier[]; keys: number; pity: number; pity_max: number }
+interface CrateInfo { tiers: Tier[]; keys: number; pity: number; pity_max: number; pity_active: boolean }
 interface OpenResult extends ActionResult { item: Item; items: Item[]; reel: Item[]; index: number; pity: number; crates_left: number; keys_left: number }
 
 const props = defineProps<{ crate: Item }>()
@@ -172,7 +172,7 @@ onUnmounted(() => {
       <div class="row small muted crate-counts">
         <span><Icon name="crate" /> {{ owned }} {{ owned === 1 ? 'crate' : 'crates' }}</span>
         <span><Icon name="key" /> {{ keys }} {{ keys === 1 ? 'key' : 'keys' }}</span>
-        <span v-if="info">Pity {{ info.pity }}/{{ info.pity_max }}</span>
+        <span v-if="info?.pity_active">Pity {{ info.pity }}/{{ info.pity_max }}</span>
       </div>
 
       <div ref="viewport" :class="['reel', { spinning }]">
@@ -211,7 +211,7 @@ onUnmounted(() => {
           Odds <span class="odds"><span v-for="(pct, r) in tier.odds" :key="r" :class="rarityClass(Number(r))">{{ pct }}%</span></span>
           <span class="muted small">· {{ tier.contents.length }} possible items</span>
         </summary>
-        <p class="muted small">Uncommon / Rare / Epic / Legendary / Mythic. {{ info?.pity_max }} openings without a Legendary guarantees one.</p>
+        <p class="muted small">Odds by rarity, lowest first. <template v-if="info?.pity_active">{{ info.pity_max }} openings without a Legendary guarantees one.</template><template v-else>Epics drop from level 30 and Legendaries from level 65; until then their odds go to the best rarity you can get.</template></p>
         <div class="pool-list"><ItemTag v-for="i in tier.contents" :key="i.id" :item="i" /></div>
       </details>
     </div>

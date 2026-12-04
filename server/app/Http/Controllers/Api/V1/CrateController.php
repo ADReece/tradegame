@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Game\Balance;
 use App\Http\Resources\ItemResource;
 use App\Models\Item;
 use App\Services\Game\CrateService;
@@ -18,7 +19,7 @@ class CrateController extends Controller
         $c = $this->character($request);
 
         return response()->json([
-            'tiers' => collect($this->crates->tiers())->map(fn ($t) => [
+            'tiers' => collect($this->crates->tiers((int) $c->level))->map(fn ($t) => [
                 'tier' => $t['tier'],
                 'crate' => $t['crate'] ? new ItemResource($t['crate']) : null,
                 'owned' => $t['crate'] ? $c->quantityOf($t['crate']->id) : 0,
@@ -28,6 +29,7 @@ class CrateController extends Controller
             'keys' => $c->quantityOf(Item::idByKey('key_cache')),
             'pity' => $c->crate_pity,
             'pity_max' => config('game.pity_threshold'),
+            'pity_active' => Balance::maxRarityForLevel((int) $c->level) >= 5,
             'dust' => (int) $c->dust,
             'forge' => $this->crates->forgePool()->map(fn ($i) => ['item' => new ItemResource($i), 'cost' => config("game.forge_cost.{$i->rarity}")]),
             'recent_pulls' => $this->crates->recentBigPulls()->map(fn ($p) => ['item' => new ItemResource($p['item'])] + $p),

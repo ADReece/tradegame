@@ -67,6 +67,19 @@ class ShopAndCratesTest extends TestCase
         }
     }
 
+    public function test_crate_preview_folds_odds_above_the_players_rarity_cap(): void
+    {
+        $this->actingAsPlayer($this->player(['level' => 40]));
+        $r = $this->getJson('/api/v1/crates')->assertOk()->assertJsonPath('pity_active', false);
+        $odds = $r->json('tiers.0.odds');
+        $this->assertSame(['2', '3', '4'], array_map('strval', array_keys($odds)));
+        $this->assertEqualsWithDelta(100, array_sum($odds), 0.001);
+        $this->assertLessThanOrEqual(4, collect($r->json('tiers.0.contents'))->max('rarity'));
+
+        $this->actingAsPlayer($this->player(['level' => 65], 'Veteran'));
+        $this->getJson('/api/v1/crates')->assertOk()->assertJsonPath('pity_active', true)->assertJsonPath('tiers.0.odds.6', 0.4);
+    }
+
     public function test_non_crates_cannot_be_opened_and_forge_costs_dust(): void
     {
         $c = $this->player(['dust' => 1500]);
@@ -75,7 +88,7 @@ class ShopAndCratesTest extends TestCase
         $legend = Item::where('source', 'crate')->where('rarity', 5)->first();
         $this->postJson("/api/v1/forge/{$legend->id}")->assertOk()->assertJsonPath('character.dust', 300);
         $this->postJson("/api/v1/forge/{$legend->id}")->assertUnprocessable();
-        $this->getJson('/api/v1/crates')->assertOk()->assertJsonCount(4, 'tiers')->assertJsonPath('tiers.0.odds.6', 0.4);
+        $this->getJson('/api/v1/crates')->assertOk()->assertJsonCount(4, 'tiers');
     }
 
     public function test_stripe_webhook_credits_gold_exactly_once(): void
