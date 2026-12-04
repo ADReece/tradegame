@@ -4,6 +4,7 @@ namespace App\Http\Resources;
 
 use App\Models\Enemy;
 use App\Models\RaidParticipant;
+use App\Models\RaidStrike;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -47,6 +48,8 @@ class RaidResource extends JsonResource
             'my_xp' => $mine ? (int) $mine->xp : 0,
             'leaderboard' => RaidParticipant::with('character.user')->where('raid_id', $this->id)->orderByDesc('damage')->limit(10)->get()
                 ->map(fn ($p) => ['name' => $p->character?->name(), 'damage' => (int) $p->damage, 'hits' => (int) $p->hits, 'is_me' => $p->character_id === $me]),
+            // The live log: everyone's latest strikes, newest first (kept current by raid.struck broadcasts).
+            'feed' => RaidStrike::feed($this->resource),
         ];
     }
 }

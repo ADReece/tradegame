@@ -236,6 +236,10 @@ label { display: block; font-size: .85em; color: var(--muted); margin-bottom: 4p
 .log-reward, .log-loot { border-left-color: var(--accent); }
 .log-crate { border-left-color: var(--r5); background: rgba(255,159,28,.1); }
 .log-warning { border-left-color: var(--accent-2); color: #ffb3a6; }
+.raid-feed-wrap { margin-top: 14px; }
+.raid-feed { max-height: 240px; overflow-y: auto; margin-bottom: 0; }
+.raid-feed .my-strike { border-left-color: var(--accent); }
+.raid-feed .feed-ago { display: inline-block; min-width: 2.5em; }
 .log-draw { border-left-color: var(--muted); color: var(--muted); }
 .log .r { color: var(--muted); font-size: .78rem; font-weight: 700; margin-right: 4px; }
 .log .dmg { color: #ffb14d; } .log .dmg-in { color: var(--hp); }

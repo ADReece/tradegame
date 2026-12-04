@@ -4,6 +4,7 @@ namespace App\Services\Game;
 
 use App\Game\Mention;
 use App\Events\RaidAnnounced;
+use App\Events\RaidStruck;
 use App\Events\RaidUpdated;
 use App\Game\Balance;
 use App\Game\BattleLog;
@@ -14,6 +15,7 @@ use App\Models\Item;
 use App\Models\LootDrop;
 use App\Models\Raid;
 use App\Models\RaidParticipant;
+use App\Models\RaidStrike;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
@@ -310,9 +312,11 @@ class RaidService
                 $log->add('info', "Your party lends you strength: +{$boon['atk']} attack, +{$boon['def']} defence, +{$boon['hp']} health.", ['party_boon' => $boon]);
             }
             $total = 0;
+            $crits = 0;
             for ($i = 0; $i < 3; $i++) {
                 $hit = $this->balance->rollDamage($me, $foe, 1.5);
                 $total += $hit->damage;
+                $crits += $hit->crit ? 1 : 0;
                 $log->add('player_hit', "You strike ".self::the($boss)." for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
             }
             $back = $this->balance->rollDamage($foe, $me, 0.8);
@@ -333,6 +337,10 @@ class RaidService
             $r->hp = max(0, $r->hp - $total);
             $r->save();
             $log->add('summary', 'Total damage this strike: '.number_format($total).'. Boss HP remaining: '.number_format($r->hp).'.', ['damage' => $total, 'boss_hp' => $r->hp]);
+            $strike = RaidStrike::create([
+                'raid_id' => $r->id, 'character_id' => $c->id, 'enemy_id' => $boss->id, 'damage' => $total, 'crits' => $crits,
+                'taken' => $back->dodged ? 0 : $back->damage, 'dodged' => $back->dodged, 'felled' => $r->hp <= 0,
+            ]);
             if ($r->hp <= 0) {
                 if (! $r->isEvent()) {
                     $this->finish($r, $log);
@@ -342,8 +350,9 @@ class RaidService
                 }
             }
 
-            return ['raid' => $r, 'damage' => $total, 'log' => $log];
+            return ['raid' => $r, 'damage' => $total, 'log' => $log, 'strike' => $strike];
         });
+        event(new RaidStruck($result['strike']));
         event(RaidUpdated::from($result['raid']));
 
         return $result;
