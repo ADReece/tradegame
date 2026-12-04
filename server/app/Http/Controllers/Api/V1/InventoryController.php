@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\Slot;
 use App\Game\BattleLog;
+use App\Game\GameException;
 use App\Http\Resources\InventoryItemResource;
 use App\Models\Character;
 use App\Models\Item;
@@ -71,6 +72,37 @@ class InventoryController extends Controller
         return $this->result($request, ['dust' => $dust]);
     }
 
+    /** Salvage several copies at once (each named like a single salvage): all of them or none. */
+    public function salvageMany(Request $request): JsonResponse
+    {
+        $data = $request->validate($this->batchRules());
+        $dust = $this->characters->locked($this->character($request), function (Character $c) use ($data) {
+            $items = Item::findMany(array_column($data['items'], 'item_id'))->keyBy('id');
+
+            return collect($data['items'])->sum(function (array $r) use ($c, $items) {
+                $item = $items[$r['item_id']];
+                try {
+                    return $this->inventory->salvage($c, $item, (int) ($r['quantity'] ?? 1), (int) ($r['plus'] ?? 0), (int) ($r['pet_level'] ?? 1), (int) ($r['pet_xp'] ?? 0), (string) ($r['suffix'] ?? ''));
+                } catch (GameException $e) {
+                    throw new GameException("{$item->name}: {$e->getMessage()}");
+                }
+            });
+        });
+
+        return $this->result($request, ['dust' => $dust, 'salvaged' => (int) collect($data['items'])->sum(fn ($r) => $r['quantity'] ?? 1)]);
+    }
+
+    /** A list of copies for a batch action: item_id, quantity and which copy. */
+    public static function batchRules(int $max = 500): array
+    {
+        $rules = ['items' => ['required', 'array', 'min:1', 'max:'.$max], 'items.*.item_id' => ['required', 'integer', 'exists:items,id'], 'items.*.quantity' => ['sometimes', 'integer', 'min:1', 'max:999']];
+        foreach (self::copyRules() as $k => $r) {
+            $rules["items.*.$k"] = $r;
+        }
+
+        return $rules;
+    }
+
     /** The suffix asked for: null when not sent (any copy), '' for a plain copy. */
     private function suffix(array $data): ?string
     {
@@ -78,7 +110,7 @@ class InventoryController extends Controller
     }
 
     /** Which copy of an item: its + level and reforged suffix, and for pets its pet level and experience. */
-    private function copyRules(): array
+    private static function copyRules(): array
     {
         return [
             'suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],

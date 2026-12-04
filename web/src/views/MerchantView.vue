@@ -2,6 +2,8 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import ItemCard from '../components/ItemCard.vue'
+import BatchBar from '../components/BatchBar.vue'
+import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
@@ -25,6 +27,19 @@ const bag = ref<InventoryRow[]>([])
 
 // Only what the merchant will buy: sellable, not bound, not keys.
 const sellable = computed(() => bag.value.filter((r) => r.item.sell_value && r.tradeable > 0).sort((a, b) => (b.item.sell_value ?? 0) - (a.item.sell_value ?? 0)))
+
+// Picked rows sell their whole stack, or the number in their quantity box.
+const sellCount = (row: InventoryRow) => batchQty(sellQty[copyKey(row.item)], row.tradeable)
+const batch = useBatch(sellable, sellCount, (r) => r.item.sell_value ?? 0)
+function pickRarity(rarity: number | null) {
+  batch.pick((r) => r.item.use_action === 'Wear' && (rarity === null || r.item.rarity === rarity))
+}
+async function sellPicked() {
+  const rare = batch.rarest.value >= 4 ? ' This includes Epic or better items.' : ''
+  if (!confirm(`Sell ${batch.count.value} items to the merchant for ${n(batch.total.value)} silver?${rare}`)) return
+  const r = await run(() => post<ActionResult & { sold: { quantity: number; silver_earned: number } }>('/merchant/sell-many', { items: batch.payload() }))
+  if (r) { flash.show('success', `Sold ${r.sold.quantity} items for ${n(r.sold.silver_earned)} silver.`); batch.clear(); for (const k of Object.keys(sellQty)) delete sellQty[k]; loadBag() }
+}
 
 // Health potions share a daily count; past each tier every potion costs its price times the tier's multiplier.
 const multFor = (nth: number) => daily.value?.tiers.reduce((m, t) => (nth >= t.from ? t.multiplier : m), 1) ?? 1
@@ -92,8 +107,10 @@ async function sell(row: InventoryRow) {
   <template v-else>
     <p class="muted">The merchant buys almost anything for silver, though other players usually pay more on the auction house. Cache Keys and bound starter items can't be sold.</p>
     <p v-if="!sellable.length" class="card muted">You have nothing the merchant will buy.</p>
+    <BatchBar v-else :rows="sellable" :count="batch.count.value" :total="batch.total.value" :too-many="batch.tooMany.value" icon="silver" unit="silver" verb="Sell" :busy="busy" @pick="pickRarity" @clear="batch.clear()" @go="sellPicked" />
     <div class="grid">
-      <ItemCard v-for="row in sellable" :key="copyKey(row.item)" :item="row.item" :quantity="row.tradeable">
+      <ItemCard v-for="row in sellable" :key="copyKey(row.item)" :item="row.item" :quantity="row.tradeable" :class="{ picked: batch.isPicked(row) }">
+        <label class="batch-check" title="Sell together with the other picked items: the whole stack, or the number in the box"><input type="checkbox" :checked="batch.isPicked(row)" @change="batch.toggle(row)" /> Pick</label>
         <input v-if="row.tradeable > 1" v-model.number="sellQty[copyKey(row.item)]" type="number" min="1" :max="row.tradeable" placeholder="1" style="width: 70px" aria-label="Quantity" />
         <button class="btn btn-sm" :disabled="busy" @click="sell(row)"><Icon name="silver" /> {{ n((row.item.sell_value ?? 0) * Math.min(sellQty[copyKey(row.item)] || 1, row.tradeable)) }}</button>
       </ItemCard>

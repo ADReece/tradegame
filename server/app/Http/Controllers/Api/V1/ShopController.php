@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\ItemResource;
+use App\Models\Item;
 use App\Services\Game\ShopService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -56,9 +57,18 @@ class ShopController extends Controller
             'suffix' => ['sometimes', 'nullable', 'string', Rule::in(array_keys(config('game.reforge.suffixes')))],
         ]);
         $opt = fn (string $k) => isset($data[$k]) ? (int) $data[$k] : null;
-        $r = $this->shop->sellToMerchant($this->character($request), \App\Models\Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1), $opt('plus'), $opt('pet_level'), $opt('pet_xp'), array_key_exists('suffix', $data) ? (string) $data['suffix'] : null);
+        $r = $this->shop->sellToMerchant($this->character($request), Item::findOrFail($data['item_id']), (int) ($data['quantity'] ?? 1), $opt('plus'), $opt('pet_level'), $opt('pet_xp'), array_key_exists('suffix', $data) ? (string) $data['suffix'] : null);
 
         return $this->result($request, ['sold' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_earned' => $r['silver_earned']]]);
+    }
+
+    /** Sell several copies to the merchant at once: all of them or none. */
+    public function sellManyToMerchant(Request $request): JsonResponse
+    {
+        $data = $request->validate(InventoryController::batchRules());
+        $r = $this->shop->sellManyToMerchant($this->character($request), $data['items']);
+
+        return $this->result($request, ['sold' => $r]);
     }
 
     /** Start a Stripe Checkout for a gold package; returns the URL to open. */

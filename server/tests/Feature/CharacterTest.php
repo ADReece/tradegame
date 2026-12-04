@@ -2,7 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Game\Balance;
 use App\Models\Item;
+use App\Services\Game\CharacterService;
 use Tests\TestCase;
 
 class CharacterTest extends TestCase
@@ -31,7 +33,7 @@ class CharacterTest extends TestCase
 
     public function test_a_strong_hunter_levels_up(): void
     {
-        $c = $this->player(['atk' => 500, 'def' => 200, 'level' => 1, 'exp' => \App\Game\Balance::xpForLevel(1) - 1, 'energy' => 50, 'max_energy' => 100]);
+        $c = $this->player(['atk' => 500, 'def' => 200, 'level' => 1, 'exp' => Balance::xpForLevel(1) - 1, 'energy' => 50, 'max_energy' => 100]);
         $this->actingAsPlayer($c)->postJson('/api/v1/hunt/search')->assertOk();
         $res = $this->postJson('/api/v1/hunt/fight')->assertOk();
         $this->assertSame('win', $res->json('outcome'));
@@ -44,7 +46,7 @@ class CharacterTest extends TestCase
     public function test_a_level_up_never_tops_energy_past_the_maximum(): void
     {
         $c = $this->player(['level' => 1, 'exp' => 0, 'energy' => 95, 'max_energy' => 100]);
-        $this->app->make(\App\Services\Game\CharacterService::class)->addExp($c, \App\Game\Balance::xpForLevel(1));
+        $this->app->make(CharacterService::class)->addExp($c, Balance::xpForLevel(1));
         $this->assertSame(2, $c->level);
         $this->assertSame(100, (int) $c->energy);
     }
@@ -103,6 +105,26 @@ class CharacterTest extends TestCase
         $this->actingAsPlayer($c)->postJson("/api/v1/inventory/{$sword->id}/salvage", ['quantity' => 2])->assertOk()->assertJsonPath('dust', 4)->assertJsonPath('character.dust', 4);
         $potion = Item::byKey('potion_hp');
         $this->postJson("/api/v1/inventory/{$potion->id}/salvage")->assertUnprocessable();
+    }
+
+    public function test_batch_salvage_is_all_or_nothing(): void
+    {
+        $c = $this->player();
+        $bronze = $this->give($c, 'Bronze Axe', 2);
+        $iron = $this->give($c, 'Iron Axe');
+        $this->actingAsPlayer($c)->getJson('/api/v1/inventory')->assertJsonPath('items.0.item.salvage_dust', fn ($d) => $d === null || $d > 0);
+        $this->postJson('/api/v1/inventory/salvage', ['items' => [['item_id' => $bronze->id, 'quantity' => 2], ['item_id' => $iron->id]]])
+            ->assertOk()->assertJsonPath('dust', 6)->assertJsonPath('salvaged', 3)->assertJsonPath('character.dust', 6);
+        $this->assertSame(0, $c->fresh()->quantityOf($bronze->id) + $c->fresh()->quantityOf($iron->id));
+
+        // A potion in the batch: nothing is salvaged, and the error names it.
+        $this->give($c, 'Iron Axe');
+        $potion = Item::byKey('potion_hp');
+        $this->postJson('/api/v1/inventory/salvage', ['items' => [['item_id' => $iron->id], ['item_id' => $potion->id]]])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_starts_with($m, $potion->name.':'));
+        $this->assertSame(1, $c->fresh()->quantityOf($iron->id));
+        $this->assertSame(6, $c->fresh()->dust);
+        $this->postJson('/api/v1/inventory/salvage', ['items' => []])->assertJsonValidationErrors('items');
     }
 
     public function test_daily_reward_once_per_day(): void

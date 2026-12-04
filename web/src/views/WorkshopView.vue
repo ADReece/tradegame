@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import ItemTag from '../components/ItemTag.vue'
+import ItemCard from '../components/ItemCard.vue'
+import BatchBar from '../components/BatchBar.vue'
+import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import { copyKey, n, rarityClass, slotLabel } from '../format'
-import type { ActionResult, Item } from '../api/types'
+import type { ActionResult, InventoryRow, Item } from '../api/types'
 
 interface Odds { great: number; success: number; fail: number; fail_drops: boolean }
 interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number; item: Item; plus: number; suffix: string; reforge_cost: { gold: number } | null; pet_level: number | null; pet_xp: number | null; maxed: boolean; cost: number | null; odds: Odds | null; next: { plus: number; atk: number; def: number; hp: number; effect_lines: string[] } }
@@ -25,12 +28,39 @@ const router = useRouter()
 const w = ref<Workshop | null>(null)
 const showBags = ref(false)
 
-// Upgrade (+1..+15 for gold) or Reforge (a random suffix for gold), kept in the URL.
-type Mode = 'upgrade' | 'reforge'
-const mode = ref<Mode>(route.query.mode === 'reforge' ? 'reforge' : 'upgrade')
+// Upgrade (+1..+15 for gold), Reforge (a random suffix for gold) or Salvage (gear into dust), kept in the URL.
+type Mode = 'upgrade' | 'reforge' | 'salvage'
+const mode = ref<Mode>(route.query.mode === 'reforge' || route.query.mode === 'salvage' ? route.query.mode : 'upgrade')
 // Arriving from an item's Reforge button: that copy is highlighted.
 const picked = ref(typeof route.query.item === 'string' ? route.query.item : '')
-watch(mode, (m) => router.replace({ query: m === 'reforge' ? { mode: m, ...(picked.value ? { item: picked.value } : {}) } : {} }))
+watch(mode, (m) => {
+  router.replace({ query: m === 'reforge' ? { mode: m, ...(picked.value ? { item: picked.value } : {}) } : m === 'salvage' ? { mode: m } : {} })
+  if (m === 'salvage') loadSalvage()
+})
+
+// Salvage: gear, pets and trinkets in your bags (worn gear is safe), picked and salvaged together.
+const salvageRows = ref<InventoryRow[]>([])
+const salvageQty = reactive<Record<string, number>>({})
+const salvageCount = (r: InventoryRow) => batchQty(salvageQty[copyKey(r.item)], r.quantity)
+const salvage = useBatch(salvageRows, salvageCount, (r) => r.item.salvage_dust ?? 0)
+async function loadSalvage() {
+  salvageRows.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((r) => r.item.salvage_dust)
+}
+function pickSalvage(rarity: number | null) {
+  salvage.pick((r) => r.item.use_action === 'Wear' && (rarity === null || r.item.rarity === rarity))
+}
+async function salvagePicked() {
+  const rare = salvage.rarest.value >= 4 ? ' This includes Epic or better items.' : ''
+  if (!confirm(`Salvage ${salvage.count.value} items into ${n(salvage.total.value)} dust? This cannot be undone.${rare}`)) return
+  const r = await run(() => post<ActionResult & { dust: number; salvaged: number }>('/inventory/salvage', { items: salvage.payload() }))
+  if (r) {
+    flash.show('success', `Salvaged ${r.salvaged} items into ${n(r.dust)} dust.`)
+    salvage.clear()
+    for (const k of Object.keys(salvageQty)) delete salvageQty[k]
+    await loadSalvage()
+    w.value = await get<Workshop>('/workshop')
+  }
+}
 const isPicked = (o: Option) => !!picked.value && o.where === 'bags' && copyKey(o.item) === picked.value
 
 const worn = computed(() => w.value?.items.filter((o) => o.where === 'worn') ?? [])
@@ -102,17 +132,20 @@ async function reforge(o: Option) {
 onMounted(async () => {
   w.value = await get<Workshop>('/workshop')
   if (picked.value && w.value.items.some(isPicked)) showBags.value = true
+  if (mode.value === 'salvage') loadSalvage()
 })
 </script>
 
 <template>
   <div class="card-head">
     <h1>Workshop</h1>
-    <span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span>
+    <span v-if="mode === 'salvage'" class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span>
+    <span v-else class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span>
   </div>
   <div class="tabs">
     <a href="#" :class="{ active: mode === 'upgrade' }" @click.prevent="mode = 'upgrade'">Upgrade</a>
     <a href="#" :class="{ active: mode === 'reforge' }" @click.prevent="mode = 'reforge'">Reforge</a>
+    <a href="#" :class="{ active: mode === 'salvage' }" @click.prevent="mode = 'salvage'"><Icon name="dust" /> Salvage</a>
   </div>
 
   <template v-if="mode === 'upgrade'">
@@ -165,6 +198,23 @@ onMounted(async () => {
       </div>
     </template>
   </div>
+  </template>
+
+  <template v-else-if="mode === 'salvage'">
+  <div class="card">
+    <p class="muted small">Break unwanted weapons, shields, armour, pets and trinkets from your bags down into dust for the Forge. The rarer the item, the more dust it gives. Worn gear is never salvaged. Tick the items you want, or quick-select gear by rarity, then salvage them all at once. A number in an item's box salvages only that many.</p>
+  </div>
+  <p v-if="!salvageRows.length" class="card muted">Nothing in your bags can be salvaged.</p>
+  <template v-else>
+    <BatchBar :rows="salvageRows" :count="salvage.count.value" :total="salvage.total.value" :too-many="salvage.tooMany.value" icon="dust" unit="dust" verb="Salvage" :busy="busy" @pick="pickSalvage" @clear="salvage.clear()" @go="salvagePicked" />
+    <div class="grid">
+      <ItemCard v-for="row in salvageRows" :key="copyKey(row.item)" :item="row.item" :quantity="row.quantity" :class="{ picked: salvage.isPicked(row) }">
+        <label class="batch-check" title="Salvage together with the other picked items: the whole stack, or the number in the box"><input type="checkbox" :checked="salvage.isPicked(row)" @change="salvage.toggle(row)" /> Pick</label>
+        <input v-if="row.quantity > 1" v-model.number="salvageQty[copyKey(row.item)]" type="number" min="1" :max="row.quantity" :placeholder="String(row.quantity)" style="width: 70px" aria-label="Quantity" />
+        <span class="muted small"><Icon name="dust" /> {{ n(row.item.salvage_dust ?? 0) }} each</span>
+      </ItemCard>
+    </div>
+  </template>
   </template>
 
   <template v-else>

@@ -36,6 +36,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('inventory', [V1\InventoryController::class, 'index'])->name('inventory');
         Route::post('inventory/{item}/use', [V1\InventoryController::class, 'use'])->name('inventory.use');
+        Route::post('inventory/salvage', [V1\InventoryController::class, 'salvageMany'])->name('inventory.salvage-many');
         Route::post('inventory/{item}/salvage', [V1\InventoryController::class, 'salvage'])->name('inventory.salvage');
         Route::post('gear/unequip', [V1\InventoryController::class, 'unequip'])->name('gear.unequip');
         Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
@@ -88,6 +89,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('shop/gold', [V1\ShopController::class, 'buyGold'])->name('shop.gold');
         Route::post('shop/silver', [V1\ShopController::class, 'buySilver'])->name('shop.silver');
         Route::post('merchant/sell', [V1\ShopController::class, 'sellToMerchant'])->name('merchant.sell');
+        Route::post('merchant/sell-many', [V1\ShopController::class, 'sellManyToMerchant'])->name('merchant.sell-many');
         Route::post('shop/checkout', [V1\ShopController::class, 'checkout'])->name('shop.checkout');
 
         Route::get('crates', [V1\CrateController::class, 'index'])->name('crates');

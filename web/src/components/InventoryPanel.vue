@@ -72,7 +72,7 @@ defineExpose({ load })
 </script>
 
 <template>
-  <div id="bags" class="card-head bags-head"><h2>Bags</h2><span class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span></div>
+  <div id="bags" class="card-head bags-head"><h2>Bags</h2><span class="bags-tools"><RouterLink class="btn btn-ghost btn-sm" :to="{ path: '/workshop', query: { mode: 'salvage' } }" title="Pick several items and salvage them together">Salvage several</RouterLink> <span class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span></span></div>
   <div class="tabs">
     <a v-for="[k, l] in [['all', 'Everything'], ['gear', 'Gear'], ['use', 'Potions'], ['crates', 'Crates and keys'], ['forge', 'Forge']]" :key="k" href="#" :class="{ active: tab === k }" @click.prevent="tab = k as Tab">{{ l }}</a>
   </div>
