@@ -47,12 +47,24 @@ class ShopAndCratesTest extends TestCase
 
     public function test_pity_forces_legendary_and_resets(): void
     {
-        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1]);
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 65]);
         $crate = $this->give($c, 'crate_hunter');
         $this->give($c, 'key_cache');
         $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
         $this->assertGreaterThanOrEqual(5, $res->json('item.rarity'));
         $this->assertSame(0, $res->json('pity'));
+    }
+
+    public function test_low_level_players_never_pull_epics_and_build_no_pity(): void
+    {
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 29]);
+        for ($i = 0; $i < 5; $i++) {
+            $crate = $this->give($c, 'crate_void');
+            $this->give($c, 'key_cache');
+            $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
+            $this->assertLessThanOrEqual(3, $res->json('item.rarity'));
+            $this->assertSame(config('game.pity_threshold') - 1, $res->json('pity'));
+        }
     }
 
     public function test_non_crates_cannot_be_opened_and_forge_costs_dust(): void
@@ -118,7 +130,7 @@ class ShopAndCratesTest extends TestCase
     public function test_legendary_pulls_are_announced_in_chat_with_the_item_linked(): void
     {
         Event::fake([ChatMessagePosted::class]);
-        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1], 'Lucky');
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 65], 'Lucky');
         $crate = $this->give($c, 'crate_hunter');
         $this->give($c, 'key_cache');
         $won = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk()->json('item');

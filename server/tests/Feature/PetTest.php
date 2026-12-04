@@ -18,9 +18,6 @@ class PetTest extends TestCase
     public function test_the_maths(): void
     {
         $this->assertSame(60, PetService::xpFor(2));
-        $this->assertSame(2, PetService::goldFor(2, 0), 'gold = the target level');
-        $this->assertSame(1, PetService::goldFor(2, 30), 'half the experience, half the gold');
-        $this->assertSame(0, PetService::goldFor(2, 60));
         $this->assertSame([3, 10, 2], PetService::addXp(1, 0, 60 + 90 + 10, 50), 'levels up twice and keeps the rest');
         $this->assertSame([19, 600, 0], PetService::addXp(19, 0, 99999, 19), 'never past the owner: the bar fills and waits');
 
@@ -33,34 +30,14 @@ class PetTest extends TestCase
         $this->assertEqualsWithDelta(1.38 * 92, $power($common->withPet(90)), 3, 'a common at 90 is about as strong as common pets from level 90 creatures were');
     }
 
-    public function test_levelling_the_worn_pet_and_one_in_the_bags_for_gold(): void
+    public function test_pets_cannot_be_trained_for_gold(): void
     {
         $c = $this->player(['gold' => 100, 'level' => 10]);
         $pet = $this->pet();
-        $this->give($c, $pet->name, 2);
-        InventoryItem::where('character_id', $c->id)->where('item_id', $pet->id)->delete();
-        app(\App\Services\Game\CharacterService::class)->locked($c, fn ($l) => app(\App\Services\Game\InventoryService::class)->give($l, $pet->id, 2, petLevel: 1));
-        $this->actingAsPlayer($c)->postJson("/api/v1/inventory/{$pet->id}/use")->assertOk();
-
-        $atk = $this->getJson('/api/v1/character')->json('character.atk');
-        $this->postJson('/api/v1/pets/level', ['slot' => 'pet'])->assertOk()->assertJsonPath('levelled.to', 2)->assertJsonPath('levelled.gold', 2)->assertJsonPath('character.gear.pet.pet_level', 2);
-        $this->assertSame(98, (int) $c->fresh()->gold);
-        $this->assertGreaterThanOrEqual($atk, $this->getJson('/api/v1/character')->json('character.atk'));
-
-        // The spare in the bags: level 1 -> 2, the copy moves to its new level.
-        $this->postJson('/api/v1/pets/level', ['item_id' => $pet->id, 'plus' => 0, 'pet_level' => 1, 'pet_xp' => 0])->assertOk()->assertJsonPath('levelled.to', 2);
-        $this->assertSame(2, (int) InventoryItem::where('character_id', $c->id)->where('item_id', $pet->id)->value('pet_level'));
-        $view = $this->getJson('/api/v1/pets')->assertOk();
-        $this->assertSame(['worn', 'bags'], array_column($view->json('pets'), 'where'));
-        $this->assertSame(3, $view->json('pets.0.level_cost'), 'level 3 costs 3 gold');
-
-        $c->update(['gold' => 0]);
-        $this->postJson('/api/v1/pets/level', ['slot' => 'pet'])->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'costs 3 gold'));
-
-        // A pet can't grow past its owner.
-        $c->update(['gold' => 999]);
-        \App\Models\EquippedItem::where('character_id', $c->id)->where('slot', 4)->update(['pet_level' => 10]);
-        $this->postJson('/api/v1/pets/level', ['slot' => 'pet'])->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, "can't grow past your own level"));
+        app(\App\Services\Game\CharacterService::class)->locked($c, fn ($l) => app(\App\Services\Game\InventoryService::class)->give($l, $pet->id, 1, petLevel: 1));
+        $this->actingAsPlayer($c)->postJson('/api/v1/pets/level', ['item_id' => $pet->id])->assertNotFound();
+        $this->assertSame(100, (int) $c->fresh()->gold);
+        $this->assertArrayNotHasKey('level_cost', $this->getJson('/api/v1/pets')->assertOk()->json('pets.0'));
     }
 
     public function test_missions_take_the_pet_away_and_bring_back_loot_and_experience(): void
@@ -97,12 +74,11 @@ class PetTest extends TestCase
 
     public function test_a_levelled_pet_keeps_its_level_when_auctioned(): void
     {
-        $seller = $this->player(['gold' => 50, 'silver' => 10_000, 'level' => 5], 'Seller');
+        $seller = $this->player(['silver' => 10_000, 'level' => 5], 'Seller');
         $buyer = $this->player(['silver' => 10_000, 'level' => 5], 'Buyer');
         $pet = $this->pet();
-        app(\App\Services\Game\CharacterService::class)->locked($seller, fn ($l) => app(\App\Services\Game\InventoryService::class)->give($l, $pet->id, 1, petLevel: 1));
-        $this->actingAsPlayer($seller)->postJson('/api/v1/pets/level', ['item_id' => $pet->id])->assertOk();
-        $a = $this->postJson('/api/v1/auctions', ['item_id' => $pet->id, 'pet_level' => 2, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])
+        app(\App\Services\Game\CharacterService::class)->locked($seller, fn ($l) => app(\App\Services\Game\InventoryService::class)->give($l, $pet->id, 1, petLevel: 2));
+        $a = $this->actingAsPlayer($seller)->postJson('/api/v1/auctions', ['item_id' => $pet->id, 'pet_level' => 2, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])
             ->assertCreated()->assertJsonPath('auction.item.pet_level', 2);
         $this->actingAsPlayer($buyer)->postJson('/api/v1/auctions/'.$a->json('auction.id').'/buyout')->assertOk();
         $this->assertSame(2, (int) InventoryItem::where('character_id', $buyer->id)->where('item_id', $pet->id)->value('pet_level'));

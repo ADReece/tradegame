@@ -58,7 +58,7 @@ class WorkshopController extends Controller
         $r = $this->workshop->reforge($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (string) ($data['suffix'] ?? ''));
 
         return $this->result($request, [
-            'reforge' => ['from' => $r['from'] ?: null, 'to' => $r['to'], 'silver' => $r['silver'], 'dust' => $r['dust'], 'item' => new ItemResource($r['item'])],
+            'reforge' => ['from' => $r['from'] ?: null, 'to' => $r['to'], 'gold' => $r['gold'], 'item' => new ItemResource($r['item'])],
             'workshop' => $this->present($this->workshop->view($this->character($request))),
         ]);
     }

@@ -85,12 +85,12 @@ class ReforgeTest extends TestCase
         $this->assertSame($power, collect($power)->sort()->all());
     }
 
-    public function test_reforging_worn_gear_charges_silver_and_dust_and_adds_the_suffix_to_combat_stats(): void
+    public function test_reforging_worn_gear_charges_gold_and_adds_the_suffix_to_combat_stats(): void
     {
-        $c = $this->player(['silver' => 10_000, 'dust' => 100]);
+        $c = $this->player(['silver' => 10_000, 'dust' => 100, 'gold' => 100]);
         $sword = $this->weapon($c)->item;
         $cost = app(WorkshopService::class)->reforgeCost($sword);
-        $this->assertSame(['silver' => 125, 'dust' => 2], $cost); // 25 x (level 1 + 4) x Common 1; Common dust
+        $this->assertSame(['gold' => 1], $cost); // a Common
 
         $before = $this->actingAsPlayer($c)->getJson('/api/v1/character')->json('character');
         $view = $this->getJson('/api/v1/workshop')->assertOk()->json();
@@ -102,8 +102,9 @@ class ReforgeTest extends TestCase
         $this->roll(1000);
         $r = $this->postJson('/api/v1/workshop/reforge', ['slot' => 'weapon'])->assertOk();
         $this->assertSame([null, 'void'], [$r->json('reforge.from'), $r->json('reforge.to')]);
-        $this->assertSame(10_000 - 125, $r->json('character.silver'));
-        $this->assertSame(98, $r->json('character.dust'));
+        $this->assertSame(99, $r->json('character.gold'));
+        $this->assertSame(10_000, $r->json('character.silver'));
+        $this->assertSame(100, $r->json('character.dust'));
         $this->assertSame('void', $this->weapon($c)->suffix);
         $this->assertSame('Bronze Sword of the Void', $r->json('character.gear.weapon.display_name'));
         $this->assertSame(6, $r->json('character.gear.weapon.suffix.rarity'));
@@ -121,7 +122,7 @@ class ReforgeTest extends TestCase
         $this->assertSame($before['effects']['crit_pct'] ?? null, $r->json('character.effects.crit_pct'));
         $this->assertSame($before['max_hp'] + 1, $r->json('character.max_hp'));
         $this->assertSame(1, EquippedItem::where('character_id', $c->id)->where('slot', 1)->count());
-        $this->assertSame(10_000 - 250, $c->fresh()->silver);
+        $this->assertSame(98, $c->fresh()->gold);
     }
 
     public function test_suffix_stats_scale_with_item_level_and_effects_respect_caps(): void
@@ -146,26 +147,27 @@ class ReforgeTest extends TestCase
 
     public function test_cost_is_charged_and_refused_when_short(): void
     {
-        $c = $this->player(['silver' => 124, 'dust' => 100]);
+        $c = $this->player(['silver' => 10_000, 'dust' => 100, 'gold' => 0]);
         $this->roll(1);
         $this->actingAsPlayer($c)->postJson('/api/v1/workshop/reforge', ['slot' => 'weapon'])->assertUnprocessable()
-            ->assertJsonPath('message', 'Reforging Bronze Sword costs 125 silver and 2 dust. You have 124 silver and 100 dust.');
-        $c->forceFill(['silver' => 500, 'dust' => 1])->save();
-        $this->postJson('/api/v1/workshop/reforge', ['slot' => 'weapon'])->assertUnprocessable();
+            ->assertJsonPath('message', 'Reforging Bronze Sword costs 1 gold. You have 0 gold.');
         $this->assertSame('', $this->weapon($c)->suffix);
-        $this->assertSame([500, 1], [$c->fresh()->silver, $c->fresh()->dust]);
+        $this->assertSame([10_000, 100, 0], [$c->fresh()->silver, $c->fresh()->dust, $c->fresh()->gold]);
 
-        // Rarer, higher-level gear costs more.
+        // A fixed price by rarity, whatever the item's level.
         $w = app(WorkshopService::class);
-        $mythic = Item::where('slot', 1)->where('rarity', 6)->orderByDesc('level_req')->firstOrFail();
-        $this->assertGreaterThan($w->reforgeCost(Item::where('name', 'Iron Sword')->first())['silver'], $w->reforgeCost($mythic)['silver']);
-        $this->assertSame(config('game.reforge.dust.6'), $w->reforgeCost($mythic)['dust']);
+        $this->assertSame($w->reforgeCost(Item::where('name', 'Iron Sword')->first()), $w->reforgeCost(Item::where('name', 'Eternal Sword')->first()));
+        foreach ([1, 3, 4, 5, 6] as $rarity) {
+            $item = Item::where('slot', 1)->where('rarity', $rarity)->where('source', 'drop')->orderByDesc('level_req')->firstOrFail();
+            $this->assertSame(['gold' => config("game.reforge.gold.$rarity")], $w->reforgeCost($item));
+        }
+        $this->assertLessThan(config('game.reforge.gold.5'), config('game.reforge.gold.1'));
     }
 
     public function test_only_your_own_weapons_shields_and_armour_can_be_reforged(): void
     {
-        $c = $this->player(['silver' => 10_000, 'dust' => 1000]);
-        $other = $this->player(['silver' => 10_000, 'dust' => 1000]);
+        $c = $this->player(['silver' => 10_000, 'dust' => 1000, 'gold' => 100]);
+        $other = $this->player(['silver' => 10_000, 'dust' => 1000, 'gold' => 100]);
         $iron = $this->give($other, 'Iron Sword');
         $this->roll(1);
         $this->actingAsPlayer($c)->postJson('/api/v1/workshop/reforge', ['item_id' => $iron->id])->assertUnprocessable()->assertJsonPath('message', 'You do not have that item.');
@@ -177,13 +179,13 @@ class ReforgeTest extends TestCase
         $pet = Item::where('slot', 4)->firstOrFail();
         $this->give($c, $pet->name);
         $this->postJson('/api/v1/workshop/reforge', ['item_id' => $pet->id])->assertUnprocessable()->assertJsonPath('message', 'Only weapons, shields and armour can be reforged.');
-        $this->assertSame(10_000, $c->fresh()->silver);
+        $this->assertSame(100, $c->fresh()->gold);
         $this->assertSame(0, InventoryItem::where('suffix', '<>', '')->count());
     }
 
     public function test_a_reforged_copy_never_merges_into_a_plain_stack_and_survives_equipping(): void
     {
-        $c = $this->player(['silver' => 10_000, 'dust' => 100, 'atk' => 50]);
+        $c = $this->player(['silver' => 10_000, 'dust' => 100, 'gold' => 100, 'atk' => 50]);
         $iron = $this->give($c, 'Iron Sword', 3);
         $this->roll(1000);
         $r = $this->actingAsPlayer($c)->postJson('/api/v1/workshop/reforge', ['item_id' => $iron->id])->assertOk();
@@ -236,7 +238,7 @@ class ReforgeTest extends TestCase
 
     public function test_a_reforged_copy_keeps_its_suffix_through_the_auction_house(): void
     {
-        $seller = $this->player(['silver' => 10_000, 'dust' => 100]);
+        $seller = $this->player(['silver' => 10_000, 'dust' => 100, 'gold' => 100]);
         $buyer = $this->player(['silver' => 10_000]);
         $iron = $this->give($seller, 'Iron Sword', 2);
         $this->roll(1000);
@@ -261,7 +263,7 @@ class ReforgeTest extends TestCase
 
     public function test_a_reforged_copy_keeps_its_suffix_through_a_trade(): void
     {
-        $alice = $this->player(['silver' => 10_000, 'dust' => 100], 'Alice');
+        $alice = $this->player(['silver' => 10_000, 'dust' => 100, 'gold' => 100], 'Alice');
         $bob = $this->player([], 'Bob');
         $iron = $this->give($alice, 'Iron Sword');
         $this->roll(1000);

@@ -70,7 +70,8 @@ class CrateService
 
             $prizes = [];
             for ($n = 0; $n < $quantity; $n++) {
-                $rarity = $this->balance->rollCrateRarity($tier, $c->crate_pity);
+                // Epics and up only for players of their minimum level (config game.rarity_min_level).
+                $rarity = Balance::capRarity($this->balance->rollCrateRarity($tier, $c->crate_pity), (int) $c->level);
                 $pool = collect();
                 for ($r = $rarity; $r >= 2 && $pool->isEmpty(); $r--) {
                     $pool = $this->pool($tier, $r);
@@ -82,7 +83,10 @@ class CrateService
                 $this->inventory->take($c, $crate->id);
                 $this->inventory->take($c, $keyId);
                 $this->inventory->give($c, $won->id);
-                $c->crate_pity = $won->rarity >= 5 ? 0 : $c->crate_pity + 1;
+                // Pity only builds once Legendaries can be won.
+                if (Balance::maxRarityForLevel((int) $c->level) >= 5) {
+                    $c->crate_pity = $won->rarity >= 5 ? 0 : $c->crate_pity + 1;
+                }
                 CrateOpening::create(['character_id' => $c->id, 'crate_item_id' => $crate->id, 'item_id' => $won->id, 'rarity' => $won->rarity]);
                 $prizes[] = $won;
             }

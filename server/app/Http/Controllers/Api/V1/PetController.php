@@ -7,7 +7,7 @@ use App\Services\Game\PetService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/** Pets: levels and missions. */
+/** Pets: their levels and missions. */
 class PetController extends Controller
 {
     public function __construct(private readonly PetService $pets) {}
@@ -15,19 +15,6 @@ class PetController extends Controller
     public function index(Request $request): JsonResponse
     {
         return response()->json($this->present($this->pets->view($this->character($request))));
-    }
-
-    /** Level up for gold: {slot: "pet"} for your worn pet, or {item_id, plus, pet_level, pet_xp} for one in your bags. */
-    public function level(Request $request): JsonResponse
-    {
-        $data = $request->validate($this->copyRules() + ['slot' => ['sometimes', 'in:pet']]);
-        $c = $this->character($request);
-        $copy = ! isset($data['slot']) && ! isset($data['pet_level']) && isset($data['item_id'])
-            ? (app(\App\Services\Game\InventoryService::class)->bestCopy($c, (int) $data['item_id'], isset($data['plus']) ? (int) $data['plus'] : null) ?? [])
-            : [];
-        $r = $this->pets->levelUp($c, isset($data['slot']), isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($copy['plus'] ?? $data['plus'] ?? 0), (int) ($copy['pet_level'] ?? $data['pet_level'] ?? 1), (int) ($copy['pet_xp'] ?? $data['pet_xp'] ?? 0));
-
-        return $this->result($request, ['levelled' => ['item' => new ItemResource($r['item']), 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold']], 'pets' => $this->present($this->pets->view($this->character($request)))]);
     }
 
     /** Send a pet from your bags on a mission. */

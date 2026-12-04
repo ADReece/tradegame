@@ -25,12 +25,13 @@ describe('components', () => {
     expect(w.find('.item-name').text()).toBe('<b>Iron</b> Sword')
     expect(w.find('.tip-req').text()).toBe('Requires 5 attack')
   })
-  it('ItemTag shows a reforged suffix in its own rarity colour, with its bonuses', () => {
+  it('ItemTag keeps a reforged suffix in the item colour but still names its rarity and bonuses', () => {
     setActivePinia(createPinia())
     const suffix = { key: 'bear', name: 'of the Bear', rarity: 3, rarity_name: 'Rare', stats: { hp: 3 }, effects: {}, lines: ['+3 HP'] }
     const w = mount(ItemTag, { props: { item: { ...sword, name: 'Iron Sword', display_name: 'Iron Sword of the Bear', suffix } } })
     expect(w.find('.item-name').text()).toBe('Iron Sword of the Bear')
-    expect(w.find('.item-name .sfx').classes()).toContain('r3')
+    expect(w.find('.item-name .sfx').classes()).not.toContain('r3')
+    expect(w.find('.tip-sfx').classes()).not.toContain('r3')
     expect(w.find('.tip-sfx').text()).toContain('Rare suffix: of the Bear')
     expect(w.find('.tip-sfx').text()).toContain('+3 HP')
   })

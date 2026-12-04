@@ -410,7 +410,8 @@ class RaidService
             'tier' => Item::idByKey(config('game.crate_tiers.'.Balance::crateTierForLevel($tierLevel).'.key')),
         ];
         $gear = Item::where('raid_tier', $r->tier)->get();
-        $epics = $gear->where('source', 'raid')->where('rarity', 4)->values();
+        // Raid gear is Epic, or rarer than Rare only from the tier where Epics exist (config game.rarity_min_level).
+        $epics = $gear->where('source', 'raid')->where('rarity', '<', 5)->values();
         $legendaries = $gear->where('source', 'raid')->where('rarity', 5)->values();
         $uniques = $gear->where('source', 'weekly')->values();
         $minShare = config('game.raids.epic_min_share_pct') / 100;

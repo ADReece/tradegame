@@ -7,6 +7,7 @@ use App\Game\Rng;
 use App\Models\ChatMessage;
 use App\Models\EquippedItem;
 use App\Models\Item;
+use App\Services\Game\WorkshopService;
 use Tests\TestCase;
 
 class WorkshopTest extends TestCase
@@ -35,40 +36,56 @@ class WorkshopTest extends TestCase
         return EquippedItem::where('slot', 1)->latest('id')->firstOrFail();
     }
 
-    public function test_upgrading_worn_gear_costs_the_target_level_in_gold_and_raises_its_stats(): void
+    public function test_upgrading_worn_gear_costs_gold_and_raises_its_stats(): void
     {
-        $c = $this->player(['gold' => 6]);
+        $c = $this->player(['gold' => 9]);
         $this->roll(1);
         $before = $this->actingAsPlayer($c)->getJson('/api/v1/character')->json('character.atk');
         $view = $this->getJson('/api/v1/workshop')->assertOk()->json('items.0');
-        $this->assertSame(['worn', 'weapon', 0, 1], [$view['where'], $view['slot'], $view['plus'], $view['cost']]);
+        $this->assertSame(['worn', 'weapon', 0, 2], [$view['where'], $view['slot'], $view['plus'], $view['cost']]);
         $this->assertSame(95, $view['odds']['great'] + $view['odds']['success']);
 
         $r = $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk();
         // A roll of 1 is a dramatic success: +2 for the price of +1.
-        $this->assertSame(['great', 0, 2, 1], [$r->json('upgrade.outcome'), $r->json('upgrade.from'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
-        $this->assertSame(5, $r->json('character.gold'));
+        $this->assertSame(['great', 0, 2, 2], [$r->json('upgrade.outcome'), $r->json('upgrade.from'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
+        $this->assertSame(7, $r->json('character.gold'));
         $this->assertSame(2, $r->json('character.gear.weapon.plus'));
         $this->assertGreaterThan($before, $r->json('character.atk'));
 
         $this->roll(50);
         $r = $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk();
-        $this->assertSame(['success', 3, 3], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
+        $this->assertSame(['success', 3, 5], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
         $this->assertSame(2, $r->json('character.gold'));
-        $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertUnprocessable()->assertJsonPath('message', 'Upgrading to +4 costs 4 gold. You have 2.');
+        $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertUnprocessable()->assertJsonPath('message', 'Upgrading to +4 costs 6 gold. You have 2.');
+    }
+
+    public function test_costs_rise_steeply_from_plus_six_and_with_rarity(): void
+    {
+        $w = app(WorkshopService::class);
+        // ceil(target x gold per level for its band x rarity multiplier)
+        $this->assertSame([2, 3, 8], [$w->cost(1, 1), $w->cost(2, 1), $w->cost(5, 1)]);
+        $this->assertSame([24, 40, 66, 90], [$w->cost(6, 1), $w->cost(10, 1), $w->cost(11, 1), $w->cost(15, 1)]);
+        $this->assertSame([5, 23, 72, 120, 270], [$w->cost(1, 5), $w->cost(5, 5), $w->cost(6, 5), $w->cost(10, 5), $w->cost(15, 5)]);
+        $this->assertGreaterThan($w->cost(5, 1) * 2, $w->cost(6, 1), '+6 costs far more than +5');
+
+        $c = $this->player(['gold' => 1000, 'level' => 70]);
+        $legendary = Item::where('slot', 1)->where('rarity', 5)->where('source', 'drop')->orderBy('level_req')->firstOrFail();
+        $this->give($c, $legendary->name);
+        $row = collect($this->actingAsPlayer($c)->getJson('/api/v1/workshop')->assertOk()->json('items'))->firstWhere('item.id', $legendary->id);
+        $this->assertSame($w->cost(1, 5), $row['cost']);
     }
 
     public function test_failing_keeps_the_level_until_plus_ten_then_knocks_it_down(): void
     {
-        $c = $this->player(['gold' => 100]);
+        $c = $this->player(['gold' => 200]);
         $this->roll(100);
         $this->weapon()->update(['plus' => 5]);
         $r = $this->actingAsPlayer($c)->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk();
-        $this->assertSame(['fail', 5, 6], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
+        $this->assertSame(['fail', 5, 24], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
 
         $this->weapon()->update(['plus' => 12]);
         $r = $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk();
-        $this->assertSame(['broke', 11, 13], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
+        $this->assertSame(['broke', 11, 78], [$r->json('upgrade.outcome'), $r->json('upgrade.to'), $r->json('upgrade.gold')]);
         $this->assertSame(11, $this->weapon()->plus);
 
         $this->weapon()->update(['plus' => 15]);

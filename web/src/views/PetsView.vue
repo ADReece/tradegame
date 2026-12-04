@@ -9,7 +9,7 @@ import { useSession } from '../stores/session'
 import { copyFields, copyKey, copyName, n, timeUntil } from '../format'
 import type { ActionResult, Item } from '../api/types'
 
-interface Pet { where: 'worn' | 'bags'; quantity: number; item: Item; plus: number; pet_level: number; pet_xp: number; maxed: boolean; too_high: boolean; xp_next: number | null; level_cost: number | null; next: { atk: number; def: number; hp: number; effect_lines: string[] } | null }
+interface Pet { where: 'worn' | 'bags'; quantity: number; item: Item; plus: number; pet_level: number; pet_xp: number; maxed: boolean; too_high: boolean; xp_next: number | null; next: { atk: number; def: number; hp: number; effect_lines: string[] } | null }
 interface Rewards { silver: number; gold: number; pet_xp: number; items: Record<string, number>; item_names?: Record<string, string>; pet_level?: number; levels_gained?: number }
 interface Mission { id: number; pet: Item; minutes: number; ends_at: string; status: 'away' | 'back' | 'collected'; rewards: Rewards | null }
 interface Pets { pets: Pet[]; missions: Mission[]; durations: number[]; max_missions: number; max_level: number; gold: number }
@@ -45,14 +45,6 @@ function setPets(p: Pets) {
 async function load() {
   setPets(await get<Pets>('/pets'))
 }
-async function levelUp(p: Pet) {
-  const body = p.where === 'worn' ? { slot: 'pet' } : { item_id: p.item.id, ...copyFields(p.item) }
-  const r = await run(() => post<ActionResult & { levelled: { item: Item; to: number; gold: number }; pets: Pets }>('/pets/level', body))
-  if (r) {
-    flash.show('success', `${r.levelled.item.name} is now level ${r.levelled.to} (${r.levelled.gold} gold).`)
-    setPets(r.pets)
-  }
-}
 async function send(p: Pet) {
   const minutes = length[copyKey(p.item)]
   const r = await run(() => post<ActionResult & { pets: Pets }>('/pets/missions', { item_id: p.item.id, ...copyFields(p.item), minutes }))
@@ -81,7 +73,7 @@ onUnmounted(() => clearInterval(tick))
 
 <template>
   <div class="card-head"><h1>Pets</h1><span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span></div>
-  <p class="muted">A pet's strength comes from its rarity and its level: a Legendary is always stronger than a Common of the same level. New pets arrive a little below your level, and a pet can never be above you, so it grows as you do. Level pets up by wearing them while you hunt, by sending spare ones on missions (they also bring back silver, gear, potions, sometimes a crate or gold), or with gold: each level costs its number in gold, less any pet experience already earned toward it.</p>
+  <p class="muted">A pet's strength comes from its rarity and its level: a Legendary is always stronger than a Common of the same level. New pets arrive a little below your level, and a pet can never be above you, so it grows as you do. Level pets up by wearing them while you hunt, or by sending spare ones on missions (they also bring back silver, gear, potions, sometimes a crate or gold).</p>
 
   <div v-if="v" class="card">
     <div class="card-head">
@@ -116,9 +108,6 @@ onUnmounted(() => clearInterval(tick))
         </div>
       </div>
       <div class="pet-actions">
-        <button v-if="!p.maxed" class="btn btn-sm" :disabled="busy || gold < (p.level_cost ?? 0)" @click="levelUp(p)">
-          <Icon name="gold" /> {{ p.level_cost }} · Train{{ p.where === 'bags' && p.quantity > 1 ? ' one' : '' }}
-        </button>
         <template v-if="p.where === 'bags'">
           <select v-model.number="length[copyKey(p.item)]" aria-label="Mission length">
             <option v-for="d in v.durations" :key="d" :value="d">{{ fmtLen(d) }}</option>

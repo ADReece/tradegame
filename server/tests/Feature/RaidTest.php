@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\RaidAnnounced;
+use App\Game\Balance;
 use App\Models\ChatMessage;
 use App\Models\Enemy;
 use App\Models\Item;
@@ -57,9 +58,12 @@ class RaidTest extends TestCase
             $this->assertCount($cfg['bosses'] + 2, $weekly);
             $this->assertSame($weekly->sortBy('level')->pluck('id')->all(), $weekly->pluck('id')->all(), 'weakest first');
             $this->assertNotContains($weekly->last()->id, $daily->pluck('id')->all(), "the weekly's final boss is the weekly's alone");
-            $this->assertSame(10, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', 4)->count());
-            $this->assertSame(1, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', 5)->count());
-            $this->assertSame(4, Item::where('raid_tier', $t)->where('source', 'weekly')->where('rarity', 5)->count());
+            // Below the Legendary floor the raid's Legendary prize joins its gear, a rarity lower.
+            $legendary = $cfg['min'] >= config('game.rarity_min_level.5');
+            $this->assertSame($legendary ? 10 : 11, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', '<', 5)->count());
+            $this->assertSame($legendary ? 1 : 0, Item::where('raid_tier', $t)->where('source', 'raid')->where('rarity', 5)->count());
+            $this->assertSame(4, Item::where('raid_tier', $t)->where('source', 'weekly')->count());
+            $this->assertSame(Balance::capRarity(5, $cfg['min']), (int) Item::where('raid_tier', $t)->whereIn('source', ['raid', 'weekly'])->max('rarity'));
         }
         // Raid bosses never roam as the world boss.
         for ($i = 0; $i < 5; $i++) {
@@ -98,17 +102,17 @@ class RaidTest extends TestCase
         config(['game.raids.legendary_per_mille' => 1000]);
         $this->finishBoss($raid, $b)->assertJsonPath('raid.status', 'slain');
 
-        $epics = Item::where('raid_tier', 1)->where('source', 'raid')->where('rarity', 4)->pluck('id');
-        $legendary = Item::where('raid_tier', 1)->where('source', 'raid')->where('rarity', 5)->value('id');
+        // Tier 1 is below the Epic floor: its raid gear is Rare, and there is no Legendary prize.
+        $this->assertSame(0, Item::where('raid_tier', 1)->where('rarity', '>=', 4)->count());
+        $epics = Item::where('raid_tier', 1)->where('source', 'raid')->pluck('id');
         foreach ([$a, $b] as $who) {
-            $this->assertSame(1, $epics->sum(fn ($id) => $who->fresh()->quantityOf($id)), 'one raid Epic each');
-            $this->assertSame(1, $who->fresh()->quantityOf($legendary));
+            $this->assertSame(1, $epics->sum(fn ($id) => $who->fresh()->quantityOf($id)), 'one piece of raid gear each');
         }
         $top = $raid->participants()->orderByDesc('damage')->first()->character;
         $this->assertSame(1, $top->quantityOf(Item::idByKey('crate_gilded')));
         $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertUnprocessable()->assertJsonPath('message', 'That raid is over.');
         $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%is cleared: all 3 bosses slain by 2 raiders%')->exists());
-        $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 Raider1 won %from Barrowdeep!')->exists());
+        $this->assertFalse(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 % won %from Barrowdeep!')->exists(), 'no Legendaries at tier 1');
     }
 
     public function test_a_weekly_clear_guarantees_weekly_only_gear_but_not_for_passengers_or_bots(): void
@@ -148,7 +152,7 @@ class RaidTest extends TestCase
 
         $mine = $this->actingAsPlayer($low)->getJson('/api/v1/raids')->assertOk();
         $this->assertSame([$t1->id], array_column($mine->json('events'), 'id'));
-        $mine->assertJsonPath('tier.name', 'Barrowdeep')->assertJsonPath('tier.bosses', ['daily' => 3, 'weekly' => 5])->assertJsonCount(10, 'tier.loot.epics')->assertJsonCount(4, 'tier.loot.weekly');
+        $mine->assertJsonPath('tier.name', 'Barrowdeep')->assertJsonPath('tier.bosses', ['daily' => 3, 'weekly' => 5])->assertJsonCount(11, 'tier.loot.epics')->assertJsonCount(4, 'tier.loot.weekly');
         $this->assertSame([$t2->id], array_column($this->actingAsPlayer($high)->getJson('/api/v1/raids')->json('events'), 'id'));
 
         $this->actingAsPlayer($high)->postJson("/api/v1/raids/{$t1->id}/strike")->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'levels 1–20'));
@@ -274,7 +278,7 @@ class RaidTest extends TestCase
         $gear = fn ($c) => Item::whereIn('id', $c->fresh()->inventory()->pluck('item_id'))->where('source', 'drop')->get();
         $mine = $gear($top);
         $this->assertCount(1, $mine);
-        $this->assertSame(4, (int) $mine->first()->rarity, 'top damage: an Epic');
+        $this->assertSame(3, (int) $mine->first()->rarity, 'top damage: an Epic, but none exist at level 15 so a Rare');
         $this->assertTrue($mine->first()->level_req >= 3 && $mine->first()->level_req <= 23, 'from near the boss\'s level');
         $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);
         $this->assertTrue($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_warlord'))->exists(), 'a low boss gives low-tier crates');
