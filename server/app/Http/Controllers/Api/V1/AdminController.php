@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Resources\CharacterResource;
 use App\Models\Character;
 use App\Services\Game\AdminService;
+use App\Services\Game\WipeService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -54,6 +55,15 @@ class AdminController extends Controller
         $r = $this->admin->give($request->user(), $data['player'], $data['what'], (int) $data['amount']);
 
         return $this->done($request, 'Gave '.number_format($r['amount'])." × {$r['what']} to {$r['character']->name()}.");
+    }
+
+    /** Starts the game over. The admin must type WIPE to confirm. */
+    public function wipe(Request $request, WipeService $wipe): JsonResponse
+    {
+        $request->validate(['confirm' => ['required', 'string', 'in:WIPE']], ['confirm.in' => 'Type WIPE to confirm.']);
+        $r = $wipe->wipe($request->user());
+
+        return response()->json(['message' => "Wiped {$r['characters']} characters. Everyone starts again at level 1.", 'wiped' => $r]);
     }
 
     private function done(Request $request, string $message): JsonResponse

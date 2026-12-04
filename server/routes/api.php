@@ -44,6 +44,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('heal', [V1\AdminController::class, 'heal'])->name('heal');
             Route::post('kill', [V1\AdminController::class, 'kill'])->name('kill');
             Route::post('give', [V1\AdminController::class, 'give'])->name('give');
+            Route::post('wipe', [V1\AdminController::class, 'wipe'])->name('wipe');
             Route::get('chat', [V1\AdminChatController::class, 'index'])->name('chat');
             Route::delete('chat/{message}', [V1\AdminChatController::class, 'remove'])->whereNumber('message')->name('chat.remove');
             Route::post('chat/mute', [V1\AdminChatController::class, 'mute'])->name('chat.mute');
