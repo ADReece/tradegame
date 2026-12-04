@@ -34,9 +34,9 @@ class WipeService
             foreach (User::where('name', '<>', 'discord-bot')->orderBy('id')->get() as $user) {
                 $this->characters->createFor($user);
             }
+            AdminAction::create(['admin_id' => $admin?->id, 'target_id' => null, 'action' => 'wipe', 'details' => $summary]);
         });
         Cache::flush();
-        AdminAction::create(['admin_id' => $admin?->id, 'target_id' => null, 'action' => 'wipe', 'details' => $summary]);
 
         return $summary;
     }
