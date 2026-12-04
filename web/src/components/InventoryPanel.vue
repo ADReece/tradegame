@@ -10,6 +10,7 @@ import BattleLog from './BattleLog.vue'
 import CrateOpener from './CrateOpener.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
+import { askConfirm } from '../confirm'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, rarityClass, timeAgo, copyFields, copyKey, copyName } from '../format'
@@ -43,7 +44,14 @@ async function use(item: Item) {
   if (r) { log.value = r.log; await load() }
 }
 async function salvage(item: Item, quantity = 1) {
-  if (!confirm(`Salvage ${quantity > 1 ? quantity + '× ' : ''}${copyName(item)} into dust? This cannot be undone.`)) return
+  const yes = await askConfirm({
+    title: 'Salvage item?',
+    body: `Salvage ${quantity > 1 ? quantity + '× ' : ''}${copyName(item)} into ${n((item.salvage_dust ?? 0) * quantity)} dust? This cannot be undone.`,
+    warning: item.rarity >= 4 ? 'This is an Epic or better item.' : undefined,
+    action: 'Salvage',
+    danger: true,
+  })
+  if (!yes) return
   const r = await run(() => post<ActionResult & { dust: number }>(`/inventory/${item.id}/salvage`, { quantity, ...copyFields(item) }))
   if (r) { flash.show('success', `Salvaged into ${r.dust} dust.`); await load() }
 }

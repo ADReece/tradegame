@@ -11,6 +11,9 @@
 .flash { cursor: pointer; }
 .modal-scrim { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .6); display: flex; align-items: center; justify-content: center; padding: 16px; }
 .modal { width: min(460px, 100%); margin: 0; }
+.confirm-dialog { z-index: 51; }
+.confirm-warning { color: var(--danger); font-weight: 600; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .train-card h3 { display: flex; align-items: center; gap: 6px; }
 .pool-list { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; }
 .log-line { animation: log-in .25s ease-out both; }
