@@ -30,7 +30,8 @@ class WipeService
             DB::table('parties')->delete();
             DB::table('characters')->delete();
             DB::table('economy_snapshots')->delete();
-            foreach (User::orderBy('id')->get() as $user) {
+            // The Discord integration account only acts for players; it has no character of its own.
+            foreach (User::where('name', '<>', 'discord-bot')->orderBy('id')->get() as $user) {
                 $this->characters->createFor($user);
             }
         });
