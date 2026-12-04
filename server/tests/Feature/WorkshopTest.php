@@ -21,9 +21,21 @@ class WorkshopTest extends TestCase
             $this->dice = new class implements Rng
             {
                 public int $roll = 50;
-                public function int(int $min, int $max): int { return max($min, min($max, $this->roll)); }
-                public function float(): float { return 0.5; }
-                public function pick(array $items): mixed { return array_values($items)[0]; }
+
+                public function int(int $min, int $max): int
+                {
+                    return max($min, min($max, $this->roll));
+                }
+
+                public function float(): float
+                {
+                    return 0.5;
+                }
+
+                public function pick(array $items): mixed
+                {
+                    return array_values($items)[0];
+                }
             };
             $this->app->instance(Rng::class, $this->dice);
             $this->app->forgetInstance(Balance::class);
@@ -117,6 +129,42 @@ class WorkshopTest extends TestCase
         $this->assertSame(1, collect($this->getJson('/api/v1/inventory')->json('items'))->where('item.id', $sword->id)->first()['plus']);
     }
 
+    public function test_plus_ten_and_fifteen_are_each_announced_once_with_the_gold_spent(): void
+    {
+        $c = $this->player(['gold' => 100000], 'smith');
+        $announcements = fn () => ChatMessage::whereNull('recipient_id')->where('body', 'like', '%upgraded their%')->pluck('body');
+        $spent = 0;
+        $press = function (int $roll) use ($c, &$spent) {
+            $this->roll($roll);
+            $r = $this->actingAsPlayer($c)->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk()->json('upgrade');
+            $spent += $r['gold'];
+            $this->assertSame($spent, $r['gold_spent'], 'running total includes every attempt');
+
+            return $r;
+        };
+
+        $this->weapon()->update(['plus' => 8]);
+        $press(100); // fail at +8: costs gold, no announcement
+        $this->assertSame(9, $press(5)['to']);
+        $this->assertCount(0, $announcements());
+
+        $this->assertSame(10, $press(5)['to']);
+        $this->assertCount(1, $announcements());
+        $this->assertStringContainsString(number_format($spent).' gold spent upgrading it so far', $announcements()->last());
+
+        // Breaking back to +9 and climbing to +10, +11 again stays quiet.
+        $this->assertSame(9, $press(100)['to']);
+        $this->assertSame(10, $press(5)['to']);
+        $this->assertSame(11, $press(5)['to']);
+        $this->assertCount(1, $announcements());
+
+        $this->weapon()->update(['plus' => 14]);
+        $this->assertSame(15, $press(5)['to']);
+        $this->assertCount(2, $announcements());
+        $this->assertStringContainsString('+15', $announcements()->last());
+        $this->assertStringContainsString(number_format($spent).' gold spent', $announcements()->last());
+    }
+
     public function test_reaching_plus_ten_is_announced_with_the_item_linked(): void
     {
         $c = $this->player(['gold' => 50], 'smith');
@@ -126,6 +174,7 @@ class WorkshopTest extends TestCase
         $msg = ChatMessage::whereNull('recipient_id')->latest('id')->first();
         $this->assertStringContainsString('smith upgraded their', $msg->body);
         $this->assertStringContainsString('+11 in one dramatic strike', $msg->body);
+        $this->assertStringContainsString('gold spent upgrading it so far', $msg->body);
         $this->assertSame($this->weapon()->item_id, $msg->item_id);
 
         // The message links the upgraded copy (its +11 stats), the player, and nothing else.
@@ -134,7 +183,7 @@ class WorkshopTest extends TestCase
         $this->assertSame(11, $item['item']['plus']);
         $this->assertStringContainsString($item['text'], $row['text']);
         $this->assertSame($item['item']['name'].' +11', $item['text']);
-        $base = \App\Models\Item::find($msg->item_id);
+        $base = Item::find($msg->item_id);
         $this->assertGreaterThan((int) $base->atk, $item['item']['atk'], 'tooltip stats include the +11');
         $this->assertSame(['type' => 'player', 'text' => 'smith', 'player' => ['name' => 'smith', 'level' => $c->level, 'is_bot' => false]], collect($row['links'])->firstWhere('type', 'player'));
         $this->assertSame($item['item'], $row['item'], 'older clients get the upgraded copy too');

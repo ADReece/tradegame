@@ -436,6 +436,12 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .chat-dir { font-style: italic; }
 .chat-msg.is-system { color: var(--accent); font-style: italic; padding: 4px 6px; border-radius: 6px; background: rgba(255,159,28,.08); }
 .chat-msg.is-error { color: var(--danger); font-size: .84rem; }
+.chat-mod-toggle { background: none; border: 0; padding: 0 4px; margin-left: 4px; color: var(--muted); cursor: pointer; font: inherit; opacity: .35; }
+.chat-msg:hover .chat-mod-toggle, .chat-mod-toggle:focus-visible, .chat-mod-toggle[aria-expanded="true"] { opacity: 1; }
+.chat-mod { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 4px 0 2px; font-style: normal; }
+.chat-mod-label { font-size: .78rem; color: var(--muted); margin-left: 4px; }
+.chat-mod-purge { flex-basis: 100%; font-size: .78rem; color: var(--muted); }
+.chat-muted { margin: 0; padding: 6px 10px; font-size: .82rem; color: var(--danger); }
 .chat-form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid var(--line); }
 .chat-form input { flex: 1; min-width: 0; }
 .chat-hint { padding: 0 10px 8px; font-size: .72rem; color: var(--muted); }

@@ -175,8 +175,9 @@ return [
         'great_pct' => 10,
         // Failing from this level or higher knocks the item down a level.
         'drop_from' => 10,
-        // Reaching this level or higher is announced in world chat.
-        'announce_from' => 10,
+        // Reaching each of these levels is announced in world chat, once per player and item,
+        // with the gold they've spent upgrading it so far.
+        'announce_at' => [10, 15],
     ],
 
     /*
@@ -573,6 +574,10 @@ return [
         'rate_window' => 10,
         'keep_days_world' => 7,
         'keep_days_whisper' => 30,
+        // Mute lengths (minutes) admins can pick from chat.
+        'mute_minutes' => [10, 60, 1440, 10080],
+        // How long (minutes) clients are told about removed messages when polling.
+        'removed_window' => 60,
     ],
 
     /* Public URL of the web client (redirect target after Discord login, payment pages). */

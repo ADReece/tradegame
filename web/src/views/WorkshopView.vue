@@ -19,7 +19,7 @@ interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number
 interface SuffixDef { key: string; name: string; rarity: number; rarity_name: string; chance: number; stats: ('atk' | 'def' | 'hp')[]; effect_lines: string[] }
 interface Workshop { gold: number; silver: number; dust: number; max_plus: number; items: Option[]; reforge: { odds: Record<string, number>; suffixes: SuffixDef[] } }
 interface Reforge { from: string | null; to: string; gold: number; item: Item }
-interface Attempt { outcome: 'great' | 'success' | 'fail' | 'broke'; from: number; to: number; gold: number; item: Item }
+interface Attempt { outcome: 'great' | 'success' | 'fail' | 'broke'; from: number; to: number; gold: number; gold_spent: number; item: Item }
 
 const session = useSession()
 const flash = useFlash()
@@ -116,7 +116,7 @@ async function upgrade(o: Option) {
   if (r) {
     // A toast, so the rows (and their Upgrade buttons) stay where they are between presses.
     const kind = ({ great: 'success', success: 'success', fail: 'warning', broke: 'danger' } as const)[r.upgrade.outcome]
-    flash.show(kind, `${message(r.upgrade)} (${r.upgrade.gold} gold)`)
+    flash.show(kind, `${message(r.upgrade)} (${r.upgrade.gold} gold · ${n(r.upgrade.gold_spent)} spent on this item so far)`)
     play(o, r.upgrade)
     w.value = r.workshop
   }

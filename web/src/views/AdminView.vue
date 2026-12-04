@@ -10,7 +10,7 @@ import type { ActionResult } from '../api/types'
 
 interface Player { name: string; level: number; hp: number; max_hp: number; energy: number; max_energy: number; silver: number; gold: number; is_bot: boolean; is_admin: boolean }
 interface Giftable { key: string; name: string; kind: 'currency' | 'key' | 'crate' | 'potion' }
-interface LogRow { id: number; admin: string; target: string | null; action: string; details: { what?: string; amount?: number } | null; at: string }
+interface LogRow { id: number; admin: string; target: string | null; action: string; details: { what?: string; amount?: number; minutes?: number; reason?: string | null; removed?: number; text?: string } | null; at: string }
 interface AdminData { players: Player[]; giftables: Giftable[]; limits: Record<string, number>; log: LogRow[] }
 
 const flash = useFlash()
@@ -31,7 +31,11 @@ const groups = computed(() => {
 })
 const limit = computed(() => data.value?.limits[what.value === 'silver' || what.value === 'gold' ? what.value : 'item'] ?? 1)
 const giftName = (key?: string) => data.value?.giftables.find((g) => g.key === key)?.name ?? key
-const describe = (r: LogRow) => r.action === 'give' ? `gave ${n(r.details?.amount ?? 0)} × ${giftName(r.details?.what)} to ${r.target}` : r.action === 'heal' ? `healed ${r.target}` : r.action === 'kill' ? `struck down ${r.target}` : `${r.action} ${r.target ?? ''}`
+const mins = (m: number) => (m >= 1440 ? `${m / 1440}d` : m >= 60 ? `${m / 60}h` : `${m}m`)
+const describe = (r: LogRow) => r.action === 'give' ? `gave ${n(r.details?.amount ?? 0)} × ${giftName(r.details?.what)} to ${r.target}` : r.action === 'heal' ? `healed ${r.target}` : r.action === 'kill' ? `struck down ${r.target}`
+  : r.action === 'chat_mute' ? `muted ${r.target} for ${mins(r.details?.minutes ?? 0)}${r.details?.reason ? ` (${r.details.reason})` : ''}${r.details?.removed ? `, removed ${r.details.removed} messages` : ''}`
+  : r.action === 'chat_unmute' ? `unmuted ${r.target}`
+  : r.action === 'chat_delete' ? `deleted ${r.target ? `${r.target}'s` : 'a'} message “${r.details?.text ?? ''}”` : `${r.action} ${r.target ?? ''}`
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 async function load() {

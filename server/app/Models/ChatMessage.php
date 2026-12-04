@@ -11,7 +11,7 @@ class ChatMessage extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['links' => 'array'];
+    protected $casts = ['links' => 'array', 'hidden_at' => 'datetime'];
 
     public function sender(): BelongsTo
     {

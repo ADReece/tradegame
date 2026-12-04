@@ -3,7 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { usePlayers } from '../stores/players'
 import Icon from './Icon.vue'
 import ChatText from './ChatText.vue'
-import { ApiError, get, post } from '../api/client'
+import { ApiError, del, get, post } from '../api/client'
+import { askConfirm } from '../confirm'
 import { realtime } from '../realtime'
 import { useSession } from '../stores/session'
 import type { ChatMessage } from '../api/types'
@@ -20,6 +21,8 @@ const log = ref<HTMLElement>()
 const input = ref<HTMLInputElement>()
 let timer: number | undefined
 let lastId = 0
+const mutedUntil = ref<string | null>(null)
+const muted = computed(() => !!mutedUntil.value && new Date(mutedUntil.value).getTime() > Date.now())
 
 function localStore(k: string, v?: string): string | null {
   try {
@@ -48,6 +51,59 @@ function add(list: ChatMessage[]) {
   if (stick) nextTick(() => log.value && (log.value.scrollTop = log.value.scrollHeight))
 }
 
+function drop(ids: number[]) {
+  if (!ids.length) return
+  const gone = new Set(ids)
+  messages.value = messages.value.filter((m) => !gone.has(m.id))
+}
+
+// Moderation (admins only): remove a message, mute or unmute its sender.
+const modFor = ref<number | null>(null)
+const muteMinutes = ref<number[]>([])
+const purge = ref(false)
+const modBusy = ref(false)
+const duration = (min: number) => (min % 10080 === 0 ? `${min / 10080}w` : min % 1440 === 0 ? `${min / 1440}d` : min % 60 === 0 ? `${min / 60}h` : `${min}m`)
+async function openMod(m: ChatMessage) {
+  modFor.value = modFor.value === m.id ? null : m.id
+  purge.value = false
+  if (modFor.value && !muteMinutes.value.length) {
+    try { muteMinutes.value = (await get<{ mute_minutes: number[] }>('/admin/chat')).mute_minutes } catch { /* buttons stay hidden */ }
+  }
+}
+async function moderate(fn: () => Promise<{ message: string }>) {
+  modBusy.value = true
+  try {
+    const r = await fn()
+    error.value = ''
+    modFor.value = null
+    return r
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'That did not work. Check your connection.'
+    setTimeout(() => (error.value = ''), 6000)
+  } finally {
+    modBusy.value = false
+  }
+}
+async function removeMessage(m: ChatMessage) {
+  if (await moderate(() => del<{ message: string }>(`/admin/chat/${m.id}`))) drop([m.id])
+}
+async function mute(m: ChatMessage, minutes: number) {
+  if (!m.from) return
+  const alsoPurge = purge.value
+  const yes = await askConfirm({
+    title: `Mute ${m.from}?`,
+    body: `${m.from} won't be able to send messages for ${duration(minutes)}.`,
+    warning: alsoPurge ? 'Their world messages from the last day will be removed for everyone.' : undefined,
+    action: `Mute for ${duration(minutes)}`,
+    danger: true,
+  })
+  if (!yes) return
+  if (await moderate(() => post<{ message: string }>('/admin/chat/mute', { player: m.from, minutes, purge: alsoPurge })) && alsoPurge) poll()
+}
+async function unmute(m: ChatMessage) {
+  if (m.from) await moderate(() => post<{ message: string }>('/admin/chat/unmute', { player: m.from }))
+}
+
 function markSeen() {
   seen.value = lastId
   localStore('seen', String(lastId))
@@ -55,7 +111,10 @@ function markSeen() {
 
 async function poll() {
   try {
-    add((await get<{ messages: ChatMessage[] }>('/chat', { after: lastId })).messages)
+    const r = await get<{ messages: ChatMessage[]; removed?: number[]; muted_until?: string | null }>('/chat', { after: lastId })
+    add(r.messages)
+    drop(r.removed ?? [])
+    mutedUntil.value = r.muted_until ?? null
   } catch { /* try again next tick */ }
 }
 
@@ -106,6 +165,7 @@ async function send() {
     const keep = t.match(/^\/(w|whisper|msg|tell)\s+\S+\s/i)
     text.value = keep ? keep[0] : ''
   } catch (e) {
+    if (e instanceof ApiError && e.message.startsWith('You are muted')) poll()
     error.value = e instanceof ApiError ? e.message : 'Could not send. Check your connection.'
     setTimeout(() => (error.value = ''), 6000)
   } finally {
@@ -125,8 +185,8 @@ onMounted(async () => {
   if (localStore('seen') === null) markSeen() // first visit ever: existing history counts as read
   schedule()
   const echo = realtime()
-  echo?.channel('chat.world').listen('.chat.message', (m: ChatMessage) => add([m]))
-  if (echo && session.user) echo.private(`users.${session.user.id}`).listen('.chat.message', (m: ChatMessage) => add([m]))
+  echo?.channel('chat.world').listen('.chat.message', (m: ChatMessage) => add([m])).listen('.chat.removed', (e: { ids: number[] }) => drop(e.ids))
+  if (echo && session.user) echo.private(`users.${session.user.id}`).listen('.chat.message', (m: ChatMessage) => add([m])).listen('.chat.removed', (e: { ids: number[] }) => drop(e.ids))
   document.addEventListener('keydown', onKey)
   document.addEventListener('visibilitychange', onVisibility)
 })
@@ -162,12 +222,23 @@ onUnmounted(() => {
           <template v-else>
             {{ ' ' }}<button type="button" :class="['chat-name', { 'chat-self': m.from === session.user?.name }]" @click.stop="m.from && players.openMenu(m.from, $event)">{{ m.from }}</button>: <span class="chat-text">{{ m.text }}</span>
           </template>
+          <button v-if="session.user?.is_admin" type="button" class="chat-mod-toggle" :aria-expanded="modFor === m.id" aria-label="Moderate message" title="Moderate" @click.stop="openMod(m)">⋯</button>
+          <div v-if="modFor === m.id" class="chat-mod">
+            <button type="button" class="btn btn-sm btn-danger" :disabled="modBusy" @click="removeMessage(m)">Delete message</button>
+            <template v-if="!m.system && m.from && m.from !== session.user?.name">
+              <span class="chat-mod-label">Mute {{ m.from }}:</span>
+              <button v-for="min in muteMinutes" :key="min" type="button" class="btn btn-sm" :disabled="modBusy" @click="mute(m, min)">{{ duration(min) }}</button>
+              <button type="button" class="btn btn-sm" :disabled="modBusy" @click="unmute(m)">Unmute</button>
+              <label class="chat-mod-purge"><input v-model="purge" type="checkbox" /> also remove their messages from the last day</label>
+            </template>
+          </div>
         </li>
         <li v-if="error" class="chat-msg is-error">{{ error }}</li>
       </ol>
+      <p v-if="muted" class="chat-muted">You are muted until {{ new Date(mutedUntil!).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }}.</p>
       <form class="chat-form" autocomplete="off" @submit.prevent="send">
-        <input ref="input" v-model="text" type="text" maxlength="340" placeholder="Say something…" aria-label="Chat message" enterkeyhint="send" />
-        <button class="btn btn-sm" :disabled="sending">Send</button>
+        <input ref="input" v-model="text" type="text" maxlength="340" :placeholder="muted ? 'You are muted' : 'Say something…'" aria-label="Chat message" enterkeyhint="send" :disabled="muted" />
+        <button class="btn btn-sm" :disabled="sending || muted">Send</button>
       </form>
       <div class="chat-hint"><code>/w name msg</code> to whisper · <code>/r msg</code> to reply · click a name for profile, whisper, trade or attack</div>
     </section>

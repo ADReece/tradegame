@@ -37,7 +37,7 @@ class WorkshopController extends Controller
         $r = $this->workshop->upgrade($this->character($request), $data['slot'] ?? null, isset($data['item_id']) ? (int) $data['item_id'] : null, (int) ($data['plus'] ?? 0), (int) ($data['pet_level'] ?? 1), (int) ($data['pet_xp'] ?? 0), (string) ($data['suffix'] ?? ''));
 
         return $this->result($request, [
-            'upgrade' => ['outcome' => $r['outcome'], 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold'], 'item' => new ItemResource($r['item'])],
+            'upgrade' => ['outcome' => $r['outcome'], 'from' => $r['from'], 'to' => $r['to'], 'gold' => $r['gold'], 'gold_spent' => $r['gold_spent'], 'item' => new ItemResource($r['item'])],
             'workshop' => $this->present($this->workshop->view($this->character($request))),
         ]);
     }

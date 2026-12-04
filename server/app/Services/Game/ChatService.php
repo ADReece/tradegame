@@ -3,8 +3,10 @@
 namespace App\Services\Game;
 
 use App\Events\ChatMessagePosted;
+use App\Events\ChatMessageRemoved;
 use App\Game\GameException;
 use App\Game\Mention;
+use App\Models\AdminAction;
 use App\Models\ChatMessage;
 use App\Models\Item;
 use App\Models\User;
@@ -27,6 +29,9 @@ class ChatService
     /** Sends a line from $user, parsing whisper commands. Optional $to whispers directly. */
     public function send(User $user, string $raw, ?string $to = null): ChatMessage
     {
+        if ($user->isMuted()) {
+            throw new GameException('You are muted until '.$user->muted_until->format('j M H:i').' UTC'.($user->mute_reason ? " ({$user->mute_reason})" : '').'.');
+        }
         $text = self::clean($raw);
         $recipient = null;
         if ($to !== null && $to !== '') {
@@ -123,7 +128,7 @@ class ChatService
     /** Messages $user can see newer than $after (oldest first); latest page when $after is 0. */
     public function visibleTo(User $user, int $after = 0, ?string $only = null): Collection
     {
-        $q = ChatMessage::with('sender', 'recipient', 'item', 'about')->where('id', '>', $after);
+        $q = ChatMessage::with('sender', 'recipient', 'item', 'about')->where('id', '>', $after)->whereNull('hidden_at');
         if ($only === 'whispers') {
             $q->whereNotNull('recipient_id')->where(fn ($w) => $w->where('recipient_id', $user->id)->orWhere('sender_id', $user->id));
         } else {
@@ -131,6 +136,101 @@ class ChatService
         }
 
         return $q->latest('id')->limit(config('game.chat.history'))->get()->reverse()->values();
+    }
+
+    /** Ids of messages removed by moderators recently, so polling clients can drop them. */
+    public function removedRecently(): array
+    {
+        return ChatMessage::where('hidden_at', '>', now()->subMinutes(config('game.chat.removed_window')))->pluck('id')->all();
+    }
+
+    /** Removes a message for everyone. */
+    public function remove(User $admin, ChatMessage $message): void
+    {
+        if ($message->hidden_at !== null) {
+            return;
+        }
+        $message->update(['hidden_at' => now(), 'hidden_by' => $admin->id]);
+        $this->record($admin, $message->sender_id, 'chat_delete', ['message_id' => $message->id, 'text' => mb_substr($message->body, 0, 200)]);
+        $this->broadcastRemoved(collect([$message]));
+    }
+
+    /**
+     * Stops $target sending messages for $minutes. With $purge, their world messages from
+     * the last day are removed too.
+     */
+    public function mute(User $admin, User $target, int $minutes, ?string $reason = null, bool $purge = false): User
+    {
+        if ($target->id === $admin->id) {
+            throw new GameException('You can\'t mute yourself.');
+        }
+        if ($target->is_admin) {
+            throw new GameException('Admins can\'t be muted.');
+        }
+        $reason = $reason !== null && trim($reason) !== '' ? self::clean($reason) : null;
+        $target->forceFill(['muted_until' => now()->addMinutes($minutes), 'mute_reason' => $reason])->save();
+
+        $removed = collect();
+        if ($purge) {
+            $removed = ChatMessage::where('sender_id', $target->id)->whereNull('recipient_id')->whereNull('hidden_at')
+                ->where('created_at', '>', now()->subDay())->get();
+            ChatMessage::whereIn('id', $removed->pluck('id'))->update(['hidden_at' => now(), 'hidden_by' => $admin->id]);
+            $this->broadcastRemoved($removed);
+        }
+        $this->record($admin, $target->id, 'chat_mute', ['minutes' => $minutes, 'reason' => $reason, 'removed' => $removed->count()]);
+        $this->tellSafely($target, 'You have been muted in chat until '.$target->muted_until->format('j M H:i').' UTC'.($reason ? ": {$reason}" : '.'));
+
+        return $target;
+    }
+
+    public function unmute(User $admin, User $target): User
+    {
+        if (! $target->isMuted()) {
+            throw new GameException("{$target->name} isn't muted.");
+        }
+        $target->forceFill(['muted_until' => null, 'mute_reason' => null])->save();
+        $this->record($admin, $target->id, 'chat_unmute');
+        $this->tellSafely($target, 'You can chat again.');
+
+        return $target;
+    }
+
+    /** Players muted right now, soonest unmuted first. */
+    public function muted(): Collection
+    {
+        return User::where('muted_until', '>', now())->orderBy('muted_until')->get(['id', 'name', 'muted_until', 'mute_reason']);
+    }
+
+    private function record(User $admin, ?int $targetId, string $action, ?array $details = null): void
+    {
+        AdminAction::create(['admin_id' => $admin->id, 'target_id' => $targetId, 'action' => $action, 'details' => $details]);
+    }
+
+    private function broadcastRemoved(Collection $messages): void
+    {
+        if ($messages->isEmpty()) {
+            return;
+        }
+        // Already removed; a live-update hiccup must not make it look like it failed.
+        try {
+            foreach ($messages->groupBy(fn (ChatMessage $m) => $m->recipient_id === null ? 'world' : 'whisper') as $group) {
+                event(new ChatMessageRemoved($group->values()->all()));
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+    }
+
+    private function tellSafely(User $user, string $text): void
+    {
+        if ($user->is_bot) {
+            return;
+        }
+        try {
+            $this->notify($user, $text);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 
     public function prune(): int
