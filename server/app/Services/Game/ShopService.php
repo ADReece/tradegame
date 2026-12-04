@@ -5,6 +5,7 @@ namespace App\Services\Game;
 use App\Game\GameException;
 use App\Models\Character;
 use App\Models\GoldOrder;
+use App\Models\InventoryItem;
 use App\Models\Item;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -154,7 +155,7 @@ class ShopService
 
         return $this->characters->locked($c, function (Character $c) use ($item, $qty, $each, $plus, $petLevel, $petXp, $suffix) {
             if ($petLevel === null && $petXp === null) {
-                $copy = \App\Models\InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)
+                $copy = InventoryItem::where('character_id', $c->id)->where('item_id', $item->id)
                     ->when($plus !== null, fn ($q) => $q->where('plus', $plus))
                     ->when($suffix !== null, fn ($q) => $q->where('suffix', $suffix))
                     ->whereRaw('quantity - bound_quantity >= ?', [$qty])
@@ -166,6 +167,33 @@ class ShopService
             $c->save();
 
             return ['item' => $item, 'quantity' => $qty, 'silver_earned' => $each * $qty];
+        });
+    }
+
+    /**
+     * Sell a list of copies (item_id, quantity, and optionally plus, pet_level,
+     * pet_xp, suffix) in one go. If any of them can't be sold, nothing is.
+     *
+     * @return array{quantity: int, silver_earned: int}
+     */
+    public function sellManyToMerchant(Character $c, array $copies): array
+    {
+        return $this->characters->locked($c, function (Character $c) use ($copies) {
+            $items = Item::findMany(array_column($copies, 'item_id'))->keyBy('id');
+            $opt = fn (array $r, string $k) => isset($r[$k]) ? (int) $r[$k] : null;
+            $sold = ['quantity' => 0, 'silver_earned' => 0];
+            foreach ($copies as $r) {
+                $item = $items[$r['item_id']] ?? throw new GameException('Unknown item.');
+                try {
+                    $s = $this->sellToMerchant($c, $item, (int) ($r['quantity'] ?? 1), $opt($r, 'plus'), $opt($r, 'pet_level'), $opt($r, 'pet_xp'), array_key_exists('suffix', $r) ? (string) $r['suffix'] : null);
+                } catch (GameException $e) {
+                    throw new GameException("{$item->name}: {$e->getMessage()}");
+                }
+                $sold['quantity'] += $s['quantity'];
+                $sold['silver_earned'] += $s['silver_earned'];
+            }
+
+            return $sold;
         });
     }
 

@@ -142,6 +142,22 @@ class ShopAndCratesTest extends TestCase
         $this->postJson('/api/v1/merchant/sell', ['item_id' => Item::idByKey('crate_hunter')])->assertOk()->assertJsonPath('sold.silver_earned', 100);
     }
 
+    public function test_selling_several_items_to_the_merchant_at_once(): void
+    {
+        $c = $this->player(['silver' => 0]);
+        $axe = $this->give($c, 'Iron Axe', 3); // 56 each
+        $potion = $this->give($c, 'potion_hp', 2); // 60 each
+        $this->actingAsPlayer($c)->postJson('/api/v1/merchant/sell-many', ['items' => [['item_id' => $axe->id, 'quantity' => 2], ['item_id' => $potion->id, 'quantity' => 2]]])
+            ->assertOk()->assertJsonPath('sold.quantity', 4)->assertJsonPath('sold.silver_earned', 232)->assertJsonPath('character.silver', 232);
+        $this->assertSame(1, $c->fresh()->quantityOf($axe->id));
+
+        // A key in the batch: nothing is sold.
+        $this->postJson('/api/v1/merchant/sell-many', ['items' => [['item_id' => $axe->id], ['item_id' => Item::idByKey('key_cache')]]])
+            ->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_ends_with($m, 'The merchant does not buy that.'));
+        $this->assertSame(1, $c->fresh()->quantityOf($axe->id));
+        $this->assertSame(232, $c->fresh()->silver);
+    }
+
     public function test_legendary_pulls_are_announced_in_chat_with_the_item_linked(): void
     {
         Event::fake([ChatMessagePosted::class]);

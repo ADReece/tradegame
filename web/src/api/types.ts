@@ -33,6 +33,8 @@ export interface Item {
   source: string
   /** Silver the merchant pays for one, or null if it won't buy it. */
   sell_value: number | null
+  /** Dust from salvaging one; null if it can't be salvaged. */
+  salvage_dust?: number | null
 }
 
 /** A reforged suffix on one copy of an item, with what it adds on that item. */

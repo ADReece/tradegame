@@ -2,10 +2,11 @@
 
 namespace App\Http\Resources;
 
+use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** @mixin \App\Models\Item */
+/** @mixin Item */
 class ItemResource extends JsonResource
 {
     public function toArray(Request $request): array
@@ -41,6 +42,8 @@ class ItemResource extends JsonResource
             'description' => $this->description,
             'crate_tier' => $this->crate_tier,
             'sell_value' => $this->sellValue(),
+            // Dust from salvaging one (null if it can't be salvaged).
+            'salvage_dust' => $this->slotEnum()->isSalvageable() ? (config('game.salvage_dust')[$this->rarity] ?? 1) : null,
             'source' => $this->source,
         ];
     }
