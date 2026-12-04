@@ -16,6 +16,7 @@ interface AdminData { players: Player[]; giftables: Giftable[]; limits: Record<s
 const flash = useFlash()
 const { busy, run } = useAction()
 const data = ref<AdminData | null>(null)
+const muted = ref<{ name: string; until: string; reason: string | null }[]>([])
 const player = ref('')
 const what = ref('gold')
 const amount = ref(100)
@@ -39,7 +40,7 @@ const describe = (r: LogRow) => r.action === 'give' ? `gave ${n(r.details?.amoun
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 async function load() {
-  data.value = await get<AdminData>('/admin')
+  ;[data.value, muted.value] = await Promise.all([get<AdminData>('/admin'), get<{ muted: typeof muted.value }>('/admin/chat').then((r) => r.muted)])
   if (!player.value && players.value.length) player.value = players.value[0].name
 }
 async function act(path: 'heal' | 'kill' | 'give') {
@@ -47,6 +48,13 @@ async function act(path: 'heal' | 'kill' | 'give') {
   if (path === 'kill' && !confirm(`Strike down ${player.value}? Their health drops to 0.`)) return
   const body = path === 'give' ? { player: player.value, what: what.value, amount: amount.value } : { player: player.value }
   const r = await run(() => post<ActionResult & { message: string }>(`/admin/${path}`, body))
+  if (r) {
+    flash.show('success', r.message)
+    await load()
+  }
+}
+async function unmute(name: string) {
+  const r = await run(() => post<{ message: string }>('/admin/chat/unmute', { player: name }))
   if (r) {
     flash.show('success', r.message)
     await load()
@@ -97,6 +105,14 @@ onMounted(load)
       <button class="btn" :disabled="busy || !player || amount < 1 || amount > limit" @click="act('give')"><Icon name="bag" /> Give to {{ player || '…' }}</button>
     </div>
     <p class="small muted">Up to {{ n(limit) }} at a time.</p>
+  </div>
+
+  <div v-if="data" class="card">
+    <h2>Muted in chat</h2>
+    <p v-if="!muted.length" class="muted small">Nobody is muted. Mute players from the ⋯ menu on their chat messages.</p>
+    <ul class="admin-log">
+      <li v-for="m in muted" :key="m.name"><b>{{ m.name }}</b> until {{ when(m.until) }}<span v-if="m.reason" class="muted"> · {{ m.reason }}</span> <button class="btn btn-sm" :disabled="busy" @click="unmute(m.name)">Unmute</button></li>
+    </ul>
   </div>
 
   <div v-if="data" class="card">
