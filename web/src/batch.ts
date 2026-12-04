@@ -2,6 +2,14 @@ import { computed, reactive, type Ref } from 'vue'
 import { copyFields, copyKey } from './format'
 import type { InventoryRow } from './api/types'
 
+/** The most stacks, and copies per stack, one batch request takes. */
+export const BATCH_MAX = 500
+export const BATCH_MAX_QTY = 999
+
+/** How many of a picked stack to act on: the number typed (0 leaves it out), else the whole stack. */
+export const batchQty = (typed: number | string | undefined, stack: number) =>
+  Math.max(0, Math.min(typeof typed === 'number' ? typed : stack, stack, BATCH_MAX_QTY))
+
 /**
  * Picking several bag rows for one batch action (sell, salvage). qty: how many
  * of a picked row to include; value: what one is worth.
@@ -25,5 +33,6 @@ export function useBatch(rows: Ref<InventoryRow[]>, qty: (r: InventoryRow) => nu
     for (const k of Object.keys(picked)) delete picked[k]
   }
   const payload = () => chosen.value.map(({ row, qty }) => ({ item_id: row.item.id, quantity: qty, ...copyFields(row.item) }))
-  return { isPicked, chosen, count, total, rarest, toggle, pick, clear, payload }
+  const tooMany = computed(() => chosen.value.length > BATCH_MAX)
+  return { isPicked, chosen, count, total, rarest, tooMany, toggle, pick, clear, payload }
 }

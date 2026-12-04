@@ -93,7 +93,7 @@ class InventoryController extends Controller
     }
 
     /** A list of copies for a batch action: item_id, quantity and which copy. */
-    public static function batchRules(int $max = 100): array
+    public static function batchRules(int $max = 500): array
     {
         $rules = ['items' => ['required', 'array', 'min:1', 'max:'.$max], 'items.*.item_id' => ['required', 'integer', 'exists:items,id'], 'items.*.quantity' => ['sometimes', 'integer', 'min:1', 'max:999']];
         foreach (self::copyRules() as $k => $r) {

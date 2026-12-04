@@ -5,7 +5,7 @@ import Icon from '../components/Icon.vue'
 import ItemTag from '../components/ItemTag.vue'
 import ItemCard from '../components/ItemCard.vue'
 import BatchBar from '../components/BatchBar.vue'
-import { useBatch } from '../batch'
+import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useSession } from '../stores/session'
@@ -41,7 +41,7 @@ watch(mode, (m) => {
 // Salvage: gear, pets and trinkets in your bags (worn gear is safe), picked and salvaged together.
 const salvageRows = ref<InventoryRow[]>([])
 const salvageQty = reactive<Record<string, number>>({})
-const salvageCount = (r: InventoryRow) => Math.min(salvageQty[copyKey(r.item)] || r.quantity, r.quantity)
+const salvageCount = (r: InventoryRow) => batchQty(salvageQty[copyKey(r.item)], r.quantity)
 const salvage = useBatch(salvageRows, salvageCount, (r) => r.item.salvage_dust ?? 0)
 async function loadSalvage() {
   salvageRows.value = (await get<{ items: InventoryRow[] }>('/inventory')).items.filter((r) => r.item.salvage_dust)
@@ -206,7 +206,7 @@ onMounted(async () => {
   </div>
   <p v-if="!salvageRows.length" class="card muted">Nothing in your bags can be salvaged.</p>
   <template v-else>
-    <BatchBar :rows="salvageRows" :count="salvage.count.value" :total="salvage.total.value" icon="dust" unit="dust" verb="Salvage" :busy="busy" @pick="pickSalvage" @clear="salvage.clear()" @go="salvagePicked" />
+    <BatchBar :rows="salvageRows" :count="salvage.count.value" :total="salvage.total.value" :too-many="salvage.tooMany.value" icon="dust" unit="dust" verb="Salvage" :busy="busy" @pick="pickSalvage" @clear="salvage.clear()" @go="salvagePicked" />
     <div class="grid">
       <ItemCard v-for="row in salvageRows" :key="copyKey(row.item)" :item="row.item" :quantity="row.quantity" :class="{ picked: salvage.isPicked(row) }">
         <label class="batch-check" title="Salvage together with the other picked items: the whole stack, or the number in the box"><input type="checkbox" :checked="salvage.isPicked(row)" @change="salvage.toggle(row)" /> Pick</label>

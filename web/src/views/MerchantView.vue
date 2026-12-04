@@ -3,7 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import Icon from '../components/Icon.vue'
 import ItemCard from '../components/ItemCard.vue'
 import BatchBar from '../components/BatchBar.vue'
-import { useBatch } from '../batch'
+import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
@@ -29,7 +29,7 @@ const bag = ref<InventoryRow[]>([])
 const sellable = computed(() => bag.value.filter((r) => r.item.sell_value && r.tradeable > 0).sort((a, b) => (b.item.sell_value ?? 0) - (a.item.sell_value ?? 0)))
 
 // Picked rows sell their whole stack, or the number in their quantity box.
-const sellCount = (row: InventoryRow) => Math.min(sellQty[copyKey(row.item)] || row.tradeable, row.tradeable)
+const sellCount = (row: InventoryRow) => batchQty(sellQty[copyKey(row.item)], row.tradeable)
 const batch = useBatch(sellable, sellCount, (r) => r.item.sell_value ?? 0)
 function pickRarity(rarity: number | null) {
   batch.pick((r) => r.item.use_action === 'Wear' && (rarity === null || r.item.rarity === rarity))
@@ -107,7 +107,7 @@ async function sell(row: InventoryRow) {
   <template v-else>
     <p class="muted">The merchant buys almost anything for silver, though other players usually pay more on the auction house. Cache Keys and bound starter items can't be sold.</p>
     <p v-if="!sellable.length" class="card muted">You have nothing the merchant will buy.</p>
-    <BatchBar v-else :rows="sellable" :count="batch.count.value" :total="batch.total.value" icon="silver" unit="silver" verb="Sell" :busy="busy" @pick="pickRarity" @clear="batch.clear()" @go="sellPicked" />
+    <BatchBar v-else :rows="sellable" :count="batch.count.value" :total="batch.total.value" :too-many="batch.tooMany.value" icon="silver" unit="silver" verb="Sell" :busy="busy" @pick="pickRarity" @clear="batch.clear()" @go="sellPicked" />
     <div class="grid">
       <ItemCard v-for="row in sellable" :key="copyKey(row.item)" :item="row.item" :quantity="row.tradeable" :class="{ picked: batch.isPicked(row) }">
         <label class="batch-check" title="Sell together with the other picked items: the whole stack, or the number in the box"><input type="checkbox" :checked="batch.isPicked(row)" @change="batch.toggle(row)" /> Pick</label>
