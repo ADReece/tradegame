@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Events\RaidAnnounced;
+use App\Events\RaidStruck;
 use App\Models\ChatMessage;
 use App\Models\Enemy;
 use App\Models\Item;
@@ -140,6 +141,9 @@ class RaidTest extends TestCase
 
     public function test_players_see_and_strike_only_their_own_tier(): void
     {
+        // Outside any scheduled raid slot, so listing raids doesn't spawn one.
+        CarbonImmutable::setTestNow('2026-12-02 03:00 UTC');
+        Carbon::setTestNow('2026-12-02 03:00 UTC');
         $low = $this->player(['level' => 10, 'last_seen_at' => now()]);
         $high = $this->player(['level' => 30, 'last_seen_at' => now()]);
         $raids = app(RaidService::class);
@@ -279,5 +283,21 @@ class RaidTest extends TestCase
         $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);
         $this->assertTrue($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_warlord'))->exists(), 'a low boss gives low-tier crates');
         $this->assertFalse($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_gilded'))->exists());
+    }
+
+    public function test_every_strike_lands_in_the_live_log_everyone_sees(): void
+    {
+        Event::fake([RaidStruck::class]);
+        $a = $this->player(['level' => 10, 'energy' => 100, 'last_seen_at' => now()], 'Ann');
+        $b = $this->player(['level' => 10, 'energy' => 100, 'last_seen_at' => now()], 'Bo');
+        $boss = app(RaidService::class)->world();
+        $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$boss->id}/strike")->assertOk();
+        $this->actingAsPlayer($b)->postJson("/api/v1/raids/{$boss->id}/strike")->assertOk();
+        Event::assertDispatchedTimes(RaidStruck::class, 2);
+
+        $feed = $this->actingAsPlayer($a)->getJson('/api/v1/raids')->assertOk()->json('world.feed');
+        $this->assertSame(['Bo', 'Ann'], array_column($feed, 'name'), 'newest first, everyone\'s strikes');
+        $this->assertSame($boss->enemy->name, $feed[0]['boss']);
+        $this->assertGreaterThan(0, $feed[0]['damage']);
     }
 }

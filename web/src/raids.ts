@@ -2,7 +2,7 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { get } from './api/client'
 import { realtime } from './realtime'
-import type { Item, Raid, RaidTier } from './api/types'
+import type { Item, Raid, RaidStrike, RaidTier } from './api/types'
 
 export interface RaidOverview {
   world: Raid | null
@@ -18,6 +18,9 @@ export interface RaidOverview {
   }
 }
 interface RaidUpdate { raidId: number; hp: number; maxHp: number; status: string; participants: number; stage?: number }
+interface RaidStruck { raidId: number; entry: RaidStrike }
+/** Strikes kept in each raid's live log. */
+const FEED = 30
 
 export function useRaids() {
   const data = ref<RaidOverview | null>(null)
@@ -36,18 +39,25 @@ export function useRaids() {
     // A boss fell (the next one stepped up), escaped or appeared: fetch the new picture.
     if (moved || e.status !== 'active' || ![data.value?.world?.id, ...(data.value?.events ?? []).map((r) => r.id)].includes(e.raidId)) load()
   }
+  // Someone struck: their line goes to the top of that raid's live log.
+  function struck(e: RaidStruck) {
+    for (const r of [data.value?.world, ...(data.value?.events ?? [])]) {
+      if (!r || r.id !== e.raidId || r.feed.some((s) => s.id === e.entry.id)) continue
+      r.feed = [e.entry, ...r.feed].slice(0, FEED)
+    }
+  }
   onMounted(() => {
     load()
     ticker = window.setInterval(() => (now.value = Date.now()), 1000)
     const echo = realtime()
-    if (echo) echo.channel('raids').listen('.raid.updated', patch)
+    if (echo) echo.channel('raids').listen('.raid.updated', patch).listen('.raid.struck', struck)
     else poller = window.setInterval(load, 10000) // no websockets: refresh boss health every 10s
   })
   onUnmounted(() => {
     clearInterval(ticker)
     clearInterval(poller)
     // Stop only our listener: the menu listens on the same channel for its boss icons.
-    realtime()?.channel('raids').stopListening('.raid.updated', patch)
+    realtime()?.channel('raids').stopListening('.raid.updated', patch).stopListening('.raid.struck', struck)
   })
 
   return { data, now, load }

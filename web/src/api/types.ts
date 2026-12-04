@@ -191,6 +191,21 @@ export interface Raid {
   my_silver: number
   my_xp: number
   leaderboard: { name: string; damage: number; hits: number; is_me: boolean }[]
+  /** The live log: everyone's latest strikes, newest first. */
+  feed: RaidStrike[]
+}
+
+export interface RaidStrike {
+  id: number
+  name: string | null
+  boss: string | null
+  damage: number
+  crits: number
+  taken: number
+  dodged: boolean
+  /** This strike brought the boss down. */
+  felled: boolean
+  at: string | null
 }
 
 export interface ChatMessage {
