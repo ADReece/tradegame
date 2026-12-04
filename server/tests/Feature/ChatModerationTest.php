@@ -100,4 +100,22 @@ class ChatModerationTest extends TestCase
         $this->admin('Other');
         $this->signIn($admin)->postJson('/api/v1/admin/chat/mute', ['player' => 'Other', 'minutes' => 60])->assertUnprocessable()->assertJsonPath('message', "Admins can't be muted.");
     }
+
+    public function test_admins_only_remove_world_messages_or_their_own_whispers_and_players_only_learn_of_theirs(): void
+    {
+        Event::fake([ChatMessagePosted::class, ChatMessageRemoved::class]);
+        $admin = $this->admin();
+        $a = $this->player([], 'Alice');
+        $b = $this->player([], 'Bob');
+        $c = $this->player([], 'Carol');
+        $private = ChatMessage::create(['sender_id' => $a->user_id, 'recipient_id' => $b->user_id, 'body' => 'secret']);
+        $mine = ChatMessage::create(['sender_id' => $a->user_id, 'recipient_id' => $admin->user_id, 'body' => 'to the boss']);
+
+        $this->signIn($admin)->deleteJson("/api/v1/admin/chat/{$private->id}")->assertUnprocessable();
+        $this->assertNull($private->fresh()->hidden_at);
+        $this->deleteJson("/api/v1/admin/chat/{$mine->id}")->assertOk();
+
+        $this->assertSame([$mine->id], $this->signIn($a)->getJson('/api/v1/chat')->json('removed'));
+        $this->assertSame([], $this->signIn($c)->getJson('/api/v1/chat')->json('removed'), 'other people\'s removed whispers stay private');
+    }
 }
