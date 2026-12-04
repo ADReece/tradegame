@@ -23,7 +23,13 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_bot' => 'boolean',
             'is_admin' => 'boolean',
+            'muted_until' => 'datetime',
         ];
+    }
+
+    public function isMuted(): bool
+    {
+        return $this->muted_until !== null && $this->muted_until->isFuture();
     }
 
     public function character(): HasOne

@@ -2,14 +2,17 @@
 
 namespace App\Services\Game;
 
-use App\Game\Mention;
+use App\Enums\Rarity;
 use App\Enums\Slot;
+use App\Enums\UseAction;
 use App\Game\Balance;
 use App\Game\GameException;
+use App\Game\Mention;
 use App\Models\Character;
 use App\Models\EquippedItem;
 use App\Models\InventoryItem;
 use App\Models\Item;
+use App\Models\ItemUpgrade;
 use App\Models\User;
 
 /**
@@ -43,7 +46,7 @@ class WorkshopService
             }
         }
         $bags = $c->inventory()->with('item')->get()
-            ->filter(fn (InventoryItem $r) => $r->item->useActionEnum() === \App\Enums\UseAction::Wear && $r->item->slotEnum()->isWearable())
+            ->filter(fn (InventoryItem $r) => $r->item->useActionEnum() === UseAction::Wear && $r->item->slotEnum()->isWearable())
             ->sortBy(fn (InventoryItem $r) => sprintf('%d-%02d-%s-%02d', 9 - $r->item->rarity, 99 - $r->plus, $r->item->name, 99 - $r->pet_level))
             ->map(fn (InventoryItem $r) => ['where' => 'bags', 'slot' => null, 'quantity' => (int) $r->quantity] + $this->option($r->item->copyFrom($r)))
             ->values()->all();
@@ -72,7 +75,7 @@ class WorkshopService
         $out = [];
         foreach (config('game.reforge.suffixes') as $key => $def) {
             $out[] = [
-                'key' => $key, 'name' => $def['name'], 'rarity' => $def['rarity'], 'rarity_name' => \App\Enums\Rarity::from($def['rarity'])->label(),
+                'key' => $key, 'name' => $def['name'], 'rarity' => $def['rarity'], 'rarity_name' => Rarity::from($def['rarity'])->label(),
                 'chance' => round(($odds[$def['rarity']] ?? 0) / max(1, $perRarity[$def['rarity']] ?? 1), 2),
                 // Flat stats scale with the item's level, so only which ones.
                 'stats' => array_keys($def['stats'] ?? []),
@@ -160,7 +163,7 @@ class WorkshopService
             }
             $cost = $this->cost($from + 1, $item->rarity);
             if ($c->gold < $cost) {
-                throw new GameException("Upgrading to +".($from + 1)." costs $cost gold. You have {$c->gold}.");
+                throw new GameException('Upgrading to +'.($from + 1)." costs $cost gold. You have {$c->gold}.");
             }
             $c->gold -= $cost;
 
@@ -190,14 +193,34 @@ class WorkshopService
             return ['outcome' => $outcome, 'from' => $from, 'to' => $to, 'gold' => $cost, 'item' => $item->withPlus($to)];
         });
 
-        if ($r['to'] > $r['from'] && $r['to'] >= config('game.workshop.announce_from')) {
-            $user = User::find($character->user_id);
-            // Linked as the upgraded copy, so the tooltip shows its +N stats.
-            [$who, $what] = [Mention::player($user), Mention::item($r['item'])];
-            $this->chat->system(($r['outcome'] === 'great' ? '💥' : '🔨')." {$who} upgraded their {$what}".($r['outcome'] === 'great' ? ' in one dramatic strike!' : '!'), links: [$who, $what]);
-        }
+        $this->announceMilestone($character, $r);
 
         return $r;
+    }
+
+    /**
+     * Records the gold spent on this upgrade attempt. When the item first reaches a level in
+     * workshop.announce_at (e.g. +10, then +15) it is announced in world chat, with the gold
+     * the player has spent upgrading that item so far. Failed attempts count towards the total.
+     */
+    private function announceMilestone(Character $character, array &$r): void
+    {
+        $item = $r['item'];
+        $row = ItemUpgrade::firstOrCreate(['character_id' => $character->id, 'item_id' => $item->id]);
+        $row->increment('gold_spent', $r['gold']);
+        $r['gold_spent'] = $row->gold_spent;
+
+        $milestone = collect(config('game.workshop.announce_at'))->filter(fn ($at) => $r['to'] >= $at && $at > $row->announced_plus)->max();
+        if ($milestone === null || $r['to'] <= $r['from']) {
+            return;
+        }
+        $row->update(['announced_plus' => $milestone]);
+
+        $user = User::find($character->user_id);
+        // Linked as the upgraded copy, so the tooltip shows its +N stats.
+        [$who, $what] = [Mention::player($user), Mention::item($item)];
+        $gold = number_format($row->gold_spent);
+        $this->chat->system(($r['outcome'] === 'great' ? '💥' : '🔨')." {$who} upgraded their {$what}".($r['outcome'] === 'great' ? ' in one dramatic strike' : '')."! {$gold} gold spent upgrading it so far.", links: [$who, $what]);
     }
 
     /** Whether the bag stack of $item's copy at +$plus holds bound copies (using one takes a bound copy first). */

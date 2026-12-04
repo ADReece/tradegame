@@ -16,7 +16,12 @@ class ChatController extends Controller
     {
         $data = $request->validate(['after' => ['nullable', 'integer', 'min:0'], 'only' => ['nullable', 'in:whispers']]);
 
-        return response()->json(['messages' => ChatMessageResource::collection($this->chat->visibleTo($request->user(), (int) ($data['after'] ?? 0), $data['only'] ?? null))]);
+        return response()->json([
+            'messages' => ChatMessageResource::collection($this->chat->visibleTo($request->user(), (int) ($data['after'] ?? 0), $data['only'] ?? null)),
+            // Messages moderators removed recently, so clients can drop ones they already show.
+            'removed' => $this->chat->removedRecently(),
+            'muted_until' => $request->user()->isMuted() ? $request->user()->muted_until->toIso8601String() : null,
+        ]);
     }
 
     /** Send a message. "/w name text" or the `to` field whispers; "/r text" replies. */
