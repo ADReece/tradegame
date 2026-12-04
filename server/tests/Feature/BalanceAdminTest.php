@@ -32,6 +32,9 @@ class BalanceAdminTest extends TestCase
         $this->putJson('/api/v1/admin/balance/draft', ['values' => ['potion_drop_pct' => 500]])->assertUnprocessable()->assertJsonValidationErrors('potion_drop_pct');
         $this->putJson('/api/v1/admin/balance/draft', ['values' => ['nope' => 1]])->assertUnprocessable();
         $this->putJson('/api/v1/admin/balance/draft', ['values' => ['loot_chance' => [1 => 0.5]]])->assertUnprocessable();
+        $this->putJson('/api/v1/admin/balance/draft', ['values' => ['hunt_combat.variance' => [130, 70]]])->assertUnprocessable()->assertJsonValidationErrors('hunt_combat.variance');
+        $this->putJson('/api/v1/admin/balance/draft', ['values' => ['reforge.odds' => array_map(fn () => 0, config('game.reforge.odds'))]])->assertUnprocessable()->assertJsonValidationErrors('reforge.odds');
+        $this->putJson('/api/v1/admin/balance/draft', ['values' => ['pity_threshold' => 1]])->assertUnprocessable();
 
         $loot = config('game.loot_chance');
         $loot[5] = 0.9;

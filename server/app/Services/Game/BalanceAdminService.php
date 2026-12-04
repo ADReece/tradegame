@@ -45,11 +45,7 @@ class BalanceAdminService
 
     public function saveDraft(User $admin, array $values): BalanceVersion
     {
-        $overrides = BalanceSettings::clean($values);
-        $draft = $this->draft() ?? new BalanceVersion(['status' => BalanceVersion::DRAFT]);
-        $draft->fill(['overrides' => $overrides, 'created_by' => $admin->id])->save();
-
-        return $draft;
+        return $this->writeDraft($admin, BalanceSettings::clean($values));
     }
 
     public function discardDraft(): void
@@ -60,9 +56,13 @@ class BalanceAdminService
     /** Publishes the draft as the new live version. */
     public function publish(User $admin, ?string $note): BalanceVersion
     {
-        $draft = $this->draft() ?? abort(422, 'There is no draft to publish.');
         $before = BalanceSettings::live()['overrides'];
-        $draft->update(['status' => BalanceVersion::PUBLISHED, 'note' => $note, 'created_by' => $admin->id, 'published_at' => now()]);
+        $draft = DB::transaction(function () use ($admin, $note) {
+            $draft = BalanceVersion::where('status', BalanceVersion::DRAFT)->lockForUpdate()->first() ?? abort(422, 'There is no draft to publish.');
+            $draft->update(['status' => BalanceVersion::PUBLISHED, 'note' => $note, 'created_by' => $admin->id, 'published_at' => now()]);
+
+            return $draft;
+        });
         BalanceSettings::forget();
         BalanceSettings::boot();
         AdminAction::create(['admin_id' => $admin->id, 'target_id' => null, 'action' => 'balance_publish', 'details' => [
@@ -75,10 +75,18 @@ class BalanceAdminService
     /** Starts a draft from an earlier version (publish it to revert). */
     public function restore(User $admin, BalanceVersion $version): BalanceVersion
     {
-        $draft = $this->draft() ?? new BalanceVersion(['status' => BalanceVersion::DRAFT]);
-        $draft->fill(['overrides' => $version->overrides, 'created_by' => $admin->id])->save();
+        return $this->writeDraft($admin, $version->overrides);
+    }
 
-        return $draft;
+    /** Locks the draft row, so a publish at the same moment can't have its version overwritten. */
+    private function writeDraft(User $admin, array $overrides): BalanceVersion
+    {
+        return DB::transaction(function () use ($admin, $overrides) {
+            $draft = BalanceVersion::where('status', BalanceVersion::DRAFT)->lockForUpdate()->first() ?? new BalanceVersion(['status' => BalanceVersion::DRAFT]);
+            $draft->fill(['overrides' => $overrides, 'created_by' => $admin->id])->save();
+
+            return $draft;
+        });
     }
 
     /** Paths whose values differ between two sets of overrides. */

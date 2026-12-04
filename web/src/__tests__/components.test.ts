@@ -5,6 +5,8 @@ import StatBar from '../components/StatBar.vue'
 import BattleLog from '../components/BattleLog.vue'
 import ItemTag from '../components/ItemTag.vue'
 import type { Item } from '../api/types'
+import { useSession } from '../stores/session'
+import { comparing, statChanges, toggleCompare } from '../compare'
 
 const sword: Item = { id: 1, key: 'iron_sword', plus: 0, suffix: null, display_name: '<b>Iron</b> Sword', reforgeable: true, name: '<b>Iron</b> Sword', rarity: 1, rarity_name: 'Common', slot: 1, slot_name: 'Weapon', level_req: 5, requirement: 'atk', atk: 6, def: 1, hp: 4, use_action: 'Wear', effects: {}, effect_lines: [], description: null, crate_tier: null, source: 'drop', sell_value: 23 }
 
@@ -34,5 +36,26 @@ describe('components', () => {
     expect(w.find('.tip-sfx').classes()).not.toContain('r3')
     expect(w.find('.tip-sfx').text()).toContain('Rare suffix: of the Bear')
     expect(w.find('.tip-sfx').text()).toContain('+3 HP')
+  })
+  it('ItemTag shows base stats beside the upgrade bonus', () => {
+    setActivePinia(createPinia())
+    const w = mount(ItemTag, { props: { item: { ...sword, plus: 3, atk: 9, base: { atk: 6, def: 1, hp: 4 }, def: 2, hp: 6 } } })
+    expect(w.find('.tip-stats').text()).toContain('+9 Atk (6 base + 3 from +3)')
+    expect(w.find('.tip-stats').text()).toContain('+6 HP (4 base + 2 from +3)')
+  })
+  it('ItemTag compares with the gear worn in its slot when toggled', async () => {
+    setActivePinia(createPinia())
+    const session = useSession()
+    const worn = { ...sword, id: 2, name: 'Old Club', display_name: 'Old Club', atk: 4, def: 3, hp: 4 }
+    session.character = { level: 10, base: { atk: 10, def: 10 }, gear: { weapon: worn, shield: null, armour: null, pet: null, trinket: null, trinket2: null } } as never
+    const w = mount(ItemTag, { props: { item: sword } })
+    expect(w.find('.tip-diff').exists()).toBe(false)
+    if (!comparing.value) await w.find('.tip-compare-toggle').trigger('click')
+    expect(w.find('.tip-compare-vs').text()).toContain('Old Club')
+    expect(w.findAll('.tip-diff').map((d) => d.text())).toEqual(['▲ +2 Atk', '▼ -2 Def', '= HP'])
+    toggleCompare()
+  })
+  it('statChanges against an empty slot is all gain', () => {
+    expect(statChanges({ atk: 5, def: 0, hp: 2 }, null)).toEqual([{ stat: 'atk', diff: 5 }, { stat: 'hp', diff: 2 }])
   })
 })

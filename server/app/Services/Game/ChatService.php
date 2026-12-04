@@ -139,14 +139,19 @@ class ChatService
     }
 
     /** Ids of messages removed by moderators recently, so polling clients can drop them. */
-    public function removedRecently(): array
+    public function removedRecently(User $user): array
     {
-        return ChatMessage::where('hidden_at', '>', now()->subMinutes(config('game.chat.removed_window')))->pluck('id')->all();
+        return ChatMessage::where('hidden_at', '>', now()->subMinutes(config('game.chat.removed_window')))
+            ->where(fn ($w) => $w->whereNull('recipient_id')->orWhere('recipient_id', $user->id)->orWhere('sender_id', $user->id))
+            ->pluck('id')->all();
     }
 
     /** Removes a message for everyone. */
     public function remove(User $admin, ChatMessage $message): void
     {
+        if ($message->recipient_id !== null && ! in_array($admin->id, [$message->recipient_id, $message->sender_id], true)) {
+            throw new GameException('Only world messages and your own whispers can be removed.');
+        }
         if ($message->hidden_at !== null) {
             return;
         }

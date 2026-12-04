@@ -36,6 +36,8 @@ class ItemResource extends JsonResource
             'atk' => $this->stat('atk'),
             'def' => $this->stat('def'),
             'hp' => $this->stat('hp'),
+            // Upgraded copies: the stats at +0 (with any suffix), before the workshop bonus.
+            'base' => $this->plus > 0 ? ['atk' => ($zero = $this->withPlus(0))->stat('atk'), 'def' => $zero->stat('def'), 'hp' => $zero->stat('hp')] : null,
             'use_action' => $this->useActionEnum()->name,
             'effects' => (object) array_merge($this->gearEffects(), $this->consumeEffects()),
             'effect_lines' => $this->effectLines(),

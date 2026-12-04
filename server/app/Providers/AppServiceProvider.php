@@ -30,7 +30,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         // Balance settings published from the admin panel; workers pick up new versions between jobs.
-        BalanceSettings::boot();
+        // Not while caching config, or the overrides would be baked in as file defaults.
+        if (! $this->app->runningConsoleCommand('config:cache', 'optimize')) {
+            BalanceSettings::boot();
+        }
         Queue::looping(fn () => BalanceSettings::boot());
 
         Event::listen(function (SocialiteWasCalled $event) {

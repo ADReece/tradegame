@@ -184,6 +184,15 @@ label { display: block; font-size: .85em; color: var(--muted); margin-bottom: 4p
 .tip-desc { color: var(--muted); font-style: italic; margin-top: 4px; }
 .tip-req { margin-top: 6px; font-size: .78rem; }
 .tip-req.ok { color: var(--ok); } .tip-req.bad { color: var(--danger); }
+.tip-base { color: var(--muted); font-size: .76rem; }
+.tip-compare { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); font-size: .8rem; }
+.tip-compare-toggle { background: none; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--text); font: inherit; cursor: pointer; }
+.tip-compare-toggle[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.tip-compare-hint { color: var(--muted); font-size: .74rem; }
+.tip-compare-row { margin-top: 4px; }
+.tip-compare-vs { color: var(--muted); }
+.tip-diff { display: inline-block; margin-right: 8px; font-variant-numeric: tabular-nums; }
+.tip-diff.up { color: var(--ok); } .tip-diff.down { color: var(--danger); } .tip-diff.same { color: var(--muted); }
 
 /* Art plates and sigils ------------------------------------------------ */
 .art {

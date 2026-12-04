@@ -17,14 +17,14 @@ final class BalanceSchema
         return [
             ['key' => 'rarity', 'label' => 'Rarity and levels', 'fields' => [
                 self::map('rarity_min_level', 'Lowest item level per rarity', 'No item of this rarity exists below this level.', 1, 200),
-                self::list('gear_tier_levels', 'Gear tier levels', 'The level each gear tier starts at. Hunt creatures are sized to these.', 1, 200),
+                self::list('gear_tier_levels', 'Gear tier levels', 'The level each gear tier starts at. Hunt creatures are sized to these.', 1, 200) + ['ascending' => true],
                 self::num('level_cap', 'Level cap', 'Highest character level.', 1, 500),
                 self::num('leveling.level_mult', 'Experience curve multiplier', 'Scales the experience needed per level.', 0.1, 20),
             ]],
             ['key' => 'loot', 'label' => 'Hunt drops and chances', 'fields' => [
                 self::map('hunt_rarity_roll', 'Creature rarity roll (per mille)', 'Chance in 1,000 that the rarest creature allowed in a hunt is this rarity. The rest are Common.', 0, 1000),
                 self::map('loot_chance', 'Gear drop chance (0–1)', 'Chance a won fight drops gear, by creature rarity. The loot_pct effect is added.', 0, 1),
-                self::map('drop_weights', 'Dropped item rarity weights', 'Relative odds of each rarity for a dropped item, never above the creature’s own.', 0, 1000000),
+                self::map('drop_weights', 'Dropped item rarity weights', 'Relative odds of each rarity for a dropped item, never above the creature’s own.', 0, 1000000) + ['positive_total' => true],
                 self::map('crate_chance', 'Crate drop chance (0–1)', 'Chance a won fight drops a crate, by creature rarity (times 1 + crate_pct%).', 0, 1),
                 self::num('potion_drop_pct', 'Potion drop chance (%)', 'Chance of a potion after a won fight.', 0, 100),
                 self::map('gold_drops', 'Gold drop chance (%)', 'Gold amount → chance (%) per won fight. Largest amount checked first.', 0, 100),
@@ -42,7 +42,7 @@ final class BalanceSchema
                 self::map('hunt_rarity_mult', 'Hunt creature stats by rarity', 'Multiplies creature stats by its rarity.', 0.1, 50),
                 self::map('enemy_rarity_mult', 'Rewards and raid boss stats by rarity', 'Multiplies experience, silver and raid boss stats.', 0.1, 50),
                 self::map('hunt_combat', 'Hunt damage formula', 'Armour and level-gap terms of hunt damage.', 0, 1000),
-                self::list('hunt_combat.variance', 'Hunt damage variance (%)', 'Lowest and highest share of attack a blow deals.', 0, 1000),
+                self::list('hunt_combat.variance', 'Hunt damage variance (%)', 'Lowest and highest share of attack a blow deals.', 0, 1000) + ['ascending' => true],
                 self::num('max_rounds', 'Rounds before a draw', 'Hunt fights end in a draw after this many rounds.', 1, 1000),
                 self::num('hunt.min_win_pct', 'Lowest hunt win chance (%)', 'Weaker creatures are picked if your chance falls below this.', 0, 100),
             ]],
@@ -51,7 +51,7 @@ final class BalanceSchema
                 self::map('crate_tiers.2.odds', 'Tier 2 odds (%)', 'Uncommon to Mythic.', 0, 100),
                 self::map('crate_tiers.3.odds', 'Tier 3 odds (%)', 'Uncommon to Mythic.', 0, 100),
                 self::map('crate_tiers.4.odds', 'Tier 4 odds (%)', 'Uncommon to Mythic.', 0, 100),
-                self::num('pity_threshold', 'Pity threshold', 'Guaranteed Legendary+ after this many openings without one.', 1, 1000),
+                self::num('pity_threshold', 'Pity threshold', 'Guaranteed Legendary+ after this many openings without one.', 2, 1000),
                 self::num('pity_mythic_pct', 'Pity Mythic chance (%)', 'Chance a pity prize is Mythic rather than Legendary.', 0, 100),
             ]],
             ['key' => 'workshop', 'label' => 'Workshop and reforge', 'fields' => [
@@ -62,7 +62,7 @@ final class BalanceSchema
                 self::num('workshop.drop_from', 'Failure drops a level from', 'Failing from this level or higher loses a level.', 1, 100),
                 self::num('workshop.stat_pct', 'Stats per + (%)', 'Each + adds this share of base stats.', 0, 100),
                 self::num('workshop.effect_pct', 'Effects per + (%)', 'Each + adds this share to bonus effects.', 0, 100),
-                self::map('reforge.odds', 'Suffix rarity odds (%)', 'Chance a reforge rolls a suffix of each rarity.', 0, 100),
+                self::map('reforge.odds', 'Suffix rarity odds (%)', 'Chance a reforge rolls a suffix of each rarity.', 0, 100) + ['positive_total' => true],
                 self::map('reforge.gold', 'Reforge gold by item rarity', 'Fixed gold per reforge.', 0, 10000),
                 self::map('reforge.stat_power', 'Suffix stat power by rarity', 'Flat suffix stats per item level.', 0, 10),
                 self::map('salvage_dust', 'Salvage dust by rarity', 'Dust per salvaged item.', 0, 100000),

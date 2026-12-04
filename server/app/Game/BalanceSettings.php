@@ -158,6 +158,20 @@ final class BalanceSettings
                 }
             }
             $value = array_map(fn ($v) => $v + 0, $value);
+            if (! empty($f['positive_total']) && array_sum($value) <= 0) {
+                $errors[$path] = "{$f['label']}: at least one entry must be above 0.";
+
+                continue;
+            }
+            if (! empty($f['ascending'])) {
+                $sorted = $value;
+                sort($sorted);
+                if ($sorted !== array_values($value)) {
+                    $errors[$path] = "{$f['label']}: each entry must be at least the one before it.";
+
+                    continue;
+                }
+            }
             if ($f['type'] === 'list') {
                 if ($value != $d) {
                     $out[$path] = $value;
