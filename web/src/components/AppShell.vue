@@ -54,9 +54,14 @@ async function checkRaids() {
   } catch { /* the badges are a nicety */ }
 }
 let timer: number | undefined
+// Sticky bars inside pages sit below the top bar, whose height changes when it wraps on phones.
+const topbar = ref<HTMLElement | null>(null)
+const topbarSize = new ResizeObserver(([e]) =>
+  document.documentElement.style.setProperty('--topbar-h', `${(e.target as HTMLElement).offsetHeight}px`))
 // The menu can mount before the session has loaded: check the badges as soon as you're signed in.
 watch(() => session.signedIn, (yes) => yes && checkRaids())
 onMounted(() => {
+  if (topbar.value) topbarSize.observe(topbar.value)
   checkRaids()
   timer = window.setInterval(checkRaids, 60000)
   realtime()?.channel('raids').listen('.raid.updated', checkRaids)
@@ -85,7 +90,10 @@ onMounted(() => {
   // Regeneration happens server-side every minute; refresh the bars to match.
   window.setInterval(() => session.signedIn && !document.hidden && session.refresh().catch(() => {}), 60000)
 })
-onUnmounted(() => clearInterval(timer))
+onUnmounted(() => {
+  clearInterval(timer)
+  topbarSize.disconnect()
+})
 
 async function logout() {
   await session.logout()
@@ -95,7 +103,7 @@ async function logout() {
 
 <template>
   <div :class="['app', { 'with-nav': session.signedIn, 'nav-open': navOpen }]">
-    <header class="topbar">
+    <header ref="topbar" class="topbar">
       <RouterLink class="brand" to="/">trade<span>Game</span></RouterLink>
       <div v-if="session.character" class="me">
         <RouterLink class="me-name" to="/character"><Sigil :name="session.character.name" /> <span>{{ session.character.name }}</span> <span class="lvl">Lv {{ session.character.level }}</span></RouterLink>
