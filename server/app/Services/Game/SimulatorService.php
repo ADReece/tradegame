@@ -326,6 +326,11 @@ class SimulatorService
         $from = self::int($p, 'from', 0, 0, $max - 1);
         $target = self::int($p, 'target', 10, $from + 1, $max);
         $ws = app(WorkshopService::class);
+        foreach (range($from + 1, $target) as $l) {
+            if ((int) config("game.workshop.success.$l", 0) <= 0) {
+                throw ValidationException::withMessages(['target' => "+$l has a 0% success chance, so +$target can never be reached."]);
+            }
+        }
         $golds = $tries = $drops = [];
         for ($i = 0; $i < $runs; $i++) {
             $plus = $from;
@@ -374,6 +379,17 @@ class SimulatorService
         $have = array_unique(array_column(config('game.reforge.suffixes'), 'rarity'));
         $cost = (int) (config('game.reforge.gold')[$rarity] ?? 0);
         $total = (int) round(array_sum($odds) * 10);
+        // A rolled rarity with no suffixes falls to the next one down that has some.
+        $lands = function (int $r) use ($have) {
+            while ($r > 1 && ! in_array($r, $have)) {
+                $r--;
+            }
+
+            return $r;
+        };
+        if (! collect($odds)->contains(fn ($w, $k) => round($w * 10) > 0 && $lands((int) $k) >= $want)) {
+            throw ValidationException::withMessages(['min_suffix' => 'No suffix of that rarity or better can be rolled with these odds.']);
+        }
         $counts = [];
         $tries = [];
         $rolls = 0;
@@ -390,9 +406,7 @@ class SimulatorService
                         break;
                     }
                 }
-                while ($r > 1 && ! in_array($r, $have)) {
-                    $r--;
-                }
+                $r = $lands((int) $r);
                 $counts[$r] = ($counts[$r] ?? 0) + 1;
             } while ($r < $want && $n < 100000);
             $rolls += $n;
