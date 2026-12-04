@@ -10,11 +10,12 @@ import type { Item, LogEvent } from '../api/types'
  * in their rarity's colour, the best one setting the tone. Give it the items
  * directly, or the log and the items it mentions.
  */
-const props = defineProps<{ items?: Item[]; log?: LogEvent[]; from?: string }>()
+// counts: how many of each item id dropped, when given items directly.
+const props = defineProps<{ items?: Item[]; counts?: Record<string, number>; log?: LogEvent[]; from?: string }>()
 
 const LOOT = new Set(['loot', 'crate', 'jackpot'])
 const drops = computed<{ item: Item; qty: number }[]>(() => {
-  if (!props.log) return (props.items ?? []).map((item) => ({ item, qty: 1 }))
+  if (!props.log) return (props.items ?? []).map((item) => ({ item, qty: props.counts?.[item.id] ?? 1 })).sort((a, b) => b.item.rarity - a.item.rarity)
   const byId = new Map((props.items ?? []).map((i) => [i.id, i]))
   const seen = new Map<number, { item: Item; qty: number }>()
   for (const e of props.log) {

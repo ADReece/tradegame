@@ -21,7 +21,7 @@ import type { ActionResult, Encounter, EncounterStrike, EncounterSummary, Enemy,
 
 interface HuntResult extends ActionResult { outcome: 'win' | 'loss' | 'draw'; enemy: Enemy; rounds: number; rewards: { silver: number; xp: number; gold?: number; items: Record<string, number> }; feed: EncounterStrike[]; encounter: Encounter | null }
 /** A fight of yours someone else finished, and what you got from it (null rewards: you didn't do enough to share). */
-interface Ended { id: number; enemy: Enemy; by: string | null; shared: boolean; rewards: { silver: number; xp: number; gold?: number; item_names?: string[]; loot?: Item[] } | null; feed?: EncounterStrike[] }
+interface Ended { id: number; enemy: Enemy; by: string | null; shared: boolean; rewards: { silver: number; xp: number; gold?: number; items?: Record<string, number>; item_names?: string[]; loot?: Item[] } | null; feed?: EncounterStrike[] }
 
 const session = useSession()
 const flash = useFlash()
@@ -240,7 +240,7 @@ onUnmounted(() => {
     </EnemyCard>
     <template v-if="allyWin.rewards">
       <p class="small">You fought it together and share the spoils: <Icon name="silver" /> {{ n(allyWin.rewards.silver) }} silver and <Icon name="xp" /> {{ n(allyWin.rewards.xp) }} experience<template v-if="allyWin.rewards.gold">, <Icon name="gold" /> {{ n(allyWin.rewards.gold) }} gold</template>.</p>
-      <LootReveal v-if="allyWin.rewards.loot?.length" :key="'ally-' + allyWin.id" :items="allyWin.rewards.loot" :from="allyWin.enemy.name" />
+      <LootReveal v-if="allyWin.rewards.loot?.length" :key="'ally-' + allyWin.id" :items="allyWin.rewards.loot" :counts="allyWin.rewards.items" :from="allyWin.enemy.name" />
       <p v-else-if="allyWin.rewards.item_names?.length" class="small">Loot: <b>{{ allyWin.rewards.item_names.join(', ') }}</b></p>
       <p v-else class="small muted">No loot this time.</p>
     </template>
