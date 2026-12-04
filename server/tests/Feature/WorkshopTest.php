@@ -162,11 +162,21 @@ class WorkshopTest extends TestCase
         $this->assertSame(11, $press(5)['to']);
         $this->assertCount(1, $announcements());
 
+        // Gear already past +10 before milestones were tracked isn't announced for +11.
         $this->weapon()->update(['plus' => 14]);
         $this->assertSame(15, $press(5)['to']);
         $this->assertCount(2, $announcements());
         $this->assertStringContainsString('+15', $announcements()->last());
         $this->assertStringContainsString(number_format($spent).' gold spent', $announcements()->last());
+    }
+
+    public function test_upgrades_that_cross_no_milestone_are_not_announced(): void
+    {
+        $c = $this->player(['gold' => 100000], 'smith');
+        $this->weapon()->update(['plus' => 10]);
+        $this->roll(5);
+        $this->actingAsPlayer($c)->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk()->assertJsonPath('upgrade.to', 11);
+        $this->assertFalse(ChatMessage::whereNull('recipient_id')->where('body', 'like', '%upgraded their%')->exists());
     }
 
     public function test_reaching_plus_ten_is_announced_with_the_item_linked(): void

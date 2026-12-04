@@ -210,7 +210,7 @@ class WorkshopService
         $row->increment('gold_spent', $r['gold']);
         $r['gold_spent'] = $row->gold_spent;
 
-        $milestone = collect(config('game.workshop.announce_at'))->filter(fn ($at) => $r['to'] >= $at && $at > $row->announced_plus)->max();
+        $milestone = collect(config('game.workshop.announce_at'))->filter(fn ($at) => $r['from'] < $at && $r['to'] >= $at && $at > $row->announced_plus)->max();
         if ($milestone === null || $r['to'] <= $r['from']) {
             return;
         }
