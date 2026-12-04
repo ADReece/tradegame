@@ -258,6 +258,31 @@ return [
        checked largest first (10 gold at 0.001%, else 1 gold at 0.01%). */
     'gold_drops' => [10 => 0.001, 1 => 0.01],
 
+    /* Hunt loot. hunt_rarity_roll: chance (per mille) that the rarest creature
+       allowed in a hunt is at least each rarity (checked rarest first; the rest
+       are Common). loot_chance: chance (0..1) a won fight drops gear, by the
+       creature's rarity (plus the loot_pct effect). drop_weights: relative odds
+       of each rarity for a dropped item, never above the creature's own.
+       crate_chance: chance (0..1) of a crate, by creature rarity (times 1 + crate_pct%).
+       potion_drop_pct: chance (%) of a potion after a win. */
+    'hunt_rarity_roll' => [6 => 5, 5 => 20, 4 => 60, 3 => 135, 2 => 260],
+    'loot_chance' => [1 => 0.20, 2 => 0.28, 3 => 0.38, 4 => 0.55, 5 => 0.80, 6 => 1.0],
+    'drop_weights' => [1 => 600, 2 => 260, 3 => 100, 4 => 32, 5 => 7, 6 => 1],
+    'crate_chance' => [1 => 0.03, 2 => 0.04, 3 => 0.06, 4 => 0.10, 5 => 0.25, 6 => 0.6],
+    'potion_drop_pct' => 12,
+
+    /* Seeded item stats (applied by "Recalculate items" in the admin panel or a
+       content reseed). item_rarity_mult scales gear and pet stats by rarity;
+       gear_stat_per_level is attack, defence and HP per item level for each slot
+       at Common; pet_stat_per_level the same for pets. */
+    'item_rarity_mult' => [1 => 1.0, 2 => 1.25, 3 => 1.55, 4 => 1.95, 5 => 2.2, 6 => 2.6],
+    'gear_stat_per_level' => [
+        'weapon' => ['atk' => 1.2, 'def' => 0.2, 'hp' => 0.8],
+        'shield' => ['atk' => 0.15, 'def' => 0.9, 'hp' => 1.5],
+        'armour' => ['atk' => 0.2, 'def' => 0.8, 'hp' => 3.0],
+    ],
+    'pet_stat_per_level' => ['atk' => 0.5, 'def' => 0.5, 'hp' => 1.5],
+
     /* The lowest item level each rarity exists at: no Epics below level 30,
        Legendaries and Mythics only in the upper end game. Gear, pets and
        trinkets below these are seeded a rarity lower, and drops, crates,
@@ -392,6 +417,8 @@ return [
 
     /* Crates: guaranteed Legendary+ after this many openings without one. */
     'pity_threshold' => 40,
+    /* Chance (%) that a pity prize is Mythic rather than Legendary. */
+    'pity_mythic_pct' => 15,
 
     /* Odds (%) for Uncommon..Mythic per crate tier. */
     'crate_tiers' => [

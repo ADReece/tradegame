@@ -10,6 +10,8 @@ const links = [
   ['/admin/economy', 'Economy'],
   ['/admin/levelling', 'Levelling'],
   ['/admin/bots', 'Bots'],
+  ['/admin/balance', 'Balance'],
+  ['/admin/simulator', 'Simulator'],
 ] as const
 </script>
 

@@ -30,7 +30,9 @@ class ContentSeeder extends Seeder
 
     public function run(): void
     {
-        $rarityMult = [1 => 1.0, 2 => 1.25, 3 => 1.55, 4 => 1.95, 5 => 2.2, 6 => 2.6];
+        $rarityMult = config('game.item_rarity_mult');
+        $perLevel = config('game.gear_stat_per_level');
+        $petPerLevel = config('game.pet_stat_per_level');
         $item = function (array $i) use ($rarityMult): void {
             $key = $i['key'] ?? self::KEYS[$i['name']] ?? null;
             // No rarity below its minimum level (config game.rarity_min_level): a gear, pet or trinket
@@ -88,14 +90,15 @@ class ContentSeeder extends Seeder
         // ===========================================================================
         // Gear: 13 tiers, generated from the balance curves
         // ===========================================================================
-        $gearStats = function (int $slot, int $level, int $rarity, float $atkTilt = 1, float $defTilt = 1, float $hpTilt = 1) use ($rarityMult): array {
+        $gearStats = function (int $slot, int $level, int $rarity, float $atkTilt = 1, float $defTilt = 1, float $hpTilt = 1) use ($rarityMult, $perLevel): array {
             $m = $rarityMult[$rarity];
             $L = max(1, $level);
-            [$a, $d, $h] = match ($slot) {
-                Slot::Weapon->value => [1.2, 0.2, 0.8],
-                Slot::Shield->value => [0.15, 0.9, 1.5],
-                default => [0.2, 0.8, 3.0],
-            };
+            $c = $perLevel[match ($slot) {
+                Slot::Weapon->value => 'weapon',
+                Slot::Shield->value => 'shield',
+                default => 'armour',
+            }];
+            [$a, $d, $h] = [$c['atk'], $c['def'], $c['hp']];
             return [
                 'atk' => (int)max(0, round($L * $a * $m * $atkTilt)),
                 'def' => (int)max(0, round($L * $d * $m * $defTilt)),
@@ -170,10 +173,10 @@ class ContentSeeder extends Seeder
         // ===========================================================================
         // Pets found in the wild (levelled, stats scale with level)
         // ===========================================================================
-        $petStats = function (int $level, int $rarity, float $mult = 1.0) use ($rarityMult): array {
+        $petStats = function (int $level, int $rarity, float $mult = 1.0) use ($rarityMult, $petPerLevel): array {
             $m = $rarityMult[$rarity] * $mult;
             $L = max(1, $level);
-            return ['atk' => (int)round($L * 0.5 * $m), 'def' => (int)round($L * 0.5 * $m), 'hp' => (int)round($L * 1.5 * $m)];
+            return ['atk' => (int)round($L * $petPerLevel['atk'] * $m), 'def' => (int)round($L * $petPerLevel['def'] * $m), 'hp' => (int)round($L * $petPerLevel['hp'] * $m)];
         };
         $wildPets = [
             // name, level, rarity, effects, description

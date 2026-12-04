@@ -762,3 +762,19 @@ button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
 @media (prefers-reduced-motion: reduce) { .loot-reveal, .loot-reveal::after, .loot-drop, .loot-burst i { animation: none !important; } .loot-burst { display: none; } }
 .loot-overlay { position: fixed; z-index: 60; left: 0; right: 0; top: 72px; margin: 0 auto; width: min(560px, calc(100vw - 24px)); cursor: pointer; }
 .loot-overlay .loot-reveal { margin: 0; box-shadow: 0 10px 40px rgba(0,0,0,.6), 0 0 24px color-mix(in srgb, var(--rc) 45%, transparent); }
+
+/* Admin balance editor and simulator */
+.balance-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.balance-note { flex: 1 1 200px; min-width: 160px; }
+.balance-field { display: grid; grid-template-columns: minmax(200px, 1fr) 2fr; gap: 12px; padding: 10px 8px; border-top: 1px solid var(--line); }
+.balance-field.changed { background: rgba(255, 159, 28, .08); border-left: 3px solid var(--accent); }
+.balance-label { display: flex; flex-direction: column; gap: 2px; }
+.balance-inputs { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.balance-entry { display: flex; flex-direction: column; gap: 2px; font-size: .85rem; }
+.balance-entry input { width: 96px; }
+.balance-entry.changed input { border-color: var(--accent); }
+.balance-field-actions { display: flex; gap: 10px; margin-left: auto; }
+@media (max-width: 700px) { .balance-field { grid-template-columns: 1fr; } }
+.sim-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
+.sim-form label { display: flex; flex-direction: column; gap: 4px; font-size: .88rem; color: var(--muted); }
+.sim-diff.up { color: var(--ok); } .sim-diff.down { color: var(--danger); }

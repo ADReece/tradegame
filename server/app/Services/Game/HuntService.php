@@ -753,7 +753,7 @@ class HuntService
                 }
             }
         }
-        if ($this->balance->percent(12)) {
+        if ($this->balance->percent((int) config('game.potion_drop_pct'))) {
             $key = $this->balance->percent(60) ? 'potion_hp' : 'potion_energy';
             if ($enemy->level >= 30 && $this->balance->percent(50)) {
                 $key .= '_greater';
