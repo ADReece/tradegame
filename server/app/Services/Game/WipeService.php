@@ -23,7 +23,7 @@ class WipeService
     public function wipe(?User $admin): array
     {
         $summary = ['characters' => Character::count(), 'highest_level' => (int) Character::max('level')];
-        DB::transaction(function () {
+        DB::transaction(function () use ($admin, $summary) {
             DB::table('raids')->delete();
             DB::table('characters')->update(['party_id' => null, 'encounter_id' => null]);
             DB::table('encounters')->delete();
