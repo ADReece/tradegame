@@ -38,9 +38,9 @@ function pickRarity(rarity: number | null) {
 async function sellPicked() {
   const yes = await askConfirm({
     title: 'Sell items?',
-    body: `Sell ${batch.count.value} items to the merchant for ${n(batch.total.value)} silver?`,
+    body: `Sell ${batch.count.value} item${batch.count.value === 1 ? '' : 's'} to the merchant for ${n(batch.total.value)} silver?`,
     warning: batch.rarest.value >= 4 ? 'This includes Epic or better items.' : undefined,
-    action: `Sell ${batch.count.value} items`,
+    action: `Sell ${batch.count.value} item${batch.count.value === 1 ? '' : 's'}`,
   })
   if (!yes) return
   const r = await run(() => post<ActionResult & { sold: { quantity: number; silver_earned: number } }>('/merchant/sell-many', { items: batch.payload() }))

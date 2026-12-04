@@ -53,9 +53,9 @@ function pickSalvage(rarity: number | null) {
 async function salvagePicked() {
   const yes = await askConfirm({
     title: 'Salvage items?',
-    body: `Salvage ${salvage.count.value} items into ${n(salvage.total.value)} dust? This cannot be undone.`,
+    body: `Salvage ${salvage.count.value} item${salvage.count.value === 1 ? '' : 's'} into ${n(salvage.total.value)} dust? This cannot be undone.`,
     warning: salvage.rarest.value >= 4 ? 'This includes Epic or better items.' : undefined,
-    action: `Salvage ${salvage.count.value} items`,
+    action: `Salvage ${salvage.count.value} item${salvage.count.value === 1 ? '' : 's'}`,
     danger: true,
   })
   if (!yes) return
