@@ -34,6 +34,8 @@ export const router = createRouter({
     { path: '/admin/economy', component: page('AdminEconomyView'), meta: { auth: true, admin: true } },
     { path: '/admin/levelling', component: page('AdminLevellingView'), meta: { auth: true, admin: true } },
     { path: '/admin/bots', component: page('AdminBotsView'), meta: { auth: true, admin: true } },
+    { path: '/admin/balance', component: page('AdminBalanceView'), meta: { auth: true, admin: true } },
+    { path: '/admin/simulator', component: page('AdminSimulatorView'), meta: { auth: true, admin: true } },
     { path: '/settings', component: page('SettingsView'), meta: { auth: true } },
     { path: '/:rest(.*)*', component: page('NotFoundView') },
   ],

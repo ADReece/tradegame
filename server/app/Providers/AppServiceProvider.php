@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Game\Balance;
+use App\Game\BalanceSettings;
 use App\Game\RandomRng;
 use App\Game\Rng;
 use Dedoc\Scramble\Scramble;
@@ -12,8 +13,10 @@ use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use SocialiteProviders\Discord\Provider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
 
 class AppServiceProvider extends ServiceProvider
@@ -26,8 +29,12 @@ class AppServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
+        // Balance settings published from the admin panel; workers pick up new versions between jobs.
+        BalanceSettings::boot();
+        Queue::looping(fn () => BalanceSettings::boot());
+
         Event::listen(function (SocialiteWasCalled $event) {
-            $event->extendSocialite('discord', \SocialiteProviders\Discord\Provider::class);
+            $event->extendSocialite('discord', Provider::class);
         });
 
         RateLimiter::for('auth', fn (Request $r) => Limit::perMinute(10)->by($r->ip()));

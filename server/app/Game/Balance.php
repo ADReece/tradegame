@@ -188,20 +188,20 @@ final class Balance
     public function rollHuntRarity(): int
     {
         $r = $this->rng->int(1, 1000);
+        $acc = 0;
+        foreach (config('game.hunt_rarity_roll') as $rarity => $perMille) {
+            $acc += $perMille;
+            if ($r <= $acc) {
+                return (int) $rarity;
+            }
+        }
 
-        return match (true) {
-            $r <= 5 => 6,
-            $r <= 25 => 5,
-            $r <= 85 => 4,
-            $r <= 220 => 3,
-            $r <= 480 => 2,
-            default => 1,
-        };
+        return 1;
     }
 
     public static function lootChance(int $rarity, int $lootPct): float
     {
-        $base = [1 => 0.20, 2 => 0.28, 3 => 0.38, 4 => 0.55, 5 => 0.80, 6 => 1.0][$rarity] ?? 0.2;
+        $base = (float) (config('game.loot_chance')[$rarity] ?? 0.2);
 
         return min(1.0, $base + $lootPct / 100);
     }
@@ -221,7 +221,8 @@ final class Balance
     /** Rarity of a dropped item, never above the enemy's own. */
     public function rollDropRarity(int $cap): int
     {
-        $weights = [1 => 600, 2 => 260, 3 => 100, 4 => 32, 5 => 7, 6 => 1];
+        $weights = config('game.drop_weights');
+        ksort($weights);
         $total = array_sum(array_filter($weights, fn ($r) => $r <= $cap, ARRAY_FILTER_USE_KEY));
         $roll = $this->rng->int(1, max(1, $total));
         foreach ($weights as $r => $w) {
@@ -239,7 +240,7 @@ final class Balance
 
     public static function crateChance(int $rarity, int $cratePct): float
     {
-        $base = [1 => 0.03, 2 => 0.04, 3 => 0.06, 4 => 0.10, 5 => 0.25, 6 => 0.6][$rarity] ?? 0.03;
+        $base = (float) (config('game.crate_chance')[$rarity] ?? 0.03);
 
         return min(1.0, $base * (1 + $cratePct / 100));
     }
@@ -322,7 +323,7 @@ final class Balance
     public function rollCrateRarity(int $tier, int $pity): int
     {
         if ($pity + 1 >= config('game.pity_threshold')) {
-            return $this->rng->int(1, 100) <= 15 ? 6 : 5;
+            return $this->rng->int(1, 100) <= (int) config('game.pity_mythic_pct') ? 6 : 5;
         }
         $odds = config("game.crate_tiers.$tier.odds");
         $roll = $this->rng->int(1, 10000) / 100;

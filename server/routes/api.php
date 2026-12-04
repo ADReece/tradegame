@@ -52,6 +52,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('raids/world', [V1\AdminInsightController::class, 'summonWorld'])->name('raids.world');
             Route::post('raids/event', [V1\AdminInsightController::class, 'startEvent'])->name('raids.event');
             Route::post('raids/{raid}/end', [V1\AdminInsightController::class, 'endRaid'])->whereNumber('raid')->name('raids.end');
+            Route::get('balance', [V1\AdminBalanceController::class, 'show'])->name('balance');
+            Route::put('balance/draft', [V1\AdminBalanceController::class, 'saveDraft'])->name('balance.draft');
+            Route::delete('balance/draft', [V1\AdminBalanceController::class, 'discardDraft'])->name('balance.draft.discard');
+            Route::post('balance/publish', [V1\AdminBalanceController::class, 'publish'])->name('balance.publish');
+            Route::post('balance/versions/{version}/restore', [V1\AdminBalanceController::class, 'restore'])->whereNumber('version')->name('balance.restore');
+            Route::get('balance/content-preview', [V1\AdminBalanceController::class, 'contentPreview'])->name('balance.content-preview');
+            Route::post('balance/recalculate', [V1\AdminBalanceController::class, 'recalculate'])->name('balance.recalculate');
+            Route::post('simulate', [V1\AdminBalanceController::class, 'simulate'])->name('simulate');
         });
         Route::get('pets', [V1\PetController::class, 'index'])->name('pets');
         Route::post('pets/missions', [V1\PetController::class, 'send'])->name('pets.send');
