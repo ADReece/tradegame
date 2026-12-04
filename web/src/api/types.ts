@@ -83,6 +83,8 @@ export interface Character {
   rating: number
   crate_pity: number
   pity_max: number
+  /** Pity only counts once Legendaries can drop for you. */
+  pity_active: boolean
   shield_until: string | null
   daily_available: boolean
   gear: Record<GearSlot, Item | null>

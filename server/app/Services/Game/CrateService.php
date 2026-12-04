@@ -102,12 +102,15 @@ class CrateService
             }
             $c->save();
 
-            // The reel lands on the best prize: filler weighted like the real odds.
+            // The reel lands on the best prize: filler weighted like the real
+            // odds, never showing a rarity the opener can't win yet.
             $best = collect($prizes)->sortByDesc('rarity')->first();
-            $all = $this->pool($tier);
+            $cap = Balance::maxRarityForLevel((int) $c->level);
+            $all = $this->pool($tier)->where('rarity', '<=', $cap)->values();
+            $all = $all->isEmpty() ? $this->pool($tier) : $all;
             $reel = [];
             for ($i = 0; $i < 60; $i++) {
-                $r = $this->balance->rollCrateRarity($tier, 0);
+                $r = Balance::capRarity($this->balance->rollCrateRarity($tier, 0), (int) $c->level);
                 $candidates = $all->where('rarity', $r);
                 $reel[] = $this->balance->rng()->pick(($candidates->isEmpty() ? $all : $candidates)->all());
             }

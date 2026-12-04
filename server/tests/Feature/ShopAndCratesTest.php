@@ -63,8 +63,10 @@ class ShopAndCratesTest extends TestCase
             $this->give($c, 'key_cache');
             $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
             $this->assertLessThanOrEqual(3, $res->json('item.rarity'));
+            $this->assertLessThanOrEqual(3, max(array_column($res->json('reel'), 'rarity')), 'no unwinnable Epics spinning past');
             $this->assertSame(config('game.pity_threshold') - 1, $res->json('pity'));
         }
+        $this->getJson('/api/v1/character')->assertOk()->assertJsonPath('character.pity_active', false);
     }
 
     public function test_crate_preview_folds_odds_above_the_players_rarity_cap(): void
