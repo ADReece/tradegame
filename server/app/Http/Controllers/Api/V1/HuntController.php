@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\EnemyResource;
+use App\Models\Character;
 use App\Services\Game\HuntService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -51,6 +52,8 @@ class HuntController extends Controller
             'enemy' => new EnemyResource($r['enemy']),
             'rounds' => $r['rounds'],
             'rewards' => $r['rewards'],
+            // The fight's live log: everyone's bouts, newest first.
+            'feed' => $r['feed'],
             // Still standing (wounded) after a loss or escape; null once it falls.
             'encounter' => $this->encounter($r['encounter']),
         ], $r['log']);
@@ -84,7 +87,7 @@ class HuntController extends Controller
         return $this->result($request, ['fled' => new EnemyResource($enemy)]);
     }
 
-    private function ended(\App\Models\Character $c): ?array
+    private function ended(Character $c): ?array
     {
         $e = $this->hunts->endedFor($c);
 

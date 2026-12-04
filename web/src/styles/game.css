@@ -741,3 +741,24 @@ button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
   .ah-order [data-k]::before { content: attr(data-k); display: block; font-size: .68rem; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
   .ah-order .num { text-align: left; }
 }
+
+/* Loot drops: a burst, then each item pops in glowing in its rarity's colour. */
+.loot-reveal { position: relative; overflow: hidden; margin: 12px 0; padding: 14px 16px; border: 1px solid var(--rc); border-radius: 12px; background: radial-gradient(ellipse at 50% 0%, color-mix(in srgb, var(--rc) 22%, transparent), transparent 70%), #0b0d12; box-shadow: 0 0 18px color-mix(in srgb, var(--rc) 35%, transparent); animation: loot-in .45s cubic-bezier(.2, 1.6, .4, 1) backwards; }
+.loot-reveal.loot-epic { animation: loot-in .45s cubic-bezier(.2, 1.6, .4, 1) backwards, loot-glow 2.4s ease-in-out .5s 3; }
+.loot-reveal::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 35%, rgba(255,255,255,.18) 50%, transparent 65%); transform: translateX(-100%); animation: loot-shine 1.2s ease-out .35s both; pointer-events: none; }
+.loot-title { position: relative; font-weight: 800; font-size: 1.15rem; color: var(--rc); margin-bottom: 8px; letter-spacing: .02em; }
+.loot-items { position: relative; display: flex; flex-wrap: wrap; gap: 10px; }
+.loot-drop { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 120px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--rc) 55%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--rc) 8%, #10131a); text-align: center; animation: loot-drop .6s cubic-bezier(.2, 1.5, .4, 1) backwards; }
+.loot-glyph { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--rc); background: color-mix(in srgb, var(--rc) 16%, transparent); box-shadow: 0 0 14px color-mix(in srgb, var(--rc) 50%, transparent); }
+.loot-glyph .ico { width: 22px; height: 22px; }
+.loot-name { font-weight: 700; }
+.loot-burst { position: absolute; left: 50%; top: 22px; width: 0; height: 0; pointer-events: none; }
+.loot-burst i { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--rc); box-shadow: 0 0 8px var(--rc); opacity: 0; transform: rotate(calc(var(--k) * 36deg)); animation: loot-spark .9s ease-out .15s both; }
+@keyframes loot-in { from { opacity: 0; transform: scale(.85) translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes loot-drop { 0% { opacity: 0; transform: translateY(-26px) scale(.6) rotate(-6deg); } 60% { opacity: 1; transform: translateY(4px) scale(1.06); } 100% { opacity: 1; transform: none; } }
+@keyframes loot-shine { to { transform: translateX(100%); } }
+@keyframes loot-spark { 0% { opacity: 1; translate: 0 0; } 100% { opacity: 0; translate: calc(cos(var(--k) * 36deg) * 140px) calc(sin(var(--k) * 36deg) * 60px); } }
+@keyframes loot-glow { 50% { box-shadow: 0 0 34px color-mix(in srgb, var(--rc) 70%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .loot-reveal, .loot-reveal::after, .loot-drop, .loot-burst i { animation: none !important; } .loot-burst { display: none; } }
+.loot-overlay { position: fixed; z-index: 60; left: 0; right: 0; top: 72px; margin: 0 auto; width: min(560px, calc(100vw - 24px)); cursor: pointer; }
+.loot-overlay .loot-reveal { margin: 0; box-shadow: 0 10px 40px rgba(0,0,0,.6), 0 0 24px color-mix(in srgb, var(--rc) 45%, transparent); }

@@ -2,20 +2,24 @@
 
 namespace App\Services\Game;
 
-use App\Game\Mention;
+use App\Enums\Rarity;
 use App\Enums\Slot;
+use App\Events\PlayerNotice;
 use App\Game\Balance;
 use App\Game\BattleLog;
 use App\Game\Combatant;
 use App\Game\GameException;
+use App\Game\Mention;
+use App\Http\Resources\ItemResource;
 use App\Models\Character;
-use App\Models\Enemy;
 use App\Models\Encounter;
 use App\Models\EncounterFighter;
+use App\Models\EncounterStrike;
+use App\Models\Enemy;
 use App\Models\Item;
 use App\Models\LootDrop;
-use App\Enums\Rarity;
-use App\Events\PlayerNotice;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\RateLimiter;
 
 class HuntService
@@ -66,7 +70,7 @@ class HuntService
         }
 
         $me = $who->huntCombatant();
-        $me = new \App\Game\Combatant($me->name, $me->level, $me->atk, $me->def, $me->maxHp, $me->maxHp, $me->effects);
+        $me = new Combatant($me->name, $me->level, $me->atk, $me->def, $me->maxHp, $me->maxHp, $me->effects);
         $floor = config('game.hunt.min_win_pct');
         if ($this->winPct($me, $pick) >= $floor) {
             return $pick;
@@ -91,7 +95,7 @@ class HuntService
     }
 
     /** Rough chance (%) that $me wins against $enemy, by quick simulation. */
-    private function winPct(\App\Game\Combatant $me, Enemy $enemy): int
+    private function winPct(Combatant $me, Enemy $enemy): int
     {
         $n = config('game.hunt.check_fights');
         $wins = 0;
@@ -123,7 +127,7 @@ class HuntService
         return $e?->isLive() ? $e : null;
     }
 
-    private function minutes(): \Illuminate\Support\Carbon
+    private function minutes(): Carbon
     {
         return now()->addMinutes(config('game.encounters.minutes'));
     }
@@ -173,9 +177,10 @@ class HuntService
         if ($rewards) {
             $names = Item::whereIn('id', array_keys($rewards['items'] ?? []))->pluck('name', 'id');
             $rewards['item_names'] = collect($rewards['items'] ?? [])->map(fn ($n, $id) => ($names[$id] ?? '?').($n > 1 ? " ×$n" : ''))->values()->all();
+            $rewards['loot'] = ItemResource::collection(Item::whereIn('id', array_keys($rewards['items'] ?? []))->get())->resolve();
         }
 
-        return ['id' => $f->encounter_id, 'enemy' => $f->encounter->enemy, 'by' => $f->encounter->killer?->name(), 'shared' => (bool) $rewards, 'rewards' => $rewards];
+        return ['id' => $f->encounter_id, 'enemy' => $f->encounter->enemy, 'by' => $f->encounter->killer?->name(), 'shared' => (bool) $rewards, 'rewards' => $rewards, 'feed' => EncounterStrike::feed($f->encounter)];
     }
 
     /** Moving on: the results of fights others finished have been seen. */
@@ -225,6 +230,7 @@ class HuntService
             'hp' => (int) $e->hp,
             'max_hp' => (int) $e->max_hp,
             'fighters' => $fighters,
+            'feed' => EncounterStrike::feed($e),
             'is_public' => $e->is_public,
             'expires_at' => $e->expires_at->toIso8601String(),
             'can_call_help' => $inIt && ! $e->is_public,
@@ -236,7 +242,7 @@ class HuntService
         ];
     }
 
-    private function fighters(Encounter $e, ?Character $viewer = null): \Illuminate\Support\Collection
+    private function fighters(Encounter $e, ?Character $viewer = null): Collection
     {
         return $e->present()->with('character.user', 'character.equipped.item')->orderBy('id')->get()->map(fn (EncounterFighter $f) => [
             'name' => $f->character->name(),
@@ -538,6 +544,11 @@ class HuntService
             }
             $e->hp = max(0, $foe->hp);
             $c->hp = Character::afterBoon($hpBefore, $me->hp, $boon['hp'], $c->effectiveMaxHp());
+            EncounterStrike::create([
+                'encounter_id' => $e->id, 'character_id' => $c->id, 'outcome' => $outcome, 'rounds' => $round,
+                'damage' => $dealt[0], 'taken' => max(0, $hpBefore + $boon['hp'] - max(0, $me->hp)),
+                'allies' => array_values(array_filter(array_map(fn ($a, $i) => ['name' => $a['character']->name(), 'damage' => $dealt[$i + 1]], array_values($allies), array_keys(array_values($allies))), fn ($a) => $a['damage'] > 0)),
+            ]);
             $rewards = ['silver' => 0, 'xp' => 0, 'gold' => 0, 'items' => []];
             $helpers = [];
 
@@ -604,6 +615,7 @@ class HuntService
             $this->tellFighters($e, $character, $r['outcome'] === 'loss' ? 'fell' : 'hit');
         }
         unset($r['helpers']);
+        $r['feed'] = EncounterStrike::feed($e);
         $r['encounter'] = $r['outcome'] === 'win' ? null : $this->view($character->fresh(), $e->fresh());
 
         return $r;

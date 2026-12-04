@@ -103,6 +103,8 @@ export interface LogEvent {
 
 export interface ActionResult {
   log: LogEvent[]
+  /** The items the log mentions (loot, crates...), to show and link them. */
+  log_items?: Item[]
   character: Character
 }
 
@@ -212,6 +214,19 @@ export interface RaidStrike {
   at: string | null
 }
 
+/** One bout in a hunt encounter, for its live log. */
+export interface EncounterStrike {
+  id: number
+  name: string | null
+  outcome: 'win' | 'loss' | 'draw'
+  rounds: number
+  damage: number
+  taken: number
+  /** Others in the fight who struck alongside, and what they dealt. */
+  allies: { name: string; damage: number }[]
+  at: string | null
+}
+
 export interface ChatMessage {
   id: number
   from: string | null
@@ -261,6 +276,8 @@ export interface Encounter {
   hp: number
   max_hp: number
   fighters: EncounterFighter[]
+  /** The live log: everyone's latest bouts, newest first. */
+  feed: EncounterStrike[]
   is_public: boolean
   expires_at: string
   can_call_help: boolean
