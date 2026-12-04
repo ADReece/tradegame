@@ -264,6 +264,6 @@ onUnmounted(() => {
     </div>
   </div>
 
-  <RaidBossCard v-if="boss && raids" :raid="boss" :energy-cost="raids.energy_cost" :now="now" @struck="loadRaids(); loadPotions()" />
+  <RaidBossCard v-if="boss && raids" :raid="boss" :energy-cost="raids.energy_cost" :now="now" @struck="loadRaids(); loadPotions(); refresh()" />
   <p v-else-if="raids && !boss" class="muted small"><Icon name="boss" /> The world boss was driven off. A new one will appear within the hour.</p>
 </template>
