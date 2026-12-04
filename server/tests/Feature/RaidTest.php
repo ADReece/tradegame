@@ -9,6 +9,7 @@ use App\Models\ChatMessage;
 use App\Models\Enemy;
 use App\Models\Item;
 use App\Models\Raid;
+use App\Models\RaidParticipant;
 use App\Services\Game\RaidService;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
@@ -127,12 +128,12 @@ class RaidTest extends TestCase
         $this->assertCount(5, $raid->stages);
 
         $this->actingAsPlayer($tiny)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
-        \App\Models\RaidParticipant::where('raid_id', $raid->id)->where('character_id', $tiny->id)->update(['damage' => 1]);
+        RaidParticipant::where('raid_id', $raid->id)->where('character_id', $tiny->id)->update(['damage' => 1]);
         $this->actingAsPlayer($bot)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
         for ($i = 0; $i < 5; $i++) {
             $this->finishBoss($raid, $a);
         }
-        \App\Models\RaidParticipant::where('raid_id', $raid->id)->where('character_id', $a->id)->update(['damage' => 1_000_000]);
+        RaidParticipant::where('raid_id', $raid->id)->where('character_id', $a->id)->update(['damage' => 1_000_000]);
         $this->assertSame('slain', $raid->fresh()->status);
 
         $weekly = Item::where('raid_tier', 1)->where('source', 'weekly')->pluck('id');
@@ -214,7 +215,7 @@ class RaidTest extends TestCase
         $this->finishBoss($raid, $b);
         $this->finishBoss($raid, $b);
         $this->finishBoss($raid, $b);
-        Event::assertDispatched(RaidAnnounced::class, function ($e) use ($raid) {
+        Event::assertDispatched(RaidAnnounced::class, function ($e) {
             if ($e->type !== 'slain') {
                 return false;
             }
@@ -278,12 +279,16 @@ class RaidTest extends TestCase
         $this->actingAsPlayer($bot)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
         $raid->refresh()->update(['hp' => 1]);
         $top->refresh()->forceFill(['energy' => 100])->save();
-        $this->actingAsPlayer($top)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $res = $this->actingAsPlayer($top)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
         $this->assertSame('slain', $raid->fresh()->status);
 
         $gear = fn ($c) => Item::whereIn('id', $c->fresh()->inventory()->pluck('item_id'))->where('source', 'drop')->get();
         $mine = $gear($top);
         $this->assertCount(1, $mine);
+        // The final blow's log lists what it won, with the items to show them.
+        $looted = array_column(array_filter($res->json('log'), fn ($e) => $e['type'] === 'loot'), 'data');
+        $this->assertContains($mine->first()->id, array_column($looted, 'item_id'));
+        $this->assertContains($mine->first()->id, array_column($res->json('log_items'), 'id'));
         $this->assertSame(3, (int) $mine->first()->rarity, 'top damage: an Epic, but none exist at level 15 so a Rare');
         $this->assertTrue($mine->first()->level_req >= 3 && $mine->first()->level_req <= 23, 'from near the boss\'s level');
         $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);

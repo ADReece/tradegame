@@ -2,13 +2,13 @@
 
 namespace App\Services\Game;
 
-use App\Game\Mention;
 use App\Events\RaidAnnounced;
 use App\Events\RaidStruck;
 use App\Events\RaidUpdated;
 use App\Game\Balance;
 use App\Game\BattleLog;
 use App\Game\GameException;
+use App\Game\Mention;
 use App\Models\Character;
 use App\Models\Enemy;
 use App\Models\Item;
@@ -317,7 +317,7 @@ class RaidService
                 $hit = $this->balance->rollDamage($me, $foe, 1.5);
                 $total += $hit->damage;
                 $crits += $hit->crit ? 1 : 0;
-                $log->add('player_hit', "You strike ".self::the($boss)." for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
+                $log->add('player_hit', 'You strike '.self::the($boss)." for {$hit->damage}".($hit->crit ? ' (critical!)' : '').'.', ['damage' => $hit->damage, 'crit' => $hit->crit]);
             }
             $back = $this->balance->rollDamage($foe, $me, 0.8);
             $c->hp = max(0, $c->hp - max(0, $back->damage - $boon['hp'])); // the boon's health takes the blow first
@@ -327,7 +327,7 @@ class RaidService
             // Thorns throw part of its blow back, and count toward your damage.
             $thorns = Balance::thorns($me, $back);
             $total += $thorns;
-            $log->add('enemy_hit', ($back->dodged ? ucfirst(self::the($boss))." lashes out and you dodge." : ucfirst(self::the($boss))." lashes back for {$back->damage}.").($thorns ? " Your thorns hit back for {$thorns}." : ''), ['taken' => $back->damage, 'thorns' => $thorns]);
+            $log->add('enemy_hit', ($back->dodged ? ucfirst(self::the($boss)).' lashes out and you dodge.' : ucfirst(self::the($boss))." lashes back for {$back->damage}.").($thorns ? " Your thorns hit back for {$thorns}." : ''), ['taken' => $back->damage, 'thorns' => $thorns]);
 
             if ($p) {
                 RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['damage' => $p->damage + $total, 'stage_damage' => $p->stage_damage + $total, 'hits' => $p->hits + 1, 'updated_at' => now()]);
@@ -343,10 +343,10 @@ class RaidService
             ]);
             if ($r->hp <= 0) {
                 if (! $r->isEvent()) {
-                    $this->finish($r, $log);
+                    $this->finish($r, $log, $c->id);
                 } else {
                     $this->bossDown($r, $log);
-                    $r->isLastStage() ? $this->clear($r, $log) : $this->advance($r, $log);
+                    $r->isLastStage() ? $this->clear($r, $log, $c->id) : $this->advance($r, $log);
                 }
             }
 
@@ -382,7 +382,16 @@ class RaidService
             $c->save();
             RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['silver' => $row->silver + $silver, 'xp' => $row->xp + $xp, 'stage_damage' => 0]);
         }
-        $log->add('slain', ucfirst(self::the($boss))." has fallen (boss ".($r->stage + 1)." of {$r->stageCount()})! Everyone who struck it shares the spoils.");
+        $log->add('slain', ucfirst(self::the($boss)).' has fallen (boss '.($r->stage + 1)." of {$r->stageCount()})! Everyone who struck it shares the spoils.");
+    }
+
+    /** What the one who landed the final blow got, for their own log. */
+    private function logLoot(BattleLog $log, array $got, $names): void
+    {
+        $rarity = Item::whereIn('id', array_keys($got))->pluck('rarity', 'id');
+        foreach ($got as $id => $n) {
+            $log->add('loot', 'You receive '.($names[$id] ?? 'an item').($n > 1 ? " ×$n" : '').'.', ['item_id' => $id, 'rarity' => (int) ($rarity[$id] ?? 0), 'quantity' => $n]);
+        }
     }
 
     /** On to the next boss. */
@@ -406,7 +415,7 @@ class RaidService
      * who did their share, with a small chance of a Legendary instead (on a
      * weekly clear also the weekly-only ones). Bots get the crates only.
      */
-    private function clear(Raid $r, BattleLog $log): void
+    private function clear(Raid $r, BattleLog $log, ?int $striker = null): void
     {
         $r->update(['status' => 'slain', 'ended_at' => now()]);
         $weekly = $r->kind === 'weekly';
@@ -473,6 +482,9 @@ class RaidService
                 'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => (int) $row->silver, 'xp' => (int) $row->xp,
                 'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
             ];
+            if ($c->id === $striker) {
+                $this->logLoot($log, $got, $names);
+            }
         }
         event(RaidAnnounced::of('slain', $r, $loot));
         $log->add('slain', "{$r->tierName()} is cleared! Every boss has fallen. Rewards have been handed out to every raider.");
@@ -482,7 +494,7 @@ class RaidService
     }
 
     /** Pays out a slain world boss. Call inside a transaction holding the raid lock. */
-    private function finish(Raid $r, BattleLog $log): void
+    private function finish(Raid $r, BattleLog $log, ?int $striker = null): void
     {
         $r->update(['status' => 'slain', 'ended_at' => now()]);
         $boss = $r->enemy;
@@ -543,9 +555,12 @@ class RaidService
                 'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => $silver, 'xp' => $xp,
                 'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
             ];
+            if ($c->id === $striker) {
+                $this->logLoot($log, $got, $names);
+            }
         }
         event(RaidAnnounced::of('slain', $r, $loot));
-        $log->add('slain', ucfirst(self::the($boss))." has been slain! Rewards have been handed out to every raider.");
+        $log->add('slain', ucfirst(self::the($boss)).' has been slain! Rewards have been handed out to every raider.');
     }
 
     // ------------------------------------------------------------------
