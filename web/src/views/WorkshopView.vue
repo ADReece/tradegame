@@ -11,10 +11,10 @@ import { copyKey, n, rarityClass, slotLabel } from '../format'
 import type { ActionResult, Item } from '../api/types'
 
 interface Odds { great: number; success: number; fail: number; fail_drops: boolean }
-interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number; item: Item; plus: number; suffix: string; reforge_cost: { silver: number; dust: number } | null; pet_level: number | null; pet_xp: number | null; maxed: boolean; cost: number | null; odds: Odds | null; next: { plus: number; atk: number; def: number; hp: number; effect_lines: string[] } }
+interface Option { where: 'worn' | 'bags'; slot: string | null; quantity: number; item: Item; plus: number; suffix: string; reforge_cost: { gold: number } | null; pet_level: number | null; pet_xp: number | null; maxed: boolean; cost: number | null; odds: Odds | null; next: { plus: number; atk: number; def: number; hp: number; effect_lines: string[] } }
 interface SuffixDef { key: string; name: string; rarity: number; rarity_name: string; chance: number; stats: ('atk' | 'def' | 'hp')[]; effect_lines: string[] }
 interface Workshop { gold: number; silver: number; dust: number; max_plus: number; items: Option[]; reforge: { odds: Record<string, number>; suffixes: SuffixDef[] } }
-interface Reforge { from: string | null; to: string; silver: number; dust: number; item: Item }
+interface Reforge { from: string | null; to: string; gold: number; item: Item }
 interface Attempt { outcome: 'great' | 'success' | 'fail' | 'broke'; from: number; to: number; gold: number; item: Item }
 
 const session = useSession()
@@ -25,7 +25,7 @@ const router = useRouter()
 const w = ref<Workshop | null>(null)
 const showBags = ref(false)
 
-// Upgrade (+1..+15 for gold) or Reforge (a random suffix for silver and dust), kept in the URL.
+// Upgrade (+1..+15 for gold) or Reforge (a random suffix for gold), kept in the URL.
 type Mode = 'upgrade' | 'reforge'
 const mode = ref<Mode>(route.query.mode === 'reforge' ? 'reforge' : 'upgrade')
 // Arriving from an item's Reforge button: that copy is highlighted.
@@ -36,11 +36,9 @@ const isPicked = (o: Option) => !!picked.value && o.where === 'bags' && copyKey(
 const worn = computed(() => w.value?.items.filter((o) => o.where === 'worn') ?? [])
 const bags = computed(() => w.value?.items.filter((o) => o.where === 'bags') ?? [])
 const gold = computed(() => session.character?.gold ?? w.value?.gold ?? 0)
-const silver = computed(() => session.character?.silver ?? w.value?.silver ?? 0)
-const dust = computed(() => session.character?.dust ?? w.value?.dust ?? 0)
 const reforgeWorn = computed(() => worn.value.filter((o) => o.reforge_cost))
 const reforgeBags = computed(() => bags.value.filter((o) => o.reforge_cost))
-const affordable = (o: Option) => !!o.reforge_cost && silver.value >= o.reforge_cost.silver && dust.value >= o.reforge_cost.dust
+const affordable = (o: Option) => !!o.reforge_cost && gold.value >= o.reforge_cost.gold
 const statName: Record<string, string> = { atk: 'attack', def: 'defence', hp: 'HP' }
 // The suffix table by rarity, rarest last, with each rarity's chance.
 const suffixTiers = computed(() => {
@@ -92,7 +90,7 @@ async function reforge(o: Option) {
   if (r) {
     const s = r.reforge.item.suffix
     const rare = (s?.rarity ?? 1) >= 4
-    flash.show('success', `${rare ? '✨ ' : '⚒️ '}${r.reforge.item.name} is now ${r.reforge.item.display_name} (${s?.rarity_name} suffix: ${s?.lines.join(', ')}). Cost ${n(r.reforge.silver)} silver, ${n(r.reforge.dust)} dust.`)
+    flash.show('success', `${rare ? '✨ ' : '⚒️ '}${r.reforge.item.name} is now ${r.reforge.item.display_name} (${s?.rarity_name} suffix: ${s?.lines.join(', ')}). Cost ${n(r.reforge.gold)} gold.`)
     clearTimeout(fxTimer)
     fx.value = { key: fxKey(o), kind: rare ? 'great' : 'success', text: s?.name ?? '', n: (fx.value?.n ?? 0) + 1 }
     fxTimer = window.setTimeout(() => (fx.value = null), rare ? 2200 : 1600)
@@ -110,8 +108,7 @@ onMounted(async () => {
 <template>
   <div class="card-head">
     <h1>Workshop</h1>
-    <span v-if="mode === 'upgrade'" class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span>
-    <span v-else class="pill"><Icon name="silver" /> {{ n(silver) }} silver · {{ n(dust) }} dust</span>
+    <span class="pill"><Icon name="gold" /> {{ n(gold) }} gold</span>
   </div>
   <div class="tabs">
     <a href="#" :class="{ active: mode === 'upgrade' }" @click.prevent="mode = 'upgrade'">Upgrade</a>
@@ -120,7 +117,7 @@ onMounted(async () => {
 
   <template v-if="mode === 'upgrade'">
   <div class="card">
-    <p class="muted small">Upgrade gear up to +{{ w?.max_plus ?? 15 }}. Each try costs gold equal to the level you're aiming for: +1 costs 1 gold, +10 costs 10. Every + adds about 6% to the item's attack, defence and health (at least 1) and strengthens its bonuses. Upgrades can fail, and sometimes succeed dramatically for +2. From +10, a failure knocks the item down a level. Upgraded weapons, shields and armour are bound to you; upgraded pets and trinkets can still be traded and auctioned.</p>
+    <p class="muted small">Upgrade gear up to +{{ w?.max_plus ?? 15 }}. Each try costs gold: a little for +1 to +5, a lot more from +6, and more the rarer the item, so Commons are far cheaper to upgrade than Legendaries. Every + adds about 6% to the item's attack, defence and health (at least 1) and strengthens its bonuses. Upgrades can fail, and sometimes succeed dramatically for +2. From +10, a failure knocks the item down a level. Upgraded weapons, shields and armour are bound to you; upgraded pets and trinkets can still be traded and auctioned.</p>
   </div>
 
   <div v-if="w" class="card">
@@ -172,13 +169,13 @@ onMounted(async () => {
 
   <template v-else>
   <div class="card">
-    <p class="muted small">Reforge a weapon, shield or armour to give it a random suffix, like <i>Iron Sword of the Bear</i>. Each suffix has its own rarity: rarer ones turn up less often and give bigger bonuses. Flat attack, defence and health bonuses grow with the item's level; others add effects such as critical hits or extra silver. Reforging again replaces the old suffix, whatever it was. It costs silver and dust (from salvaging), more for higher-level and rarer gear. A suffix doesn't bind an item, and it stays with that copy when you wear, trade or auction it.</p>
+    <p class="muted small">Reforge a weapon, shield or armour to give it a random suffix, like <i>Iron Sword of the Bear</i>. Each suffix has its own rarity: rarer ones turn up less often and give bigger bonuses. Flat attack, defence and health bonuses grow with the item's level; others add effects such as critical hits or extra silver. Reforging again replaces the old suffix, whatever it was. It costs a fixed amount of gold set by the item's rarity. A suffix doesn't bind an item, and it stays with that copy when you wear, trade or auction it.</p>
     <button class="btn btn-ghost btn-sm" @click="showTable = !showTable">{{ showTable ? 'Hide' : 'Show' }} possible suffixes</button>
     <div v-if="showTable" class="reforge-table">
       <div v-for="t in suffixTiers" :key="t.rarity" class="rt-tier">
         <h3 :class="rarityClass(t.rarity)">{{ t.name }} <span class="muted small">· {{ t.chance }}%</span></h3>
         <div v-for="s in t.suffixes" :key="s.key" class="small">
-          <span :class="['sfx', rarityClass(s.rarity)]">{{ s.name }}</span>
+          <span>{{ s.name }}</span>
           <span class="muted"> · {{ [...s.stats.map((x) => '+' + statName[x]), ...s.effect_lines].join(', ') }}</span>
         </div>
       </div>
@@ -193,12 +190,12 @@ onMounted(async () => {
       <div class="wr-item">
         <div class="muted small">{{ slotLabel(o.slot ?? '') }}</div>
         <ItemTag :item="o.item" />
-        <div v-if="o.item.suffix" class="small"><span :class="['sfx', rarityClass(o.item.suffix.rarity)]">{{ o.item.suffix.rarity_name }}</span><span class="muted"> · {{ o.item.suffix.lines.join(', ') }}</span></div>
+        <div v-if="o.item.suffix" class="small"><span :class="rarityClass(o.item.suffix.rarity)">{{ o.item.suffix.rarity_name }}</span><span class="muted"> · {{ o.item.suffix.lines.join(', ') }}</span></div>
         <div v-else class="small muted">No suffix yet</div>
       </div>
       <div class="wr-odds muted small">{{ o.item.suffix ? 'Reforging replaces this suffix.' : 'Rolls a random suffix.' }}</div>
       <div class="wr-act">
-        <button class="btn btn-sm" :disabled="busy || !affordable(o)" :title="affordable(o) ? '' : 'Not enough silver or dust'" @click="reforge(o)"><Icon name="silver" /> {{ n(o.reforge_cost!.silver) }} · {{ n(o.reforge_cost!.dust) }} dust · Reforge</button>
+        <button class="btn btn-sm" :disabled="busy || !affordable(o)" :title="affordable(o) ? '' : 'Not enough gold'" @click="reforge(o)"><Icon name="gold" /> {{ n(o.reforge_cost!.gold) }} · Reforge</button>
       </div>
     </div>
   </div>
@@ -211,7 +208,7 @@ onMounted(async () => {
         <div class="wr-item"><ItemTag :item="o.item" /><span v-if="o.quantity > 1" class="muted small"> ×{{ o.quantity }}</span></div>
         <div class="wr-odds muted small"><template v-if="o.item.suffix">{{ o.item.suffix.lines.join(', ') }}</template><template v-else>No suffix yet</template></div>
         <div class="wr-act">
-          <button class="btn btn-ghost btn-sm" :disabled="busy || !affordable(o)" @click="reforge(o)"><Icon name="silver" /> {{ n(o.reforge_cost!.silver) }} · {{ n(o.reforge_cost!.dust) }} dust · Reforge{{ o.quantity > 1 ? ' one' : '' }}</button>
+          <button class="btn btn-ghost btn-sm" :disabled="busy || !affordable(o)" @click="reforge(o)"><Icon name="gold" /> {{ n(o.reforge_cost!.gold) }} · Reforge{{ o.quantity > 1 ? ' one' : '' }}</button>
         </div>
       </div>
     </template>

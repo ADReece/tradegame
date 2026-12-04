@@ -218,16 +218,17 @@ export const commands: Command[] = [
     },
   },
   {
-    data: new SlashCommandBuilder().setName('train').setDescription('Train a stat with the Sensei for silver')
+    data: new SlashCommandBuilder().setName('train').setDescription('Train a stat with the Sensei for silver (every fifth level costs gold)')
       .addStringOption((o) => o.setName('stat').setDescription('Stat').setRequired(true).addChoices({ name: 'Attack', value: 'atk' }, { name: 'Defence', value: 'def' }, { name: 'Max HP', value: 'max_hp' }, { name: 'Max Energy', value: 'max_energy' })),
     run: async (ctx, o) => {
       const r = await ctx.api.call(ctx.discordId, 'POST', '/training', { stat: o.stat })
       const next = r.options.find((x: any) => x.stat === o.stat)
-      return ok(`Trained to **${n(r.trained.value)}** for 🪙 ${n(r.trained.cost)}.` + (next.maxed ? ' That stat is at its cap for your level.' : ` Next: 🪙 ${n(next.cost)}.`))
+      const price = (cost: number, currency: string) => currency === 'gold' ? `🟡 ${n(cost)} gold` : `🪙 ${n(cost)}`
+      return ok(`Trained to **${n(r.trained.value)}** for ${price(r.trained.cost, r.trained.currency)}.` + (next.maxed ? ' That stat is at its cap for your level.' : ` Next: ${price(next.cost, next.currency)}.`))
     },
   },
   {
-    data: new SlashCommandBuilder().setName('upgrade').setDescription('Upgrade worn gear at the workshop (costs gold equal to the level you aim for)')
+    data: new SlashCommandBuilder().setName('upgrade').setDescription('Upgrade worn gear at the workshop (costs gold, more for higher levels and rarer items)')
       .addStringOption((o) => o.setName('slot').setDescription('Which piece of worn gear').setRequired(true).addChoices(...SLOTS.map((s) => ({ name: s === 'trinket2' ? 'trinket 2' : s, value: s })))),
     run: async (ctx, o) => {
       const r = await ctx.api.call(ctx.discordId, 'POST', '/workshop/upgrade', { slot: o.slot })
@@ -480,18 +481,18 @@ export const commands: Command[] = [
     },
   },
   {
-    data: new SlashCommandBuilder().setName('pets').setDescription('Your pets: train them with gold, send them on missions, collect what they bring back')
+    data: new SlashCommandBuilder().setName('pets').setDescription('Your pets: send them on missions and collect what they bring back')
       .addStringOption((o) => o.setName('action').setDescription('What to do (default: show your pets)').addChoices(
         { name: 'Show my pets and missions', value: 'view' }, { name: 'Collect pets that are back', value: 'collect' },
-        { name: 'Train a pet (gold)', value: 'train' }, { name: 'Send a pet on a mission', value: 'send' }))
-      .addStringOption((o) => o.setName('pet').setDescription('Which pet (for train or send)').setAutocomplete(true))
+        { name: 'Send a pet on a mission', value: 'send' }))
+      .addStringOption((o) => o.setName('pet').setDescription('Which pet (for send)').setAutocomplete(true))
       .addIntegerOption((o) => o.setName('length').setDescription('Mission length (for send)').addChoices(
         { name: '30 minutes', value: 30 }, { name: '1 hour', value: 60 }, { name: '2 hours', value: 120 }, { name: '4 hours', value: 240 },
         { name: '8 hours', value: 480 }, { name: '12 hours', value: 720 }, { name: '24 hours', value: 1440 })),
     autocomplete: async (ctx, f, o) => {
       const v = await ctx.api.call(ctx.discordId, 'GET', '/pets')
       return v.pets.filter((p: any) => (o.action !== 'send' || p.where === 'bags') && p.item.name.toLowerCase().includes(f.value.toLowerCase())).slice(0, 25)
-        .map((p: any) => choice(`${p.item.name}${p.plus ? ` +${p.plus}` : ''} · Lv ${p.pet_level}${p.where === 'worn' ? ' (worn)' : p.quantity > 1 ? ` ×${p.quantity}` : ''}${p.level_cost != null ? ` · train ${p.level_cost} gold` : ''}`,
+        .map((p: any) => choice(`${p.item.name}${p.plus ? ` +${p.plus}` : ''} · Lv ${p.pet_level}${p.where === 'worn' ? ' (worn)' : p.quantity > 1 ? ` ×${p.quantity}` : ''}`,
           p.where === 'worn' ? 'worn' : `${p.item.id}:${p.plus}:${p.pet_level}:${p.pet_xp}`))
     },
     run: async (ctx, o) => {
@@ -504,11 +505,6 @@ export const commands: Command[] = [
           return `🐾 **${esc(c.pet.name)}** brought back 🪙 ${n(c.rewards.silver)}${c.rewards.gold ? ` · 🟡 ${c.rewards.gold}` : ''}${items.length ? ` · ${items.join(', ')}` : ''} · ✨ ${c.rewards.pet_xp} pet xp${c.rewards.levels_gained ? ` · now **Lv ${c.rewards.pet_level}**!` : ''}`
         })
         return ok(lines.join('\n'), [petsEmbed(r.pets)])
-      }
-      if (o.action === 'train') {
-        if (!o.pet) return ok('Choose which pet to train with the `pet` option.')
-        const r = await ctx.api.call(ctx.discordId, 'POST', '/pets/level', o.pet === 'worn' ? { slot: 'pet' } : copy(o.pet))
-        return ok(`🐾 **${esc(r.levelled.item.name)}** is now level **${r.levelled.to}** (${r.levelled.gold} gold, 🟡 ${n(r.character.gold)} left).`, [petsEmbed(r.pets)])
       }
       if (o.action === 'send') {
         if (!o.pet || o.pet === 'worn') return ok('Choose a pet from your bags with the `pet` option (take off your worn pet to send it).')

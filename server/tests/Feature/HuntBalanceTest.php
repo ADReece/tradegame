@@ -86,6 +86,9 @@ class HuntBalanceTest extends TestCase
     public function test_gear_tier_levels_match_the_epic_gear(): void
     {
         $levels = Item::where('rarity', 4)->where('slot', Slot::Weapon->value)->where('source', '!=', 'crate')->whereNull('raid_tier')->orderBy('level_req')->pluck('level_req')->unique()->values()->all();
-        $this->assertSame(config('game.gear_tier_levels'), $levels);
+        // Epics start at level 30 (config game.rarity_min_level): every tier from there has its Epic set.
+        $this->assertGreaterThanOrEqual(config('game.rarity_min_level.4'), $levels[0]);
+        $this->assertSame([], array_values(array_diff(array_filter(config('game.gear_tier_levels'), fn ($l) => $l >= config('game.rarity_min_level.4')), $levels)));
+        $this->assertSame(0, Item::where('rarity', '>=', 5)->whereNotIn('source', ['crate', 'shop', 'none'])->where('level_req', '<', config('game.rarity_min_level.5'))->count(), 'no low-level Legendaries');
     }
 }

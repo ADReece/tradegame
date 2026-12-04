@@ -105,24 +105,27 @@ class HuntTest extends TestCase
         $this->assertGreaterThanOrEqual(15, $commons, 'most finds stay in the normal window');
     }
 
-    public function test_creatures_sometimes_drop_a_little_gold(): void
+    public function test_creatures_very_rarely_drop_gold(): void
     {
+        $this->assertSame([10 => 0.001, 1 => 0.01], config('game.gold_drops'));
         $c = $this->player(['level' => 5, 'atk' => 500, 'def' => 300, 'gold' => 0]);
         $enemy = Enemy::where('is_boss', false)->where('rarity', 1)->orderBy('level')->first();
 
-        config(['game.gold_drops.chance_pct' => [1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0, 6 => 0]]);
+        config(['game.gold_drops' => [10 => 0, 1 => 0]]);
         $this->face($c->fresh(), $enemy);
         $this->actingAsPlayer($c)->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('rewards.gold', 0);
         $this->assertSame(0, (int) $c->fresh()->gold);
 
-        config(['game.gold_drops.chance_pct' => [1 => 100, 2 => 100, 3 => 100, 4 => 100, 5 => 100, 6 => 100]]);
+        config(['game.gold_drops' => [10 => 0, 1 => 100]]);
         $this->face($c->fresh(), $enemy);
-        $win = $this->postJson('/api/v1/hunt/fight')->assertOk();
-        $gold = $win->json('rewards.gold');
-        $this->assertGreaterThanOrEqual(1, $gold);
-        $this->assertLessThanOrEqual(3, $gold);
-        $this->assertSame($gold, (int) $c->fresh()->gold);
+        $win = $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('rewards.gold', 1);
+        $this->assertSame(1, (int) $c->fresh()->gold);
         $this->assertContains('gold', array_column($win->json('log'), 'type'));
+
+        config(['game.gold_drops' => [10 => 100, 1 => 0]]);
+        $this->face($c->fresh(), $enemy);
+        $this->postJson('/api/v1/hunt/fight')->assertOk()->assertJsonPath('rewards.gold', 10);
+        $this->assertSame(11, (int) $c->fresh()->gold);
     }
 
     public function test_characters_above_the_highest_creature_still_find_something(): void
@@ -155,5 +158,14 @@ class HuntTest extends TestCase
 
         $c->update(['energy' => 9]);
         $this->postJson('/api/v1/hunt/search')->assertUnprocessable()->assertJsonPath('message', fn ($m) => str_contains($m, 'too tired'));
+    }
+
+    public function test_hunts_never_drop_pets_or_trinkets(): void
+    {
+        foreach ([[2, 10], [3, 25], [4, 40], [5, 80]] as [$rarity, $level]) {
+            for ($i = 0; $i < 10; $i++) {
+                $this->assertContains(\App\Services\Game\HuntService::pickDrop($rarity, $level)?->slot, [1, 2, 3]);
+            }
+        }
     }
 }

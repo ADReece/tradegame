@@ -47,12 +47,39 @@ class ShopAndCratesTest extends TestCase
 
     public function test_pity_forces_legendary_and_resets(): void
     {
-        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1]);
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 65]);
         $crate = $this->give($c, 'crate_hunter');
         $this->give($c, 'key_cache');
         $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
         $this->assertGreaterThanOrEqual(5, $res->json('item.rarity'));
         $this->assertSame(0, $res->json('pity'));
+    }
+
+    public function test_low_level_players_never_pull_epics_and_build_no_pity(): void
+    {
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 29]);
+        for ($i = 0; $i < 5; $i++) {
+            $crate = $this->give($c, 'crate_void');
+            $this->give($c, 'key_cache');
+            $res = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk();
+            $this->assertLessThanOrEqual(3, $res->json('item.rarity'));
+            $this->assertLessThanOrEqual(3, max(array_column($res->json('reel'), 'rarity')), 'no unwinnable Epics spinning past');
+            $this->assertSame(config('game.pity_threshold') - 1, $res->json('pity'));
+        }
+        $this->getJson('/api/v1/character')->assertOk()->assertJsonPath('character.pity_active', false);
+    }
+
+    public function test_crate_preview_folds_odds_above_the_players_rarity_cap(): void
+    {
+        $this->actingAsPlayer($this->player(['level' => 40]));
+        $r = $this->getJson('/api/v1/crates')->assertOk()->assertJsonPath('pity_active', false);
+        $odds = $r->json('tiers.0.odds');
+        $this->assertSame(['2', '3', '4'], array_map('strval', array_keys($odds)));
+        $this->assertEqualsWithDelta(100, array_sum($odds), 0.001);
+        $this->assertLessThanOrEqual(4, collect($r->json('tiers.0.contents'))->max('rarity'));
+
+        $this->actingAsPlayer($this->player(['level' => 65], 'Veteran'));
+        $this->getJson('/api/v1/crates')->assertOk()->assertJsonPath('pity_active', true)->assertJsonPath('tiers.0.odds.6', 0.4);
     }
 
     public function test_non_crates_cannot_be_opened_and_forge_costs_dust(): void
@@ -63,7 +90,7 @@ class ShopAndCratesTest extends TestCase
         $legend = Item::where('source', 'crate')->where('rarity', 5)->first();
         $this->postJson("/api/v1/forge/{$legend->id}")->assertOk()->assertJsonPath('character.dust', 300);
         $this->postJson("/api/v1/forge/{$legend->id}")->assertUnprocessable();
-        $this->getJson('/api/v1/crates')->assertOk()->assertJsonCount(4, 'tiers')->assertJsonPath('tiers.0.odds.6', 0.4);
+        $this->getJson('/api/v1/crates')->assertOk()->assertJsonCount(4, 'tiers');
     }
 
     public function test_stripe_webhook_credits_gold_exactly_once(): void
@@ -118,7 +145,7 @@ class ShopAndCratesTest extends TestCase
     public function test_legendary_pulls_are_announced_in_chat_with_the_item_linked(): void
     {
         Event::fake([ChatMessagePosted::class]);
-        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1], 'Lucky');
+        $c = $this->player(['crate_pity' => config('game.pity_threshold') - 1, 'level' => 65], 'Lucky');
         $crate = $this->give($c, 'crate_hunter');
         $this->give($c, 'key_cache');
         $won = $this->actingAsPlayer($c)->postJson("/api/v1/crates/{$crate->id}/open")->assertOk()->json('item');

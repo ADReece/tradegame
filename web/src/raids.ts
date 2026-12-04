@@ -14,7 +14,7 @@ export interface RaidOverview {
   /** Your raid tier: its bosses per raid and the gear its raids hand out. */
   tier: RaidTier & {
     bosses: { daily: number; weekly: number }
-    loot: { epics: Item[]; legendary: Item[]; weekly: Item[]; legendary_pct: number; epic_min_share_pct: number }
+    loot: { epics: Item[]; legendary: Item[]; weekly: Item[]; legendary_pct: number; weekly_legendary_pct: number; epic_min_share_pct: number }
   }
 }
 interface RaidUpdate { raidId: number; hp: number; maxHp: number; status: string; participants: number; stage?: number }

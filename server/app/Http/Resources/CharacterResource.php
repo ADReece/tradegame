@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Enums\Slot;
+use App\Game\Balance;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -37,6 +38,7 @@ class CharacterResource extends JsonResource
             'rating' => $this->rating,
             'crate_pity' => $this->crate_pity,
             'pity_max' => config('game.pity_threshold'),
+            'pity_active' => Balance::maxRarityForLevel((int) $this->level) >= 5,
             'shield_until' => $this->shield_until?->toIso8601String(),
             'daily_available' => $this->dailyAvailable(),
             'gear' => $gear,

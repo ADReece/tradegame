@@ -131,6 +131,15 @@ class BalanceTest extends TestCase
         $this->assertSame(200, Balance::trainCap('max_hp', 10));
         $this->assertSame(104, Balance::trainCost('atk', 1));
         $this->assertSame(250, Balance::trainCost('max_hp', 100));
+
+        // Every fifth training level costs its number in gold; the rest silver.
+        $this->assertSame([104, 'silver'], Balance::trainPrice('atk', 1));
+        $this->assertSame([5, 'gold'], Balance::trainPrice('atk', 5));
+        $this->assertSame([10, 'gold'], Balance::trainPrice('def', 10));
+        $this->assertSame('silver', Balance::trainPrice('atk', 6)[1]);
+        $this->assertSame([5, 'gold'], Balance::trainPrice('max_hp', 140));
+        $this->assertSame([15, 'gold'], Balance::trainPrice('max_energy', 170));
+        $this->assertSame([Balance::trainCost('max_hp', 150), 'silver'], Balance::trainPrice('max_hp', 150));
     }
 
     public function test_rating_delta_is_bigger_for_upsets(): void

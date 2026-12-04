@@ -23,8 +23,8 @@ defineProps<{ item: Item; quantity?: number }>()
       <span v-if="item.hp"><Icon name="hp" />+{{ item.hp }}</span>
       <div v-if="item.effect_lines.length" class="fx"><div v-for="l in item.effect_lines" :key="l">{{ l }}</div></div>
     </div>
-    <div v-if="item.suffix" :class="['item-card-sfx', 'small', rarityClass(item.suffix.rarity)]" :title="`${item.suffix.rarity_name} suffix (included above)`">
-      <span class="sfx">{{ item.suffix.name }}</span> <span class="muted">· {{ item.suffix.lines.join(', ') }}</span>
+    <div v-if="item.suffix" class="item-card-sfx small" :title="`${item.suffix.rarity_name} suffix (included above)`">
+      <span>{{ item.suffix.name }}</span> <span class="muted">· {{ item.suffix.rarity_name }} · {{ item.suffix.lines.join(', ') }}</span>
     </div>
     <div v-if="$slots.default" class="item-card-actions"><slot /></div>
   </div>

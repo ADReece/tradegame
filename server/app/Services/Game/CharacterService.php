@@ -177,15 +177,15 @@ class CharacterService
             if ($current + $def['step'] > Balance::trainCap($stat, $c->level)) {
                 throw new GameException('You need more levels before the Sensei will train that further.');
             }
-            $cost = Balance::trainCost($stat, $current);
-            if ($c->silver < $cost) {
-                throw new GameException('You cannot afford that ('.number_format($cost).' silver).');
+            [$cost, $currency] = Balance::trainPrice($stat, $current);
+            if ($c->{$currency} < $cost) {
+                throw new GameException('You cannot afford that ('.number_format($cost)." $currency).");
             }
-            $c->silver -= $cost;
+            $c->{$currency} -= $cost;
             $c->{$stat} = $current + $def['step'];
             $c->save();
 
-            return ['stat' => $stat, 'value' => $c->{$stat}, 'cost' => $cost];
+            return ['stat' => $stat, 'value' => $c->{$stat}, 'cost' => $cost, 'currency' => $currency];
         });
     }
 
@@ -196,6 +196,7 @@ class CharacterService
         foreach (config('game.train') as $stat => $def) {
             $current = (int) $c->{$stat};
             $cap = Balance::trainCap($stat, $c->level);
+            [$cost, $currency] = Balance::trainPrice($stat, $current);
             $out[] = [
                 'stat' => $stat,
                 'label' => $def['label'],
@@ -203,7 +204,9 @@ class CharacterService
                 'current' => $current,
                 'cap' => $cap,
                 'maxed' => $current + $def['step'] > $cap,
-                'cost' => Balance::trainCost($stat, $current),
+                'level' => Balance::trainLevel($stat, $current),
+                'cost' => $cost,
+                'currency' => $currency,
             ];
         }
 

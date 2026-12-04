@@ -259,6 +259,47 @@ final class Balance
         };
     }
 
+    /** The rarest item rarity that exists at item level $level (config game.rarity_min_level). */
+    public static function maxRarityForLevel(int $level): int
+    {
+        $max = 6;
+        foreach (config('game.rarity_min_level') as $rarity => $min) {
+            if ($level < $min) {
+                $max = min($max, $rarity - 1);
+            }
+        }
+
+        return $max;
+    }
+
+    /** $rarity, lowered to the rarest that exists at item level $level. */
+    public static function capRarity(int $rarity, int $level): int
+    {
+        return min($rarity, self::maxRarityForLevel($level));
+    }
+
+    /** The training level the next step of $stat from $current reaches (1 for the first step). */
+    public static function trainLevel(string $stat, int $current): int
+    {
+        $def = config("game.train.$stat");
+
+        return intdiv($current - $def['base'], $def['step']) + 1;
+    }
+
+    /**
+     * What the next step of $stat from $current costs: every train_gold_every-th
+     * training level costs its number in gold, the rest silver.
+     *
+     * @return array{0:int, 1:string} [amount, 'gold'|'silver']
+     */
+    public static function trainPrice(string $stat, int $current): array
+    {
+        $level = self::trainLevel($stat, $current);
+        $every = (int) config('game.train_gold_every');
+
+        return $every > 0 && $level % $every === 0 ? [$level, 'gold'] : [self::trainCost($stat, $current), 'silver'];
+    }
+
     public static function trainCost(string $stat, int $current): int
     {
         return match ($stat) {

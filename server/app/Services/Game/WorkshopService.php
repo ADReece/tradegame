@@ -14,11 +14,12 @@ use App\Models\User;
 
 /**
  * The workshop: upgrade gear from +1 to +15 with gold. Each attempt costs
- * gold equal to the level you're aiming for and may succeed, succeed
+ * more the higher the + you're aiming for (much more from +6) and the rarer
+ * the item (config game.workshop), and may succeed, succeed
  * dramatically (+2), fail, or (from +10) fail and knock the item down a level.
  * Upgraded copies are bound to their owner.
  *
- * Weapons, shields and armour can also be reforged for silver and dust,
+ * Weapons, shields and armour can also be reforged for gold (by the item's rarity),
  * rolling a random suffix ("of the Bear") with its own rarity and bonuses
  * (config game.reforge). Reforging again replaces the suffix.
  */
@@ -98,15 +99,25 @@ class WorkshopService
             'pet_level' => $item->isPet() ? $item->petLevel : null,
             'pet_xp' => $item->isPet() ? $item->petXp : null,
             'maxed' => $item->plus >= $max,
-            'cost' => $item->plus >= $max ? null : $this->cost($next),
+            'cost' => $item->plus >= $max ? null : $this->cost($next, $item->rarity),
             'odds' => $item->plus >= $max ? null : $this->odds($item->plus),
             'next' => ['plus' => $next, 'atk' => $after->stat('atk'), 'def' => $after->stat('def'), 'hp' => $after->stat('hp'), 'effect_lines' => $after->effectLines()],
         ];
     }
 
-    public function cost(int $target): int
+    /** Gold for an attempt at +$target on an item of $rarity. */
+    public function cost(int $target, int $rarity = 1): int
     {
-        return $target * config('game.workshop.gold_per_level');
+        $cfg = config('game.workshop');
+        $perLevel = end($cfg['gold_per_level']);
+        foreach ($cfg['gold_per_level'] as $upTo => $gold) {
+            if ($target <= $upTo) {
+                $perLevel = $gold;
+                break;
+            }
+        }
+
+        return (int) ceil(round($target * $perLevel * ($cfg['rarity_mult'][$rarity] ?? 1), 6));
     }
 
     /** Chances (%) for an attempt from +$from: great (+2), success (+1), fail, and whether failing drops a level. */
@@ -147,7 +158,7 @@ class WorkshopService
             if ($from >= $max) {
                 throw new GameException("{$item->name} is already +$max, as good as it gets.");
             }
-            $cost = $this->cost($from + 1);
+            $cost = $this->cost($from + 1, $item->rarity);
             if ($c->gold < $cost) {
                 throw new GameException("Upgrading to +".($from + 1)." costs $cost gold. You have {$c->gold}.");
             }
@@ -198,21 +209,17 @@ class WorkshopService
 
     /**
      * What one reforge of $item costs, or null if it can't carry a suffix.
-     * Silver grows with the item's level and rarity, dust with its rarity.
+     * A fixed amount of gold by the item's rarity.
      *
-     * @return array{silver:int, dust:int}|null
+     * @return array{gold:int}|null
      */
     public function reforgeCost(Item $item): ?array
     {
         if (! $item->isReforgeable()) {
             return null;
         }
-        $cfg = config('game.reforge');
 
-        return [
-            'silver' => (int) round($cfg['silver_per_level'] * (max(1, (int) $item->level_req) + $cfg['silver_level_add']) * ($cfg['silver_rarity_mult'][$item->rarity] ?? 1)),
-            'dust' => (int) ($cfg['dust'][$item->rarity] ?? 0),
-        ];
+        return ['gold' => (int) (config('game.reforge.gold')[$item->rarity] ?? 0)];
     }
 
     /** Rolls a suffix: its rarity by config game.reforge.odds, then one of that rarity at random. */
@@ -243,10 +250,10 @@ class WorkshopService
 
     /**
      * Reforges worn gear ($slot, e.g. 'weapon') or a copy in your bags
-     * ($itemId at $plus with $suffix): pays silver and dust and rolls a new
+     * ($itemId at $plus with $suffix): pays gold and rolls a new
      * suffix, replacing any old one. A bound copy stays bound.
      *
-     * @return array{from:string, to:string, silver:int, dust:int, item:Item}
+     * @return array{from:string, to:string, gold:int, item:Item}
      */
     public function reforge(Character $character, ?string $slot, ?int $itemId, int $plus = 0, string $suffix = ''): array
     {
@@ -265,11 +272,10 @@ class WorkshopService
                 }
             }
             $cost = $this->reforgeCost($item) ?? throw new GameException('Only weapons, shields and armour can be reforged.');
-            if ($c->silver < $cost['silver'] || $c->dust < $cost['dust']) {
-                throw new GameException('Reforging '.$item->name.' costs '.number_format($cost['silver']).' silver and '.number_format($cost['dust']).' dust. You have '.number_format($c->silver).' silver and '.number_format($c->dust).' dust.');
+            if ($c->gold < $cost['gold']) {
+                throw new GameException('Reforging '.$item->name.' costs '.number_format($cost['gold']).' gold. You have '.number_format($c->gold).' gold.');
             }
-            $c->silver -= $cost['silver'];
-            $c->dust -= $cost['dust'];
+            $c->gold -= $cost['gold'];
             $to = $this->rollSuffix();
 
             if ($slot !== null) {
@@ -283,7 +289,7 @@ class WorkshopService
             }
             $c->save();
 
-            return ['from' => $item->suffix, 'to' => $to, 'silver' => $cost['silver'], 'dust' => $cost['dust'], 'item' => $item->withSuffix($to)];
+            return ['from' => $item->suffix, 'to' => $to, 'gold' => $cost['gold'], 'item' => $item->withSuffix($to)];
         });
 
         $def = $r['item']->suffixDef();
