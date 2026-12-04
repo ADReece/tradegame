@@ -117,7 +117,7 @@ class WorkshopService
             }
         }
 
-        return (int) ceil($target * $perLevel * ($cfg['rarity_mult'][$rarity] ?? 1));
+        return (int) ceil(round($target * $perLevel * ($cfg['rarity_mult'][$rarity] ?? 1), 6));
     }
 
     /** Chances (%) for an attempt from +$from: great (+2), success (+1), fail, and whether failing drops a level. */

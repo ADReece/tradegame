@@ -61,6 +61,7 @@ class WorkshopTest extends TestCase
 
     public function test_costs_rise_steeply_from_plus_six_and_with_rarity(): void
     {
+        $this->assertSame(198, app(WorkshopService::class)->cost(15, 4), 'no float rounding up');
         $w = app(WorkshopService::class);
         // ceil(target x gold per level for its band x rarity multiplier)
         $this->assertSame([2, 3, 8], [$w->cost(1, 1), $w->cost(2, 1), $w->cost(5, 1)]);
