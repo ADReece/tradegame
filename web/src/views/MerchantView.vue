@@ -6,6 +6,7 @@ import BatchBar from '../components/BatchBar.vue'
 import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
+import { askConfirm } from '../confirm'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { copyFields, copyKey, copyName, n } from '../format'
@@ -35,8 +36,13 @@ function pickRarity(rarity: number | null) {
   batch.pick((r) => r.item.use_action === 'Wear' && (rarity === null || r.item.rarity === rarity))
 }
 async function sellPicked() {
-  const rare = batch.rarest.value >= 4 ? ' This includes Epic or better items.' : ''
-  if (!confirm(`Sell ${batch.count.value} items to the merchant for ${n(batch.total.value)} silver?${rare}`)) return
+  const yes = await askConfirm({
+    title: 'Sell items?',
+    body: `Sell ${batch.count.value} items to the merchant for ${n(batch.total.value)} silver?`,
+    warning: batch.rarest.value >= 4 ? 'This includes Epic or better items.' : undefined,
+    action: `Sell ${batch.count.value} items`,
+  })
+  if (!yes) return
   const r = await run(() => post<ActionResult & { sold: { quantity: number; silver_earned: number } }>('/merchant/sell-many', { items: batch.payload() }))
   if (r) { flash.show('success', `Sold ${r.sold.quantity} items for ${n(r.sold.silver_earned)} silver.`); batch.clear(); for (const k of Object.keys(sellQty)) delete sellQty[k]; loadBag() }
 }

@@ -8,6 +8,7 @@ import BatchBar from '../components/BatchBar.vue'
 import { batchQty, useBatch } from '../batch'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
+import { askConfirm } from '../confirm'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import { copyKey, n, rarityClass, slotLabel } from '../format'
@@ -50,8 +51,14 @@ function pickSalvage(rarity: number | null) {
   salvage.pick((r) => r.item.use_action === 'Wear' && (rarity === null || r.item.rarity === rarity))
 }
 async function salvagePicked() {
-  const rare = salvage.rarest.value >= 4 ? ' This includes Epic or better items.' : ''
-  if (!confirm(`Salvage ${salvage.count.value} items into ${n(salvage.total.value)} dust? This cannot be undone.${rare}`)) return
+  const yes = await askConfirm({
+    title: 'Salvage items?',
+    body: `Salvage ${salvage.count.value} items into ${n(salvage.total.value)} dust? This cannot be undone.`,
+    warning: salvage.rarest.value >= 4 ? 'This includes Epic or better items.' : undefined,
+    action: `Salvage ${salvage.count.value} items`,
+    danger: true,
+  })
+  if (!yes) return
   const r = await run(() => post<ActionResult & { dust: number; salvaged: number }>('/inventory/salvage', { items: salvage.payload() }))
   if (r) {
     flash.show('success', `Salvaged ${r.salvaged} items into ${n(r.dust)} dust.`)

@@ -10,6 +10,7 @@ import PlayerMenu from './PlayerMenu.vue'
 import AttackAlert from './AttackAlert.vue'
 import DeathOverlay from './DeathOverlay.vue'
 import LootOverlay from './LootOverlay.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 import NotificationBell from './NotificationBell.vue'
 import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
@@ -160,5 +161,6 @@ async function logout() {
     <AttackAlert v-if="session.signedIn" />
     <DeathOverlay v-if="session.signedIn" />
     <LootOverlay v-if="session.signedIn" />
+    <ConfirmDialog />
   </div>
 </template>
