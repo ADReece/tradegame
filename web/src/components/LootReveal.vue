@@ -37,7 +37,7 @@ const best = computed(() => Math.max(0, ...drops.value.map((d) => d.item.rarity)
     <div class="loot-items">
       <div v-for="(d, i) in drops" :key="d.item.id" :class="['loot-drop', rarityClass(d.item.rarity)]" :style="{ animationDelay: 250 + i * 180 + 'ms' }">
         <span class="loot-glyph"><Icon :name="glyph(d.item)" /></span>
-        <span class="loot-name"><ItemTag :item="d.item" /><small v-if="d.qty > 1" class="muted"> ×{{ d.qty }}</small></span>
+        <span class="loot-name"><ItemTag :item="d.item" floating /><small v-if="d.qty > 1" class="muted"> ×{{ d.qty }}</small></span>
         <small class="muted">{{ d.item.rarity ? d.item.rarity_name + ' · ' : '' }}{{ d.item.slot_name }}</small>
       </div>
     </div>
