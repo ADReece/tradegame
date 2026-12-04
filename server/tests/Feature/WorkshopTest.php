@@ -63,6 +63,10 @@ class WorkshopTest extends TestCase
         $this->assertSame(7, $r->json('character.gold'));
         $this->assertSame(2, $r->json('character.gear.weapon.plus'));
         $this->assertGreaterThan($before, $r->json('character.atk'));
+        // The tooltip can show the +0 stats beside the upgraded ones.
+        $base = (int) $this->weapon()->item->atk;
+        $this->assertSame($base, $r->json('character.gear.weapon.base.atk'));
+        $this->assertGreaterThan($base, $r->json('character.gear.weapon.atk'));
 
         $this->roll(50);
         $r = $this->postJson('/api/v1/workshop/upgrade', ['slot' => 'weapon'])->assertOk();

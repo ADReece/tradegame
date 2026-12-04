@@ -25,6 +25,8 @@ export interface Item {
   atk: number
   def: number
   hp: number
+  /** Upgraded copies only: the stats at +0 (with any suffix), before the workshop bonus. */
+  base?: { atk: number; def: number; hp: number } | null
   use_action: 'None' | 'Wear' | 'Consume' | 'Open'
   effects: Record<string, number>
   effect_lines: string[]

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import Icon from './Icon.vue'
 import { rarityClass, statLabel } from '../format'
 import { useSession } from '../stores/session'
+import { comparePinned, comparing, gearSlotsFor, sameCopy, statChanges, toggleCompare, type StatChange } from '../compare'
 import type { Item } from '../api/types'
 
 // floating: the tooltip is fixed to the window, for scrolling boxes like chat that would clip it.
@@ -20,6 +21,19 @@ const meets = computed(() => {
   const have = props.item.requirement === 'level' ? c.level : c.base[props.item.requirement]
   return have >= props.item.level_req
 })
+
+const STAT_NAMES = { atk: 'Atk', def: 'Def', hp: 'HP' } as const
+const slots = computed(() => gearSlotsFor(props.item))
+// What you wear in this item's slot(s); trinkets compare with both.
+const worn = computed(() => {
+  const gear = session.character?.gear
+  if (!gear) return []
+  return slots.value.map((s) => gear[s]).filter((i): i is Item => !!i)
+})
+const wearingThis = computed(() => worn.value.some((w) => sameCopy(w, props.item)))
+const comparisons = computed(() => worn.value.map((w) => ({ worn: w, changes: statChanges(props.item, w) })))
+const diffLabel = (ch: StatChange) => (ch.diff > 0 ? `▲ +${ch.diff}` : ch.diff < 0 ? `▼ ${ch.diff}` : '=') + ' ' + STAT_NAMES[ch.stat]
+const upgradeBonus = (s: 'atk' | 'def' | 'hp') => (props.item.base ? props.item[s] - props.item.base[s] : 0)
 
 function place() {
   const r = el.value?.getBoundingClientRect()
@@ -46,9 +60,9 @@ function toggle() {
       <div v-if="item.pet_level" class="tip-sub">Pet level {{ item.pet_level }}<template v-if="item.pet_xp_next"> · {{ item.pet_xp }}/{{ item.pet_xp_next }} pet xp</template></div>
       <div class="tip-sub">{{ item.rarity ? item.rarity_name + ' · ' : '' }}{{ item.slot_name }}</div>
       <div v-if="item.atk || item.def || item.hp" class="tip-stats">
-        <template v-if="item.atk"><Icon name="atk" /> +{{ item.atk }} Atk<br /></template>
-        <template v-if="item.def"><Icon name="def" /> +{{ item.def }} Def<br /></template>
-        <template v-if="item.hp"><Icon name="hp" /> +{{ item.hp }} HP</template>
+        <template v-for="s in (['atk', 'def', 'hp'] as const)" :key="s">
+          <div v-if="item[s]"><Icon :name="s" /> +{{ item[s] }} {{ STAT_NAMES[s] }}<small v-if="item.base && upgradeBonus(s)" class="tip-base"> ({{ item.base[s] }} base + {{ upgradeBonus(s) }} from +{{ item.plus }})</small></div>
+        </template>
       </div>
       <div v-if="item.effect_lines.length" class="tip-fx"><div v-for="l in item.effect_lines" :key="l">{{ l }}</div></div>
       <div v-if="item.suffix" class="tip-sfx">
@@ -57,6 +71,18 @@ function toggle() {
       </div>
       <div v-if="item.description" class="tip-desc">{{ item.description }}</div>
       <div v-if="item.use_action === 'Wear'" :class="['tip-req', meets ? 'ok' : 'bad']">Requires {{ item.level_req }} {{ statLabel[item.requirement] }}</div>
+      <div v-if="slots.length && session.character" class="tip-compare">
+        <button type="button" class="tip-compare-toggle" :aria-pressed="comparePinned" @mousedown.prevent @click.stop="toggleCompare">{{ comparePinned ? 'Hide comparison' : 'Compare with worn' }}</button>
+        <span v-if="!comparePinned" class="tip-compare-hint"> or hold Shift</span>
+        <template v-if="comparing">
+          <div v-if="wearingThis" class="tip-compare-row muted">You're wearing this.</div>
+          <div v-else-if="!worn.length" class="tip-compare-row muted">Nothing worn in this slot: all gain.</div>
+          <div v-for="c in wearingThis ? [] : comparisons" :key="c.worn.id + ':' + c.worn.plus" class="tip-compare-row">
+            <div class="tip-compare-vs">vs <span :class="rarityClass(c.worn.rarity)">{{ c.worn.display_name ?? c.worn.name }}<template v-if="c.worn.plus"> +{{ c.worn.plus }}</template></span></div>
+            <span v-for="ch in c.changes" :key="ch.stat" :class="['tip-diff', ch.diff > 0 ? 'up' : ch.diff < 0 ? 'down' : 'same']">{{ diffLabel(ch) }}</span>
+          </div>
+        </template>
+      </div>
     </span>
   </span>
 </template>
