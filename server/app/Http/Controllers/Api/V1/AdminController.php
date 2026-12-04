@@ -60,6 +60,9 @@ class AdminController extends Controller
     /** Starts the game over. The admin must type WIPE to confirm. */
     public function wipe(Request $request, WipeService $wipe): JsonResponse
     {
+        if ($request->bearerToken()) {
+            return response()->json(['message' => 'The game can only be wiped from the website.'], 403);
+        }
         $request->validate(['confirm' => ['required', 'string', 'in:WIPE']], ['confirm.in' => 'Type WIPE to confirm.']);
         $r = $wipe->wipe($request->user());
 
