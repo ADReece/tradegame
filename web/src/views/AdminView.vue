@@ -5,12 +5,13 @@ import Icon from '../components/Icon.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
+import { askConfirm } from '../confirm'
 import { n } from '../format'
 import type { ActionResult } from '../api/types'
 
 interface Player { name: string; level: number; hp: number; max_hp: number; energy: number; max_energy: number; silver: number; gold: number; is_bot: boolean; is_admin: boolean }
 interface Giftable { key: string; name: string; kind: 'currency' | 'key' | 'crate' | 'potion' }
-interface LogRow { id: number; admin: string; target: string | null; action: string; details: { what?: string; amount?: number; minutes?: number; reason?: string | null; removed?: number; text?: string } | null; at: string }
+interface LogRow { id: number; admin: string; target: string | null; action: string; details: { characters?: number; highest_level?: number; what?: string; amount?: number; minutes?: number; reason?: string | null; removed?: number; text?: string } | null; at: string }
 interface AdminData { players: Player[]; giftables: Giftable[]; limits: Record<string, number>; log: LogRow[] }
 
 const flash = useFlash()
@@ -21,6 +22,7 @@ const player = ref('')
 const what = ref('gold')
 const amount = ref(100)
 const showBots = ref(false)
+const wipeWord = ref('')
 
 const players = computed(() => data.value?.players.filter((p) => showBots.value || !p.is_bot) ?? [])
 const selected = computed(() => data.value?.players.find((p) => p.name === player.value) ?? null)
@@ -36,6 +38,7 @@ const mins = (m: number) => (m >= 1440 ? `${m / 1440}d` : m >= 60 ? `${m / 60}h`
 const describe = (r: LogRow) => r.action === 'give' ? `gave ${n(r.details?.amount ?? 0)} × ${giftName(r.details?.what)} to ${r.target}` : r.action === 'heal' ? `healed ${r.target}` : r.action === 'kill' ? `struck down ${r.target}`
   : r.action === 'chat_mute' ? `muted ${r.target} for ${mins(r.details?.minutes ?? 0)}${r.details?.reason ? ` (${r.details.reason})` : ''}${r.details?.removed ? `, removed ${r.details.removed} messages` : ''}`
   : r.action === 'chat_unmute' ? `unmuted ${r.target}`
+  : r.action === 'wipe' ? `wiped the game: ${n(r.details?.characters ?? 0)} characters reset to level 1`
   : r.action === 'chat_delete' ? `deleted ${r.target ? `${r.target}'s` : 'a'} message “${r.details?.text ?? ''}”` : `${r.action} ${r.target ?? ''}`
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
@@ -58,6 +61,21 @@ async function unmute(name: string) {
   if (r) {
     flash.show('success', r.message)
     await load()
+  }
+}
+async function wipe() {
+  const yes = await askConfirm({
+    title: 'Wipe the game?',
+    body: 'Every character, bots included, goes back to level 1 with the starter kit.',
+    warning: 'All items, pets, silver, gold, auctions, trades, exchange orders, parties and raids are deleted. This cannot be undone.',
+    action: 'Wipe everything',
+    danger: true,
+  })
+  if (!yes) return
+  const r = await run(() => post<{ message: string }>('/admin/wipe', { confirm: wipeWord.value }))
+  if (r) {
+    flash.show('success', r.message)
+    window.location.reload()
   }
 }
 onMounted(load)
@@ -113,6 +131,15 @@ onMounted(load)
     <ul class="admin-log">
       <li v-for="m in muted" :key="m.name"><b>{{ m.name }}</b> until {{ when(m.until) }}<span v-if="m.reason" class="muted"> · {{ m.reason }}</span> <button class="btn btn-sm" :disabled="busy" @click="unmute(m.name)">Unmute</button></li>
     </ul>
+  </div>
+
+  <div v-if="data" class="card admin-danger">
+    <h2>Wipe the game</h2>
+    <p class="small muted">Resets every character to level 1 with the starter kit and deletes all items, currency, auctions, trades, exchange orders, parties and raids. Accounts, chat and balance settings are kept.</p>
+    <div class="admin-actions">
+      <input v-model="wipeWord" aria-label="Type WIPE to confirm" placeholder="Type WIPE" autocomplete="off" />
+      <button class="btn btn-danger" :disabled="busy || wipeWord !== 'WIPE'" @click="wipe"><Icon name="skull" /> Wipe everything</button>
+    </div>
   </div>
 
   <div v-if="data" class="card">
