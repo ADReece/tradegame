@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import StatBar from './StatBar.vue'
@@ -25,7 +25,6 @@ import { showLoot } from '../loot'
 const session = useSession()
 const flash = useFlash()
 const route = useRoute()
-const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
 const bossLive = ref(false)
@@ -55,7 +54,11 @@ const topbar = ref<HTMLElement | null>(null)
 const topbarSize = new ResizeObserver(([e]) =>
   document.documentElement.style.setProperty('--topbar-h', `${(e.target as HTMLElement).offsetHeight}px`))
 // The menu can mount before the session has loaded: check the badges as soon as you're signed in.
-watch(() => session.signedIn, (yes) => yes && checkRaids())
+watch(() => session.signedIn, (yes) => {
+  if (!yes) return
+  checkRaids()
+  if (session.user) startNotices(session.user.id)
+})
 onMounted(() => {
   if (topbar.value) topbarSize.observe(topbar.value)
   checkRaids()
@@ -98,7 +101,6 @@ onUnmounted(() => {
 
 async function logout() {
   await session.logout()
-  router.push('/login')
 }
 </script>
 

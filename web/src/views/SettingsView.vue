@@ -1,17 +1,15 @@
 <script setup lang="ts">
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import ApiTokens from '../components/ApiTokens.vue'
 
 const session = useSession()
-const router = useRouter()
 const route = useRoute()
 if (route.query.linked) useFlash().show('success', 'Discord linked. You can now play from Discord.')
 
 async function logout() {
   await session.logout()
-  router.push('/login')
 }
 </script>
 
