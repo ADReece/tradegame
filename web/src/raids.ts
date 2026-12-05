@@ -11,6 +11,8 @@ export interface RaidOverview {
   last: Raid | null
   /** The last world boss you fought, for a day after it fell or left. */
   last_world: Raid | null
+  /** The last raid event you fought, for a day after it ended. */
+  last_raid: Raid | null
   schedule: { timezone: string }
   energy_cost: number
   /** Your raid tier: its bosses per raid and the gear its raids hand out. */

@@ -115,6 +115,8 @@ class RaidTest extends TestCase
         $this->assertSame(1, $top->quantityOf(Item::idByKey('crate_gilded')));
         $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertUnprocessable()->assertJsonPath('message', 'That raid is over.');
         $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%is cleared: all 3 bosses slain by 2 raiders%')->exists());
+        $this->actingAsPlayer($a)->getJson('/api/v1/raids')->assertJsonPath('last_raid.id', $raid->id)->assertJsonPath('last_raid.status', 'slain')
+            ->assertJsonPath('last_raid.my_loot', fn ($l) => count($l) > 0)->assertJsonPath('last_world', null);
         $this->assertFalse(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 % won %from Barrowdeep!')->exists(), 'no Legendaries at tier 1');
     }
 
