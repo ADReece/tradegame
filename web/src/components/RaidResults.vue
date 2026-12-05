@@ -15,10 +15,11 @@ import type { Raid } from '../api/types'
 const props = defineProps<{ raid: Raid }>()
 const KEY = 'tg.raidResultsSeen'
 const seen = (): number[] => { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') } catch { return [] } }
-const hidden = ref(seen().includes(props.raid.id))
+const dismissed = ref(seen())
+const hidden = computed(() => dismissed.value.includes(props.raid.id))
 function dismiss() {
-  localStorage.setItem(KEY, JSON.stringify([props.raid.id, ...seen()].slice(0, 20)))
-  hidden.value = true
+  dismissed.value = [props.raid.id, ...seen()].slice(0, 20)
+  localStorage.setItem(KEY, JSON.stringify(dismissed.value))
 }
 
 const slain = computed(() => props.raid.status === 'slain')
