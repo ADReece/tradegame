@@ -113,6 +113,7 @@ class AdminTest extends TestCase
     {
         $admin = $this->admin();
         $rich = $this->player(['level' => 60, 'silver' => 999999, 'gold' => 500], 'Rich');
+        User::factory()->create(['name' => 'discord-bot', 'is_bot' => true]);
         $bot = $this->player(['level' => 40], 'Bot');
         $bot->user->forceFill(['is_bot' => true])->save();
         app(InventoryService::class)->give($rich, Item::idByKey('key_cache'), 5);
@@ -120,9 +121,12 @@ class AdminTest extends TestCase
         $fresh = $this->player([], 'Fresh')->load('inventory', 'equipped');
 
         $this->actingAs($rich->user, 'web')->postJson('/api/v1/admin/wipe', ['confirm' => 'WIPE'])->assertForbidden();
+        $rich->forceFill(['last_seen_at' => now()->subDays(30)])->save();
         Auth::forgetGuards();
         $this->actingAs($admin->user, 'web')->postJson('/api/v1/admin/wipe', [])->assertUnprocessable();
         $this->postJson('/api/v1/admin/wipe', ['confirm' => 'wipe'])->assertUnprocessable();
+        $this->withToken('anything')->postJson('/api/v1/admin/wipe', ['confirm' => 'WIPE'])->assertForbidden();
+        $this->flushHeaders();
         $this->assertSame(60, $rich->fresh()->level);
 
         $this->postJson('/api/v1/admin/wipe', ['confirm' => 'WIPE'])->assertOk()->assertJsonPath('wiped.characters', 4)->assertJsonPath('wiped.highest_level', 60);
@@ -135,6 +139,8 @@ class AdminTest extends TestCase
         $this->assertSame($fresh->equipped->count(), $r->equipped()->count());
         $this->assertSame(0, Auction::count());
         $this->assertTrue(User::where('name', 'Bot')->first()->character()->exists(), 'bots get a fresh character too');
+        $this->assertFalse(User::where('name', 'discord-bot')->first()->character()->exists(), 'the Discord integration account stays without one');
+        $this->assertTrue($r->last_seen_at->lt(now()->subDays(29)), 'last seen is kept');
         $this->assertSame(['characters' => 4, 'highest_level' => 60], AdminAction::where('action', 'wipe')->first()->details);
     }
 

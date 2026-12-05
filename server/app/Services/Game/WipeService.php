@@ -23,7 +23,9 @@ class WipeService
     public function wipe(?User $admin): array
     {
         $summary = ['characters' => Character::count(), 'highest_level' => (int) Character::max('level')];
-        DB::transaction(function () use ($admin, $summary) {
+        // Kept, so dormant players don't count as active (e.g. when sizing the world boss).
+        $lastSeen = Character::pluck('last_seen_at', 'user_id')->all();
+        DB::transaction(function () use ($admin, $summary, $lastSeen) {
             DB::table('raids')->delete();
             DB::table('characters')->update(['party_id' => null, 'encounter_id' => null]);
             DB::table('encounters')->delete();
@@ -32,7 +34,10 @@ class WipeService
             DB::table('economy_snapshots')->delete();
             // The Discord integration account only acts for players; it has no character of its own.
             foreach (User::where('name', '<>', 'discord-bot')->orderBy('id')->get() as $user) {
-                $this->characters->createFor($user);
+                $c = $this->characters->createFor($user);
+                if (array_key_exists($user->id, $lastSeen)) {
+                    $c->forceFill(['last_seen_at' => $lastSeen[$user->id]])->save();
+                }
             }
             AdminAction::create(['admin_id' => $admin?->id, 'target_id' => null, 'action' => 'wipe', 'details' => $summary]);
         });
