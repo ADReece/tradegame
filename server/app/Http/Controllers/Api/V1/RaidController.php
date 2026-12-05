@@ -17,7 +17,8 @@ class RaidController extends Controller
 
     /**
      * The world boss, the live raids for your tier (and any you've joined),
-     * the next event, your tier's last result, its bosses' count and its loot.
+     * the next event, your tier's last result, the last world boss you fought,
+     * your tier's bosses' count and its loot.
      */
     public function index(Request $request): JsonResponse
     {
@@ -28,6 +29,9 @@ class RaidController extends Controller
         $live = $this->raids->activeEvents()->filter(fn (Raid $r) => (int) $r->tier === $tier || in_array($r->id, $joined, true))->values();
         $next = $this->raids->nextEvent();
         $last = Raid::where('kind', '<>', 'world')->where('tier', $tier)->where('status', '<>', 'active')->latest('scheduled_for')->first();
+        // The last world boss you fought, for a day after it fell or left: how it went and what you got.
+        $lastWorld = Raid::where('kind', 'world')->where('status', '<>', 'active')->where('ended_at', '>', now()->subDay())
+            ->whereHas('participants', fn ($q) => $q->where('character_id', $me->id))->latest('id')->first();
         $cfg = config("game.raids.tiers.$tier");
         $gear = Item::where('raid_tier', $tier)->orderBy('slot')->orderBy('name')->get();
         $events = [];
@@ -52,6 +56,7 @@ class RaidController extends Controller
             ],
             'next' => $next ? ['kind' => $next['kind'], 'label' => config("game.raids.events.{$next['kind']}.label"), 'starts_at' => $next['start']->toIso8601String()] : null,
             'last' => $last ? new RaidResource($last) : null,
+            'last_world' => $lastWorld ? new RaidResource($lastWorld) : null,
             'schedule' => ['timezone' => config('game.raids.timezone'), 'events' => $events],
             'energy_cost' => config('game.energy.raid'),
         ]);

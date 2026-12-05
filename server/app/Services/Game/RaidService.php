@@ -2,6 +2,7 @@
 
 namespace App\Services\Game;
 
+use App\Events\PlayerNotice;
 use App\Events\RaidAnnounced;
 use App\Events\RaidStruck;
 use App\Events\RaidUpdated;
@@ -9,6 +10,7 @@ use App\Game\Balance;
 use App\Game\BattleLog;
 use App\Game\GameException;
 use App\Game\Mention;
+use App\Http\Resources\ItemResource;
 use App\Models\Character;
 use App\Models\Enemy;
 use App\Models\Item;
@@ -394,6 +396,37 @@ class RaidService
         }
     }
 
+    /**
+     * Tells every raider but the one who landed the final blow (their own log
+     * shows it) how the fight ended and what they took home: a private chat
+     * notice, and a live one once the raid's transaction commits.
+     *
+     * @param  array<int, array{rank: int, damage: int, silver: int, xp: int, loot: array<int, int>}>  $results  by character id
+     */
+    private function tellRaiders(Raid $r, string $headline, Collection $chars, array $results, ?int $striker): void
+    {
+        $boss = $r->enemy;
+        $by = $striker ? ($chars[$striker] ?? null)?->name() : null;
+        $items = Item::whereIn('id', collect($results)->flatMap(fn ($x) => array_keys($x['loot']))->unique()->values())->get()->keyBy('id');
+        foreach ($results as $id => $x) {
+            $c = $chars[$id] ?? null;
+            if ($id === $striker || ! $c?->user || $c->user->is_bot) {
+                continue;
+            }
+            $got = collect($x['loot'])->keys()->map(fn ($i) => $items[$i] ?? null)->filter()->values();
+            $list = $got->map(fn (Item $i) => $i->name.($x['loot'][$i->id] > 1 ? ' ×'.$x['loot'][$i->id] : ''))->implode(', ');
+            $this->chat->notify($c->user, "🏆 {$headline}".($by ? " by {$by}'s blow" : '').'! You placed #'.$x['rank'].' with '.number_format($x['damage']).' damage and earned '
+                .number_format($x['silver']).' silver and '.number_format($x['xp']).' experience'.($list !== '' ? ", plus {$list}" : '').'.',
+                [Mention::enemy($boss), ...($by ? [Mention::player($chars[$striker])] : []), ...$got->map(fn (Item $i) => Mention::item($i))->all()]);
+            $notice = new PlayerNotice($c->user, 'raid.won', [
+                'raid_id' => $r->id, 'kind' => $r->kind, 'headline' => $headline, 'boss' => $boss->name, 'by' => $by,
+                'rank' => $x['rank'], 'damage' => $x['damage'], 'silver' => $x['silver'], 'xp' => $x['xp'],
+                'items' => ItemResource::collection($got)->resolve(), 'counts' => (object) $x['loot'],
+            ]);
+            DB::afterCommit(fn () => event($notice));
+        }
+    }
+
     /** On to the next boss. */
     private function advance(Raid $r, BattleLog $log): void
     {
@@ -435,6 +468,7 @@ class RaidService
         $minShare = config('game.raids.epic_min_share_pct') / 100;
         $names = Item::whereIn('id', array_values($ids))->pluck('name', 'id');
         $loot = [];
+        $results = [];
         $finalBoss = $r->enemy;
         foreach ($rows->values() as $i => $row) {
             $rank = $i + 1;
@@ -478,6 +512,8 @@ class RaidService
                     $this->chat->system("🌟 {$c->name()} won {$item->name} from {$r->tierName()}!", links: [Mention::player($c), Mention::item($item)]);
                 }
             }
+            RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->update(['loot' => json_encode((object) $got)]);
+            $results[$c->id] = ['rank' => $rank, 'damage' => (int) $row->damage, 'silver' => (int) $row->silver, 'xp' => (int) $row->xp, 'loot' => $got];
             $loot[] = [
                 'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => (int) $row->silver, 'xp' => (int) $row->xp,
                 'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
@@ -487,6 +523,7 @@ class RaidService
             }
         }
         event(RaidAnnounced::of('slain', $r, $loot));
+        $this->tellRaiders($r, "{$r->title()} is cleared", $chars, $results, $striker);
         $log->add('slain', "{$r->tierName()} is cleared! Every boss has fallen. Rewards have been handed out to every raider.");
         $topChar = $rows->first() ? ($chars[$rows->first()->character_id] ?? null) : null;
         $this->chat->system("🏆 {$r->title()} is cleared: all {$r->stageCount()} bosses slain by {$rows->count()} ".($rows->count() === 1 ? 'raider' : 'raiders').($topChar ? ". Top damage: {$topChar->name()}." : '.'),
@@ -511,6 +548,7 @@ class RaidService
         $chars = Character::with('user')->whereIn('id', $rows->pluck('character_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $names = Item::whereIn('id', array_values($ids))->pluck('name', 'id');
         $loot = [];
+        $results = [];
         foreach ($rows->values() as $i => $row) {
             $rank = $i + 1;
             $c = $chars[$row->character_id] ?? null;
@@ -551,6 +589,9 @@ class RaidService
                 $names[$item->id] = $item->name;
                 app(HuntService::class)->showOff($c, $boss, $item);
             }
+            RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)
+                ->update(['silver' => $row->silver + $silver, 'xp' => $row->xp + $xp, 'loot' => json_encode((object) $got)]);
+            $results[$c->id] = ['rank' => $rank, 'damage' => (int) $row->damage, 'silver' => $silver, 'xp' => $xp, 'loot' => $got];
             $loot[] = [
                 'rank' => $rank, 'name' => $c->name(), 'damage' => (int) $row->damage, 'silver' => $silver, 'xp' => $xp,
                 'items' => collect($got)->map(fn ($n, $id) => ['name' => $names[$id] ?? '?', 'quantity' => $n])->values()->all(),
@@ -560,6 +601,7 @@ class RaidService
             }
         }
         event(RaidAnnounced::of('slain', $r, $loot));
+        $this->tellRaiders($r, ucfirst(self::the($boss)).' has been slain', $chars, $results, $striker);
         $log->add('slain', ucfirst(self::the($boss)).' has been slain! Rewards have been handed out to every raider.');
     }
 

@@ -20,6 +20,7 @@ import { useFlash } from '../stores/flash'
 import { get } from '../api/client'
 import { realtime } from '../realtime'
 import { n } from '../format'
+import { showLoot } from '../loot'
 
 const session = useSession()
 const flash = useFlash()
@@ -73,6 +74,11 @@ onMounted(() => {
     } else if (note.type === 'party.invite') {
       flash.show('info', `${d.from} invited you to their party. Open Party to accept.`, 8000)
       partyWaiting.value++
+    } else if (note.type === 'raid.won') {
+      // A boss you fought fell to someone else's blow: your share, over whatever page you're on.
+      flash.show('success', `${d.headline}${d.by ? ` by ${d.by}'s blow` : ''}! You placed #${d.rank}: +${n(d.silver)} silver, +${n(d.xp)} xp.`, 8000)
+      showLoot(Object.entries(d.counts ?? {}).map(([id, q]) => ({ type: 'loot', message: '', data: { item_id: Number(id), quantity: q } })), d.items ?? [], d.boss)
+      session.refresh().catch(() => {})
     } else if (note.type === 'encounter' && route.path !== '/hunt') {
       const e = d.encounter
       if (d.event === 'joined') flash.show('info', `${d.by} joined your fight against the ${e.enemy.name}.`)
