@@ -29,6 +29,10 @@ class SearchTest extends TestCase
         $this->getJson('/api/v1/search?q='.urlencode(strtolower($enemy->name)))->assertOk()
             ->assertJsonPath('enemies.0.name', $enemy->name)->assertJsonPath('enemies.0.level', $enemy->level);
         $this->getJson('/api/v1/search?q=searcher')->assertJsonPath('players.0.is_me', true);
+        // Wildcards are matched literally.
+        $this->player([], 'Night_Wolf');
+        $this->player([], 'NightXWolf');
+        $this->assertSame(['Night_Wolf'], array_column($this->getJson('/api/v1/search?q=night_w')->json('players'), 'name'));
         $this->getJson('/api/v1/search?q=%25')->assertOk()->assertJsonPath('players', [])->assertJsonPath('items', []);
         $this->getJson('/api/v1/search')->assertUnprocessable();
         $this->assertGreaterThan(0, Item::count());
