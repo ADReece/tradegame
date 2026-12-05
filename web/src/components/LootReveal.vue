@@ -34,7 +34,7 @@ const best = computed(() => Math.max(0, ...drops.value.map((d) => d.item.rarity)
 <template>
   <div v-if="drops.length" :class="['loot-reveal', rarityClass(best), { 'loot-epic': best >= 4 }]" role="status">
     <div class="loot-burst" aria-hidden="true"><i v-for="k in 10" :key="k" :style="{ '--k': k }" /></div>
-    <div class="loot-title"><Icon name="crate" /> {{ drops.length === 1 ? 'Loot!' : `${drops.length} drops!` }}<span v-if="from" class="muted small"> from the {{ from }}</span></div>
+    <div class="loot-title"><Icon name="crate" /> {{ drops.length === 1 ? 'Loot!' : `${drops.length} drops!` }}<span v-if="from" class="muted small"> from {{ /^The | the /.test(from) ? from : `the ${from}` }}</span></div>
     <div class="loot-items">
       <div v-for="(d, i) in drops" :key="d.item.id" :class="['loot-drop', rarityClass(d.item.rarity)]" :style="{ animationDelay: 250 + i * 180 + 'ms' }">
         <span class="loot-glyph"><Icon :name="glyph(d.item)" /></span>

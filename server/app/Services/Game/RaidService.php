@@ -663,10 +663,10 @@ class RaidService
         return RaidParticipant::with('character.user')->where('raid_id', $r->id)->orderByDesc('damage')->limit($limit)->get();
     }
 
-    /** "the Ancient Wyrm", but raid bosses are named ("Gorvak the Bridge Troll") and some already say "The". */
+    /** "the Ancient Wyrm", but named bosses ("Gorvak the Bridge Troll") and some already say "The". */
     private static function the(Enemy $boss): string
     {
-        return $boss->raid_tier !== null || str_starts_with($boss->name, 'The ') ? $boss->name : "the {$boss->name}";
+        return $boss->raid_tier !== null || str_starts_with($boss->name, 'The ') || str_contains($boss->name, ' the ') ? $boss->name : "the {$boss->name}";
     }
 
     /** The highest level that may join the world boss. */
