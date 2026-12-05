@@ -31,7 +31,7 @@ class RaidController extends Controller
         $last = Raid::where('kind', '<>', 'world')->where('tier', $tier)->where('status', '<>', 'active')->latest('scheduled_for')->first();
         // The last world boss and raid you fought, for a day after they ended: how they went and what you got.
         $fought = fn (bool $world) => Raid::where('kind', $world ? '=' : '<>', 'world')->where('status', '<>', 'active')->where('ended_at', '>', now()->subDay())
-            ->whereHas('participants', fn ($q) => $q->where('character_id', $me->id))->latest('id')->first();
+            ->whereHas('participants', fn ($q) => $q->where('character_id', $me->id))->latest('ended_at')->latest('id')->first();
         $lastWorld = $fought(true);
         $lastRaid = $fought(false);
         $cfg = config("game.raids.tiers.$tier");
