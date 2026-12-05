@@ -58,6 +58,34 @@ class PvpTest extends TestCase
         $this->assertTrue($res->json('players.1.can_attack'));
     }
 
+    public function test_rankings_sort_by_level_and_open_on_your_page(): void
+    {
+        $me = $this->player(['level' => 20, 'rating' => 500], 'Me');
+        foreach (range(1, 30) as $i) {
+            $this->player(['level' => 20 + $i, 'rating' => 1000 + $i], "Above{$i}");
+        }
+        $this->player(['level' => 20, 'rating' => 400], 'Peer');
+        $this->player(['level' => 3, 'rating' => 2000], 'Tiny');
+
+        $res = $this->actingAsPlayer($me)->getJson('/api/v1/players?sort=level&per_page=10&page=me')->assertOk()
+            ->assertJsonPath('meta.sort', 'level')->assertJsonPath('meta.my_rank', 31)->assertJsonPath('meta.my_page', 4)
+            ->assertJsonPath('meta.current_page', 4)->assertJsonPath('meta.last_page', 4)
+            ->assertJsonPath('meta.level_range', ['min' => 15, 'max' => 25]);
+        $this->assertSame(['Me', 'Peer', 'Tiny'], array_column($res->json('players'), 'name'));
+        $this->assertSame([31, 32, 33], array_column($res->json('players'), 'rank'));
+        $this->assertSame([false, true, false], array_column($res->json('players'), 'can_attack'));
+
+        // Page 1 by level starts at the top; by rating, Tiny leads.
+        $this->getJson('/api/v1/players?sort=level&per_page=10')->assertJsonPath('players.0.name', 'Above30');
+        $this->getJson('/api/v1/players?per_page=10')->assertJsonPath('players.0.name', 'Tiny')->assertJsonPath('meta.sort', 'rating');
+
+        // Only those within level range.
+        $inRange = $this->getJson('/api/v1/players?sort=level&in_range=1&page=me')->assertOk()->assertJsonPath('meta.total', 7);
+        $this->assertSame('Above5', $inRange->json('players.0.name'));
+        $this->getJson('/api/v1/players?sort=name')->assertUnprocessable();
+        $this->getJson('/api/v1/players?page=0')->assertUnprocessable();
+    }
+
     public function test_preview_compares_fighters_and_changes_nothing(): void
     {
         $a = $this->player(['atk' => 400, 'def' => 200, 'level' => 10, 'silver' => 100], 'Attacker');

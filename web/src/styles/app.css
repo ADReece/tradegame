@@ -225,3 +225,33 @@ button.ex-row:hover { background: var(--panel-2); }
 .btn.btn-sell { background: var(--danger); color: #fff; }
 .ex-mine { margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) { .ex-live.on .dot, .ex-tape-list .ex-row.new { animation: none; } }
+
+/* "/" search */
+.search-btn { display: inline-flex; align-items: center; gap: 8px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 8px; padding: 6px 8px 6px 10px; cursor: pointer; font: inherit; font-size: .85rem; }
+.search-btn:hover { border-color: var(--accent); color: var(--text); }
+.search-btn .ico { width: 1.1em; height: 1.1em; }
+.search-btn kbd, .search-palette kbd { font: inherit; font-size: .75rem; padding: 0 6px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel-2); color: var(--muted); }
+@media (max-width: 900px) { .search-btn { display: none; } }
+.search-scrim { align-items: flex-start; padding-top: 12vh; }
+.search-palette { width: min(600px, 100%); margin: 0; padding: 0; overflow: hidden; }
+.sp-field { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.sp-field .ico { width: 1.2em; height: 1.2em; color: var(--muted); flex: none; }
+.sp-field input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 1.05rem; padding: 2px 0; }
+.sp-field input::-webkit-search-cancel-button { display: none; }
+.sp-results { max-height: min(60vh, 460px); overflow-y: auto; padding: 6px; }
+.sp-note { margin: 10px 8px; }
+.sp-group { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 8px 8px 4px; }
+.sp-hit { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; color: var(--text); padding: 7px 8px; cursor: pointer; font: inherit; }
+.sp-hit.active { background: var(--panel-2); box-shadow: inset 2px 0 0 var(--accent); }
+.sp-hit .ico { width: 1.1em; height: 1.1em; color: var(--muted); flex: none; }
+.sp-name { color: var(--rc, var(--text)); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-meta { margin-left: auto; color: var(--muted); font-size: .8rem; white-space: nowrap; }
+
+/* Blood Ranks */
+.ranks-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 0 10px; }
+.ranks-tools .grow { flex: 1; }
+.ranks-tools label { display: inline-flex; align-items: center; gap: 6px; }
+th.sortable button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+th.sortable button:hover, th.sortable.sorted button { color: var(--accent); }
+tr.in-range td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+.pager .btn[disabled] { opacity: .4; }

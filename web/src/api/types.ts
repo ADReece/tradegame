@@ -136,6 +136,8 @@ export interface Player {
   can_attack?: boolean
   reason?: string | null
   is_me?: boolean
+  /** Position in the Blood Ranks list it came from. */
+  rank?: number
 }
 
 export interface Auction {
