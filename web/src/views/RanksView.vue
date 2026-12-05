@@ -53,7 +53,7 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
     <p class="muted small">Click a name to see their profile and gear.</p>
     <EnergyPotions :need="cost" label="Too tired to attack." @drank="load()" />
     <div class="ranks-tools">
-      <span v-if="meta" class="muted small">You're <b>#{{ meta.my_rank }}</b> of {{ meta.total }} by {{ sort }}. Marked rows are in your attack range (level {{ meta.level_range.min }}–{{ meta.level_range.max }}).</span>
+      <span v-if="meta" class="muted small">You're <b>#{{ meta.my_rank }}</b> of {{ meta.total }} by {{ sort }}. Red rows are players you can attack now; grey ones are in range (level {{ meta.level_range.min }}–{{ meta.level_range.max }}) but can't be attacked yet.</span>
       <span class="grow"></span>
       <label class="small"><input v-model="inRange" type="checkbox" /> Only in range</label>
       <button class="btn btn-ghost btn-sm" type="button" :disabled="meta?.current_page === meta?.my_page" @click="load('me')">Find me</button>
@@ -65,7 +65,7 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
         <th :class="['num', 'sortable', { sorted: sort === 'rating' }]" :aria-sort="sort === 'rating' ? 'descending' : 'none'"><button type="button" title="Sort by rating" @click="sortBy('rating')">Rating{{ sort === 'rating' ? ' ▾' : '' }}</button></th>
         <th></th>
       </tr>
-      <tr v-for="p in list" :key="p.id" :class="{ 'my-row': p.is_me, 'in-range': !p.is_me && near(p) }">
+      <tr v-for="p in list" :key="p.id" :class="{ 'my-row': p.is_me, 'in-range': !p.is_me && near(p), blocked: !p.is_me && near(p) && !p.can_attack }">
         <td class="muted">{{ p.rank }}</td>
         <td><Sigil :name="p.name" /> <PlayerName :name="p.name" :is-bot="p.is_bot" /> <span v-if="p.is_me" class="muted small">(you)</span> <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
         <td class="num">{{ p.level }}</td><td class="num">{{ p.rating }}</td>

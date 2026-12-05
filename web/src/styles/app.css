@@ -254,4 +254,5 @@ button.ex-row:hover { background: var(--panel-2); }
 th.sortable button { background: none; border: 0; color: inherit; font: inherit; cursor: pointer; padding: 0; }
 th.sortable button:hover, th.sortable.sorted button { color: var(--accent); }
 tr.in-range td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+tr.in-range.blocked td:first-child { box-shadow: inset 3px 0 0 var(--muted); }
 .pager .btn[disabled] { opacity: .4; }
