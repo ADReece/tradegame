@@ -1,12 +1,12 @@
 <script setup lang="ts">
 // Press "/" (or click the search button) to find players, items, creatures and pages.
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, type RouteLocationMatched, type RouteLocationRaw } from 'vue-router'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import { get } from '../api/client'
 import { rarityClass } from '../format'
-import { matchPages, type Page } from '../nav'
+import { matchPages, viewKey, type Page } from '../nav'
 import { usePlayers } from '../stores/players'
 import { useSession } from '../stores/session'
 import type { Enemy, Item, Player } from '../api/types'
@@ -70,13 +70,30 @@ watch(q, (text) => {
   }, 200)
 })
 
+// Pages read their path and query when they open, so going somewhere on the
+// page you're already on reopens it; the router won't scroll to a hash there either.
+async function go(to: RouteLocationRaw) {
+  const target = router.resolve(to)
+  const view = (m: RouteLocationMatched[]) => m[m.length - 1]?.components?.default
+  const samePage = view(target.matched) === view(router.currentRoute.value.matched)
+  await router.push(to)
+  if (!samePage) return
+  viewKey.value++
+  if (target.hash) scrollWhenShown(target.hash)
+}
+function scrollWhenShown(hash: string, tries = 60) {
+  const el = document.querySelector(hash)
+  if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 70 })
+  else if (tries > 0) setTimeout(() => scrollWhenShown(hash, tries - 1), 50)
+}
+
 function pick(h: Hit | undefined) {
   if (!h) return
   close()
-  if (h.kind === 'page') router.push(h.page.to)
+  if (h.kind === 'page') go(h.page.to)
   else if (h.kind === 'player') players.showProfile(h.player.name)
-  else if (h.kind === 'item') router.push({ path: '/auctions', query: { show: h.item.id } })
-  else router.push(h.enemy.is_boss ? '/raids' : { path: '/bestiary', query: { enemy: h.enemy.id } })
+  else if (h.kind === 'item') go({ path: '/auctions', query: { show: h.item.id } })
+  else go(h.enemy.is_boss ? '/raids' : { path: '/bestiary', query: { enemy: h.enemy.id } })
 }
 
 function move(by: number) {

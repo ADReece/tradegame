@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { get } from '../api/client'
 import { rarityClass, n } from '../format'
@@ -17,7 +17,6 @@ onMounted(async () => {
   zones.value = (await get<{ zones: typeof zones.value }>('/bestiary')).zones
   reveal()
 })
-watch(() => route.query.enemy, reveal)
 </script>
 
 <template>

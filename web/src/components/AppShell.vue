@@ -13,7 +13,7 @@ import LootOverlay from './LootOverlay.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import NotificationBell from './NotificationBell.vue'
 import SearchPalette from './SearchPalette.vue'
-import { navSections as sections, navBottom } from '../nav'
+import { navSections as sections, navBottom, viewKey } from '../nav'
 import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
@@ -136,7 +136,7 @@ async function logout() {
     <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
 
     <main class="content">
-      <RouterView />
+      <RouterView v-slot="{ Component }"><component :is="Component" :key="viewKey" /></RouterView>
     </main>
     <!-- Notices float over the page so nothing underneath moves. -->
     <TransitionGroup tag="div" name="toast" class="toasts" aria-live="polite">

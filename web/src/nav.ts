@@ -1,4 +1,8 @@
 // The game's pages, as the side menu lists them. The "/" search matches them too.
+import { ref } from 'vue'
+
+/** Key on the current page: bump it to reopen the page, so it reads a new path, query or hash afresh. */
+export const viewKey = ref(0)
 
 // Grouped by what you're doing; shops, reference and account at the bottom.
 // (Home is the logo.) Your bags are on the Character page.

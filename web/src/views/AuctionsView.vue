@@ -48,14 +48,6 @@ async function loadDetail() {
   if (!showing.value) { detail.value = null; return }
   detail.value = await get<{ item: Item; listings: Auction[] }>(`/auctions/items/${showing.value}`)
 }
-// The "/" search opens an item here even when you're already on this page.
-watch(() => route.query.show, (v) => {
-  const id = Number(v ?? 0)
-  if (id === showing.value) return
-  showing.value = id
-  detail.value = null
-  if (id) { tab.value = 'browse'; loadDetail(); window.scrollTo({ top: 0 }) } else search()
-})
 function open(g: AuctionGroup) { showing.value = g.item.id; detail.value = null; syncUrl(); loadDetail(); window.scrollTo({ top: 0 }) }
 function back() { showing.value = 0; detail.value = null; syncUrl(); search() }
 const cheapest = computed(() => detail.value?.listings.find((a) => !a.is_mine) ?? null)
