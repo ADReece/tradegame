@@ -89,6 +89,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('party/kick', [V1\PartyController::class, 'kick'])->name('party.kick');
 
         Route::get('leaderboard/daily', [V1\LeaderboardController::class, 'daily'])->name('leaderboard.daily');
+        Route::get('search', V1\SearchController::class)->name('search');
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');
         Route::get('players/{name}', [V1\PlayerController::class, 'show'])->name('players.show');
         Route::get('players/{name}/preview', [V1\PlayerController::class, 'preview'])->name('players.preview');

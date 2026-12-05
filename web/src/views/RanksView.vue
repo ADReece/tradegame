@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue'
 import Sigil from '../components/Sigil.vue'
 import PlayerName from '../components/PlayerName.vue'
@@ -17,13 +17,28 @@ const list = ref<Player[]>([])
 const cost = ref(30)
 const attacks = ref<Attack[]>([])
 
-async function load() {
-  const r = await get<{ players: Player[]; energy_cost?: number }>('/players')
+interface RankMeta { current_page: number; last_page: number; total: number; per_page: number; sort: 'level' | 'rating'; my_rank: number; my_page: number; level_range: { min: number; max: number } }
+const sort = ref<'level' | 'rating'>('level')
+const inRange = ref(false)
+const meta = ref<RankMeta | null>(null)
+const table = ref<HTMLElement | null>(null)
+
+// Opens on your own page, so you see who's around you; page numbers after that.
+async function load(page: number | 'me' = meta.value?.current_page ?? 'me') {
+  const r = await get<{ players: Player[]; energy_cost?: number; meta: RankMeta }>('/players', { sort: sort.value, page, per_page: 25, in_range: inRange.value ? 1 : undefined })
   list.value = r.players
+  meta.value = r.meta
   if (r.energy_cost) cost.value = r.energy_cost
+  if (page === 'me') nextTick(() => table.value?.querySelector('.my-row')?.scrollIntoView({ block: 'nearest' }))
 }
+function sortBy(by: 'level' | 'rating') {
+  sort.value = by
+  load('me')
+}
+const near = (p: Player) => !!meta.value && p.level >= meta.value.level_range.min && p.level <= meta.value.level_range.max
+watch(inRange, () => load('me'))
 const loadLog = async () => (attacks.value = (await get<{ attacks: Attack[] }>('/attacks')).attacks)
-onMounted(load)
+onMounted(() => load('me'))
 // Ratings change after an attack made from here or from a name menu anywhere.
 watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
 </script>
@@ -37,15 +52,33 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
   <div v-if="tab === 'ranks'" class="card table-wrap">
     <p class="muted small">Click a name to see their profile and gear.</p>
     <EnergyPotions :need="cost" label="Too tired to attack." @drank="load()" />
-    <table class="data">
-      <tr><th>#</th><th>Player</th><th class="num">Level</th><th class="num">Rating</th><th></th></tr>
-      <tr v-for="(p, i) in list" :key="p.id" :class="{ 'my-row': p.is_me }">
-        <td class="muted">{{ i + 1 }}</td>
-        <td><Sigil :name="p.name" /> <PlayerName :name="p.name" :is-bot="p.is_bot" /> <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
+    <div class="ranks-tools">
+      <span v-if="meta" class="muted small">You're <b>#{{ meta.my_rank }}</b> of {{ meta.total }} by {{ sort }}. Red rows are players you can attack now; grey ones are in range (level {{ meta.level_range.min }}–{{ meta.level_range.max }}) but can't be attacked yet.</span>
+      <span class="grow"></span>
+      <label class="small"><input v-model="inRange" type="checkbox" /> Only in range</label>
+      <button class="btn btn-ghost btn-sm" type="button" :disabled="meta?.current_page === meta?.my_page" @click="load('me')">Find me</button>
+    </div>
+    <table ref="table" class="data">
+      <tr>
+        <th>#</th><th>Player</th>
+        <th :class="['num', 'sortable', { sorted: sort === 'level' }]" :aria-sort="sort === 'level' ? 'descending' : 'none'"><button type="button" title="Sort by level" @click="sortBy('level')">Level{{ sort === 'level' ? ' ▾' : '' }}</button></th>
+        <th :class="['num', 'sortable', { sorted: sort === 'rating' }]" :aria-sort="sort === 'rating' ? 'descending' : 'none'"><button type="button" title="Sort by rating" @click="sortBy('rating')">Rating{{ sort === 'rating' ? ' ▾' : '' }}</button></th>
+        <th></th>
+      </tr>
+      <tr v-for="p in list" :key="p.id" :class="{ 'my-row': p.is_me, 'in-range': !p.is_me && near(p), blocked: !p.is_me && near(p) && !p.can_attack }">
+        <td class="muted">{{ p.rank }}</td>
+        <td><Sigil :name="p.name" /> <PlayerName :name="p.name" :is-bot="p.is_bot" /> <span v-if="p.is_me" class="muted small">(you)</span> <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
         <td class="num">{{ p.level }}</td><td class="num">{{ p.rating }}</td>
         <td><button v-if="!p.is_me" class="btn btn-danger btn-sm" :disabled="!p.can_attack" :title="p.reason ?? ''" @click="players.previewAttack(p.name)">Attack</button></td>
       </tr>
     </table>
+    <nav v-if="meta && meta.last_page > 1" class="pager">
+      <button class="btn btn-ghost btn-sm" :disabled="meta.current_page <= 1" @click="load(1)">First</button>
+      <button class="btn btn-ghost btn-sm" :disabled="meta.current_page <= 1" @click="load(meta.current_page - 1)">Previous</button>
+      <span class="muted small">Page {{ meta.current_page }} of {{ meta.last_page }}</span>
+      <button class="btn btn-ghost btn-sm" :disabled="meta.current_page >= meta.last_page" @click="load(meta.current_page + 1)">Next</button>
+      <button class="btn btn-ghost btn-sm" :disabled="meta.current_page >= meta.last_page" @click="load(meta.last_page)">Last</button>
+    </nav>
   </div>
   <div v-else class="card table-wrap">
     <p v-if="!attacks.length" class="muted">No fights yet.</p>

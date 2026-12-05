@@ -12,6 +12,8 @@ import DeathOverlay from './DeathOverlay.vue'
 import LootOverlay from './LootOverlay.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import NotificationBell from './NotificationBell.vue'
+import SearchPalette from './SearchPalette.vue'
+import { navSections as sections, navBottom, viewKey } from '../nav'
 import { startNotices, onNotice } from '../notices'
 import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
@@ -29,14 +31,6 @@ const bossLive = ref(false)
 const tradesWaiting = ref(0)
 const partyWaiting = ref(0)
 
-// Grouped by what you're doing; shops, reference and account at the bottom.
-// (Home is the logo.) Your bags are on the Character page.
-const sections = [
-  { title: 'Fight', links: [['/hunt', 'Hunt', 'sword'], ['/raids', 'Raids', 'boss'], ['/ranks', 'Blood Ranks', 'skull']] },
-  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/pets', 'Pets', 'pet'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
-  { title: 'Trading', links: [['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag']] },
-] as const
-const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
 watch(() => route.fullPath, () => {
@@ -119,6 +113,7 @@ async function logout() {
           <WalletAmount :value="session.character.dust" icon="dust" title="Dust" />
         </div>
       </div>
+      <SearchPalette v-if="session.signedIn" />
       <NotificationBell v-if="session.signedIn" />
       <button v-if="session.signedIn" class="nav-toggle" type="button" aria-label="Menu" @click="navOpen = !navOpen"><Icon name="menu" /></button>
       <nav v-else class="guest-links"><RouterLink to="/login" class="btn btn-ghost">Log in</RouterLink> <RouterLink to="/register" class="btn">Create account</RouterLink></nav>
@@ -141,7 +136,7 @@ async function logout() {
     <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
 
     <main class="content">
-      <RouterView />
+      <RouterView v-slot="{ Component }"><component :is="Component" :key="viewKey" /></RouterView>
     </main>
     <!-- Notices float over the page so nothing underneath moves. -->
     <TransitionGroup tag="div" name="toast" class="toasts" aria-live="polite">

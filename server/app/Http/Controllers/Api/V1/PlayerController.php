@@ -17,22 +17,50 @@ class PlayerController extends Controller
 {
     public function __construct(private readonly PvpService $pvp) {}
 
-    /** Players by rating, with whether you can attack each one. */
+    /**
+     * Players ranked by rating (default) or level, with whether you can attack
+     * each one. page=me opens the page you are on; in_range=1 keeps only
+     * players within PvP level range of you.
+     */
     public function rankings(Request $request): JsonResponse
     {
+        $f = $request->validate([
+            'sort' => ['nullable', 'in:rating,level'],
+            'page' => ['nullable', 'regex:/^([1-9][0-9]*|me)$/'],
+            'per_page' => ['nullable', 'integer', 'between:10,100'],
+            'in_range' => ['nullable', 'boolean'],
+        ]);
         $me = $this->character($request);
-        $page = Character::with('user')->orderByDesc('rating')->orderByDesc('level')->paginate(50);
+        $first = $f['sort'] ?? 'rating';
+        $then = $first === 'rating' ? 'level' : 'rating';
+        $per = (int) ($f['per_page'] ?? 50);
+        $range = (int) config('game.pvp.level_range');
+        $low = max(1, $me->level - $range);
+        $high = $me->level + $range;
+        $base = fn () => Character::query()->when($request->boolean('in_range'), fn ($q) => $q->whereBetween('level', [$low, $high]));
 
+        // Where you stand in this order (ties broken by who joined first).
+        $myRank = $base()->where(fn ($q) => $q->where($first, '>', $me->$first)
+            ->orWhere(fn ($q) => $q->where($first, $me->$first)->where($then, '>', $me->$then))
+            ->orWhere(fn ($q) => $q->where($first, $me->$first)->where($then, $me->$then)->where('id', '<', $me->id)))->count() + 1;
+        $myPage = intdiv($myRank - 1, $per) + 1;
+        $pageNo = ($f['page'] ?? '1') === 'me' ? $myPage : (int) ($f['page'] ?? 1);
+
+        $page = $base()->with('user')->orderByDesc($first)->orderByDesc($then)->orderBy('id')->paginate($per, ['*'], 'page', $pageNo);
         $busy = $this->pvp->busyIds();
+        $offset = ($page->currentPage() - 1) * $per;
 
         return response()->json([
-            'players' => collect($page->items())->map(function (Character $c) use ($me, $busy) {
+            'players' => collect($page->items())->values()->map(function (Character $c, int $i) use ($me, $busy, $offset) {
                 $reason = $this->pvp->cannotAttack($me, $c, $busy);
 
-                return (new PlayerResource($c))->resolve() + ['can_attack' => $reason === null, 'reason' => $reason, 'is_me' => $c->id === $me->id];
+                return (new PlayerResource($c))->resolve() + ['rank' => $offset + $i + 1, 'can_attack' => $reason === null, 'reason' => $reason, 'is_me' => $c->id === $me->id];
             }),
             'energy_cost' => (int) config('game.energy.pvp'),
-            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total()],
+            'meta' => [
+                'current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'total' => $page->total(), 'per_page' => $per,
+                'sort' => $first, 'my_rank' => $myRank, 'my_page' => $myPage, 'level_range' => ['min' => $low, 'max' => $high],
+            ],
         ]);
     }
 
