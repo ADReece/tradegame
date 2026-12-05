@@ -200,6 +200,10 @@ export interface Raid {
   /** Silver and experience you've earned so far from this raid's fallen bosses. */
   my_silver: number
   my_xp: number
+  /** Your place by damage (null if you haven't struck). */
+  my_rank: number | null
+  /** What you took home when it fell (empty until then). */
+  my_loot: { item: Item; quantity: number }[]
   leaderboard: { name: string; damage: number; hits: number; is_me: boolean }[]
   /** The live log: everyone's latest strikes, newest first. */
   feed: RaidStrike[]

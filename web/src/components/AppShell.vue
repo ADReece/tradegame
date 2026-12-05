@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
 import StatBar from './StatBar.vue'
@@ -20,11 +20,11 @@ import { useFlash } from '../stores/flash'
 import { get } from '../api/client'
 import { realtime } from '../realtime'
 import { n } from '../format'
+import { showLoot } from '../loot'
 
 const session = useSession()
 const flash = useFlash()
 const route = useRoute()
-const router = useRouter()
 const navOpen = ref(false)
 const raidLive = ref(false)
 const bossLive = ref(false)
@@ -54,7 +54,11 @@ const topbar = ref<HTMLElement | null>(null)
 const topbarSize = new ResizeObserver(([e]) =>
   document.documentElement.style.setProperty('--topbar-h', `${(e.target as HTMLElement).offsetHeight}px`))
 // The menu can mount before the session has loaded: check the badges as soon as you're signed in.
-watch(() => session.signedIn, (yes) => yes && checkRaids())
+watch(() => session.signedIn, (yes) => {
+  if (!yes) return
+  checkRaids()
+  if (session.user) startNotices(session.user.id)
+})
 onMounted(() => {
   if (topbar.value) topbarSize.observe(topbar.value)
   checkRaids()
@@ -73,6 +77,11 @@ onMounted(() => {
     } else if (note.type === 'party.invite') {
       flash.show('info', `${d.from} invited you to their party. Open Party to accept.`, 8000)
       partyWaiting.value++
+    } else if (note.type === 'raid.won') {
+      // A boss you fought fell to someone else's blow: your share, over whatever page you're on.
+      flash.show('success', `${d.headline}${d.by ? ` by ${d.by}'s blow` : ''}! You placed #${d.rank}: +${n(d.silver)} silver, +${n(d.xp)} xp.`, 8000)
+      showLoot(Object.entries(d.counts ?? {}).map(([id, q]) => ({ type: 'loot', message: '', data: { item_id: Number(id), quantity: q } })), d.items ?? [], d.boss)
+      session.refresh().catch(() => {})
     } else if (note.type === 'encounter' && route.path !== '/hunt') {
       const e = d.encounter
       if (d.event === 'joined') flash.show('info', `${d.by} joined your fight against the ${e.enemy.name}.`)
@@ -92,7 +101,6 @@ onUnmounted(() => {
 
 async function logout() {
   await session.logout()
-  router.push('/login')
 }
 </script>
 

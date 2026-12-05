@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\PlayerNotice;
 use App\Events\RaidAnnounced;
 use App\Events\RaidStruck;
 use App\Game\Balance;
@@ -114,6 +115,8 @@ class RaidTest extends TestCase
         $this->assertSame(1, $top->quantityOf(Item::idByKey('crate_gilded')));
         $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertUnprocessable()->assertJsonPath('message', 'That raid is over.');
         $this->assertTrue(ChatMessage::whereNull('sender_id')->where('body', 'like', '%is cleared: all 3 bosses slain by 2 raiders%')->exists());
+        $this->actingAsPlayer($a)->getJson('/api/v1/raids')->assertJsonPath('last_raid.id', $raid->id)->assertJsonPath('last_raid.status', 'slain')
+            ->assertJsonPath('last_raid.my_loot', fn ($l) => count($l) > 0)->assertJsonPath('last_world', null);
         $this->assertFalse(ChatMessage::whereNull('sender_id')->where('body', 'like', '🌟 % won %from Barrowdeep!')->exists(), 'no Legendaries at tier 1');
     }
 
@@ -294,6 +297,36 @@ class RaidTest extends TestCase
         $this->assertLessThanOrEqual(3, (int) $gear($bot)->first()?->rarity);
         $this->assertTrue($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_warlord'))->exists(), 'a low boss gives low-tier crates');
         $this->assertFalse($top->fresh()->inventory()->where('item_id', Item::idByKey('crate_gilded'))->exists());
+    }
+
+    public function test_every_world_boss_raider_sees_how_it_fell_and_what_they_got(): void
+    {
+        Event::fake([PlayerNotice::class]);
+        $raid = $this->worldBoss(15);
+        $a = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Helper');
+        $b = $this->player(['level' => 15, 'atk' => 50, 'last_seen_at' => now()], 'Finisher');
+        $this->actingAsPlayer($a)->postJson("/api/v1/raids/{$raid->id}/strike")->assertOk();
+        $silver = (int) $a->fresh()->silver;
+        $this->finishBoss($raid, $b);
+
+        // The helper, who wasn't striking when it fell, hears about it live and in their notices.
+        Event::assertDispatched(PlayerNotice::class, fn ($e) => $e->user->is($a->user) && $e->type === 'raid.won'
+            && $e->data['raid_id'] === $raid->id && $e->data['by'] === 'Finisher' && $e->data['silver'] === (int) $a->fresh()->silver - $silver
+            && count($e->data['items']) > 0 && $e->data['kind'] === 'world');
+        Event::assertNotDispatched(PlayerNotice::class, fn ($e) => $e->user->is($b->user) && $e->type === 'raid.won');
+        $this->assertTrue(ChatMessage::where('recipient_id', $a->user->id)->where('body', 'like', "🏆 % has been slain by Finisher's blow! You placed #%")->exists());
+
+        // And the Hunt page keeps their results after the boss is gone.
+        $res = $this->actingAsPlayer($a)->getJson('/api/v1/raids')->assertOk()->assertJsonPath('world', null)
+            ->assertJsonPath('last_world.id', $raid->id)->assertJsonPath('last_world.status', 'slain')
+            ->assertJsonPath('last_world.my_silver', (int) $a->fresh()->silver - $silver);
+        $loot = $res->json('last_world.my_loot');
+        $this->assertNotEmpty($loot);
+        foreach ($loot as $l) {
+            $this->assertGreaterThanOrEqual($l['quantity'], $a->fresh()->quantityOf($l['item']['id']));
+        }
+        $this->assertContains($res->json('last_world.my_rank'), [1, 2]);
+        $this->actingAsPlayer($b)->getJson('/api/v1/raids')->assertJsonPath('last_world.id', $raid->id)->assertJsonPath('last_world.my_loot', fn ($l) => count($l) > 0);
     }
 
     public function test_every_strike_lands_in_the_live_log_everyone_sees(): void

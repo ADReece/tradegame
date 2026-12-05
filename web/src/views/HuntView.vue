@@ -9,6 +9,7 @@ import EncounterFeed from '../components/EncounterFeed.vue'
 import StatBar from '../components/StatBar.vue'
 import PlayerName from '../components/PlayerName.vue'
 import RaidBossCard from '../components/RaidBossCard.vue'
+import RaidResults from '../components/RaidResults.vue'
 import EnergyPotions from '../components/EnergyPotions.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
@@ -274,6 +275,7 @@ onUnmounted(() => {
     </div>
   </div>
 
+  <RaidResults v-if="raids?.last_world && raids.last_world.id !== boss?.id" :raid="raids.last_world" />
   <RaidBossCard v-if="boss && raids" :raid="boss" :energy-cost="raids.energy_cost" :now="now" @struck="loadRaids(); loadPotions(); refresh()" />
-  <p v-else-if="raids && !boss" class="muted small"><Icon name="boss" /> The world boss was driven off. A new one will appear within the hour.</p>
+  <p v-else-if="raids && !boss" class="muted small"><Icon name="boss" /> No world boss is roaming right now. A new one will appear within the hour.</p>
 </template>

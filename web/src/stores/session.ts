@@ -43,6 +43,8 @@ export const useSession = defineStore('session', {
       await post('/auth/logout')
       this.user = null
       this.character = null
+      // A fresh page drops the websocket and every private channel listener, so the next player in this tab hears nothing meant for this one.
+      window.location.assign('/login')
     },
     /** Every action returns the updated character; keep the header in sync. */
     apply<T extends Partial<ActionResult>>(result: T): T {

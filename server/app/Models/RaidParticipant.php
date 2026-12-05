@@ -13,6 +13,8 @@ class RaidParticipant extends Model
 
     protected $guarded = [];
 
+    protected $casts = ['loot' => 'array'];
+
     public function character(): BelongsTo
     {
         return $this->belongsTo(Character::class);

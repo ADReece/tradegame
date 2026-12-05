@@ -3,6 +3,7 @@ import { RouterLink } from 'vue-router'
 import Icon from '../components/Icon.vue'
 import ItemTag from '../components/ItemTag.vue'
 import RaidBossCard from '../components/RaidBossCard.vue'
+import RaidResults from '../components/RaidResults.vue'
 import { useRaids } from '../raids'
 import { clock, timeUntil } from '../format'
 
@@ -21,6 +22,7 @@ const { data, now, load } = useRaids()
     <div v-if="data?.next" class="raid-next"><div class="muted small">Next: {{ data.next.label }}</div><div><b>{{ clock(data.next.starts_at) }}</b> <span class="muted">in {{ timeUntil(data.next.starts_at, now) }}</span></div></div>
   </div>
   <template v-if="data">
+    <RaidResults v-if="data.last_raid" :raid="data.last_raid" />
     <RaidBossCard v-for="r in data.events" :key="r.id" :raid="r" :energy-cost="data.energy_cost" :now="now" @struck="load" />
     <div v-if="!data.events.length" class="card">
       <p class="muted" style="margin: 0">No raid is running for your level right now. Raids open at the times above: {{ data.tier.bosses.daily }} bosses to bring down, one after another, in 90 minutes (the weekly raid: {{ data.tier.bosses.weekly }} tougher bosses in three hours).</p>

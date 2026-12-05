@@ -3,6 +3,7 @@
 namespace App\Http\Resources;
 
 use App\Models\Enemy;
+use App\Models\Item;
 use App\Models\RaidParticipant;
 use App\Models\RaidStrike;
 use Illuminate\Http\Request;
@@ -46,10 +47,22 @@ class RaidResource extends JsonResource
             'my_hits' => $mine ? (int) $mine->hits : 0,
             'my_silver' => $mine ? (int) $mine->silver : 0,
             'my_xp' => $mine ? (int) $mine->xp : 0,
+            'my_rank' => $mine ? RaidParticipant::where('raid_id', $this->id)->where('damage', '>', $mine->damage)->count() + 1 : null,
+            // What you took home when it fell (empty until then).
+            'my_loot' => $this->myLoot($mine),
             'leaderboard' => RaidParticipant::with('character.user')->where('raid_id', $this->id)->orderByDesc('damage')->limit(10)->get()
                 ->map(fn ($p) => ['name' => $p->character?->name(), 'damage' => (int) $p->damage, 'hits' => (int) $p->hits, 'is_me' => $p->character_id === $me]),
             // The live log: everyone's latest strikes, newest first (kept current by raid.struck broadcasts).
             'feed' => RaidStrike::feed($this->resource),
         ];
+    }
+
+    /** @return list<array{item: ItemResource, quantity: int}> */
+    private function myLoot(?RaidParticipant $mine): array
+    {
+        $loot = $mine?->loot ?? [];
+        $items = $loot ? Item::whereIn('id', array_keys($loot))->get()->sortByDesc('rarity') : collect();
+
+        return $items->map(fn (Item $i) => ['item' => new ItemResource($i), 'quantity' => (int) $loot[$i->id]])->values()->all();
     }
 }
