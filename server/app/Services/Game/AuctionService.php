@@ -133,12 +133,15 @@ class AuctionService
         });
     }
 
-    public function bid(Character $c, Auction $auction, int $amount): Auction
+    public function bid(Character $c, Auction $auction, int $amount, ?int $expectQty = null): Auction
     {
-        return DB::transaction(function () use ($c, $auction, $amount) {
+        return DB::transaction(function () use ($c, $auction, $amount, $expectQty) {
             $a = Auction::lockForUpdate()->findOrFail($auction->id);
             if (! $a->isOpen()) {
                 throw new GameException('That auction has ended.');
+            }
+            if ($expectQty !== null && $expectQty !== (int) $a->quantity) {
+                throw new GameException("Some of that lot has been bought; there are {$a->quantity} left now. Check the price and bid again.");
             }
             if ($a->seller_id === $c->id) {
                 throw new GameException('You cannot bid on your own listing.');

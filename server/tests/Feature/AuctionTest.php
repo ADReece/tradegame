@@ -183,7 +183,15 @@ class AuctionTest extends TestCase
         $a->refresh();
         $this->assertSame([5, 50, 40, $bidder->id], [(int) $a->quantity, (int) $a->buyout, (int) $a->current_bid, $a->high_bidder_id]);
         $this->assertSame(1000 - 40, (int) $bidder->fresh()->silver, 'half the bid came back');
-        $this->assertStringContainsString('Your bid now covers the 5 left at 40 silver', $this->actingAsPlayer($bidder)->getJson('/api/v1/notifications')->json('notifications.0.text'));
+        $notices = $this->actingAsPlayer($bidder)->getJson('/api/v1/notifications');
+        $this->assertStringContainsString('Your bid now covers the 5 left at 40 silver', $notices->json('notifications.0.text'));
+        $this->assertNull($notices->json('notifications.0.parcel'), 'nothing to collect');
+        $this->assertSame(0, $notices->json('to_collect'));
+
+        // A bid placed against the old lot size is turned away instead of buying fewer than shown.
+        $late = $this->player(['silver' => 1000], 'Late');
+        $this->actingAsPlayer($late)->postJson("/api/v1/auctions/{$a->id}/bid", ['amount' => 45, 'quantity' => 10])->assertUnprocessable();
+        $this->postJson("/api/v1/auctions/{$a->id}/bid", ['amount' => 45, 'quantity' => 5])->assertOk();
     }
 
     public function test_only_consumables_can_be_bought_partially(): void

@@ -78,7 +78,7 @@ async function buy(a: Auction) {
 function openBid(a: Auction) { bidFor.value = a; bidAmount.value = a.minimum_bid }
 async function bid() {
   const a = bidFor.value!
-  if (await run(() => post<ActionResult>(`/auctions/${a.id}/bid`, { amount: bidAmount.value }))) { flash.show('success', 'Bid placed. You are the high bidder.'); bidFor.value = null; refresh() }
+  if (await run(() => post<ActionResult>(`/auctions/${a.id}/bid`, { amount: bidAmount.value, quantity: a.quantity }))) { flash.show('success', 'Bid placed. You are the high bidder.'); bidFor.value = null; refresh() }
 }
 
 // Sell
