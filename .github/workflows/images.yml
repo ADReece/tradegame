@@ -17,10 +17,10 @@ permissions:
   packages: write
 
 # Releases from main queue up one at a time (a newer push replaces a queued one);
-# pull request builds have their own group so they never replace a release.
+# other refs (pull requests, manual runs on branches) never share that group.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('images-pr-{0}', github.ref) || 'images' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.ref == 'refs/heads/main' && 'images' || format('images-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   build:
@@ -61,7 +61,9 @@ jobs:
           build-args: VITE_REVERB_APP_KEY=${{ vars.VITE_REVERB_APP_KEY }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ env.REGISTRY }}/tradegame:${{ steps.tag.outputs.tag }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=web
           cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=web,mode=max' || '' }}
 
@@ -71,7 +73,9 @@ jobs:
           context: discord-bot
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ env.REGISTRY }}/tradegame-bot:${{ steps.tag.outputs.tag }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha,scope=bot
           cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=bot,mode=max' || '' }}
 
@@ -81,7 +85,8 @@ jobs:
         if: github.event_name != 'pull_request'
         run: |
           # A re-run of an older commit must not move production back; roll back by pinning a tag in Coolify.
-          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          remote=$(git ls-remote --exit-code origin refs/heads/main)
+          head=${remote%%[[:space:]]*}
           if [ "$head" != "$GITHUB_SHA" ]; then
             echo "::warning::$GITHUB_SHA is no longer the head of main ($head); not moving :latest."
             exit 0
