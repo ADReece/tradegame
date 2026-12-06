@@ -252,6 +252,7 @@ class ReforgeTest extends TestCase
         $this->getJson('/api/v1/auctions/items?q=Iron+Sword')->assertJsonPath('data.0.reforged', 1);
 
         $this->actingAsPlayer($buyer)->postJson("/api/v1/auctions/$id/buyout")->assertOk();
+        $this->postJson('/api/v1/notifications/collect')->assertOk();
         $this->assertSame(['void' => 1], InventoryItem::where('character_id', $buyer->id)->where('item_id', $iron->id)->pluck('quantity', 'suffix')->all());
 
         // A cancelled listing comes home with its suffix too.

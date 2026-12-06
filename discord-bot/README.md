@@ -26,7 +26,7 @@ same button, or confirms who you are playing as.
 | `/open crate [quantity]` | Open up to 50 crates at once (one Cache Key each); best prize first, then everything you got |
 | `/ranks`, `/attack player` | Blood Ranks; attack results are posted publicly |
 | `/raid` | World boss and live raid events, with **Strike** buttons |
-| `/auctions [search] [sort]`, `/buyout id`, `/bid id amount` | Auction house |
+| `/auctions [search] [sort]`, `/buyout id [quantity]`, `/bid id amount`, `/collect` | Auction house; purchases and sale silver arrive in notifications to `/collect` |
 | `/inspect player` | A player's profile: stats, gear, Blood rank and PvP record |
 | `/chat message`, `/whisper player message` | World chat and whispers |
 | `/sell item [quantity]` | Sell items to the merchant for silver |

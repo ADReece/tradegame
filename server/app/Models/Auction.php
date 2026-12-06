@@ -40,6 +40,12 @@ class Auction extends Model
         return $this->status === 'open' && $this->ends_at->isFuture();
     }
 
+    /** Whether part of the stack can be bought on its own: consumables, a few at a time. */
+    public function isSplittable(): bool
+    {
+        return $this->item?->slotEnum() === \App\Enums\Slot::Consumable;
+    }
+
     /** Lowest bid accepted next. */
     public function minimumBid(): int
     {

@@ -81,6 +81,7 @@ class PetTest extends TestCase
         $a = $this->actingAsPlayer($seller)->postJson('/api/v1/auctions', ['item_id' => $pet->id, 'pet_level' => 2, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])
             ->assertCreated()->assertJsonPath('auction.item.pet_level', 2);
         $this->actingAsPlayer($buyer)->postJson('/api/v1/auctions/'.$a->json('auction.id').'/buyout')->assertOk();
+        $this->postJson('/api/v1/notifications/collect')->assertOk();
         $this->assertSame(2, (int) InventoryItem::where('character_id', $buyer->id)->where('item_id', $pet->id)->value('pet_level'));
     }
 

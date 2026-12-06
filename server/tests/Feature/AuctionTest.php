@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Auction;
+use App\Models\Character;
 use App\Models\Item;
 use App\Services\Game\AuctionService;
 use Tests\TestCase;
@@ -39,10 +40,16 @@ class AuctionTest extends TestCase
         $this->postJson("/api/v1/auctions/{$a->id}/buyout")->assertOk();
         $this->assertSame(1000, (int) $b1->fresh()->silver, 'outbid refunded');
         $this->assertSame(500, (int) $b2->fresh()->silver);
-        $this->assertSame(975 + 500, (int) $seller->fresh()->silver);
-        $this->assertSame(1, $b2->fresh()->quantityOf($item->id));
         $this->assertSame('sold', $a->fresh()->status);
         $this->postJson("/api/v1/auctions/{$a->id}/buyout")->assertUnprocessable();
+
+        // The item and the silver wait in notifications until collected.
+        $this->assertSame(0, $b2->fresh()->quantityOf($item->id));
+        $this->assertSame(975, (int) $seller->fresh()->silver);
+        $this->collectAll($b2);
+        $this->assertSame(1, $b2->fresh()->quantityOf($item->id));
+        $this->collectAll($seller);
+        $this->assertSame(975 + 500, (int) $seller->fresh()->silver);
     }
 
     public function test_sellers_cannot_buy_their_own_and_can_cancel_without_bids(): void
@@ -64,7 +71,12 @@ class AuctionTest extends TestCase
         $this->postJson('/api/v1/auctions', ['item_id' => $sword2->id, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 20, 'hours' => 6])->assertCreated();
         Auction::query()->update(['ends_at' => now()->subMinute()]);
         $this->assertSame(2, app(AuctionService::class)->settle());
+        $this->assertSame(0, $buyer->fresh()->quantityOf($item->id));
+        $this->assertSame(0, $seller->fresh()->quantityOf($sword2->id));
+        $this->collectAll($buyer);
         $this->assertSame(1, $buyer->fresh()->quantityOf($item->id));
+        $this->assertSame(2, $this->collectAll($seller), 'the sale silver and the unsold axe');
+        $this->assertSame(1, $seller->fresh()->quantityOf($sword2->id));
         $this->assertSame(1, $seller->fresh()->quantityOf($sword2->id));
         $this->assertSame(1000 - 25 - 1 + 200, (int) $seller->fresh()->silver);
     }
@@ -115,6 +127,124 @@ class AuctionTest extends TestCase
         $this->assertSame([2, 1], [$row->quantity, $row->bound_quantity]);
         $keys = $c->inventory()->where('item_id', Item::idByKey('key_cache'))->first();
         $this->assertSame([1, 1], [$keys->quantity, $keys->bound_quantity]);
+    }
+
+    /** Collects everything in $c's notifications. Returns how many parcels. */
+    private function collectAll(Character $c): int
+    {
+        return $this->actingAsPlayer($c)->postJson('/api/v1/notifications/collect')->assertOk()->json('collected');
+    }
+
+    private function potions(int $qty = 10, int $start = 50, int $buyout = 100): array
+    {
+        $seller = $this->player(['silver' => 1000], 'Alchemist');
+        $potion = $this->give($seller, 'potion_hp', $qty);
+        $res = $this->actingAsPlayer($seller)->postJson('/api/v1/auctions', ['item_id' => $potion->id, 'quantity' => $qty, 'starting_bid' => $start, 'buyout' => $buyout, 'hours' => 24])->assertCreated();
+
+        return [$seller, $potion, Auction::findOrFail($res->json('auction.id'))];
+    }
+
+    public function test_consumables_can_be_bought_a_few_at_a_time(): void
+    {
+        [$seller, $potion, $a] = $this->potions();
+        $buyer = $this->player(['silver' => 1000], 'Thirsty');
+        $had = $buyer->quantityOf($potion->id);
+        $this->actingAsPlayer($buyer)->getJson("/api/v1/auctions/{$a->id}")->assertJsonPath('data.splittable', true);
+        $this->postJson("/api/v1/auctions/{$a->id}/buyout", ['quantity' => 11])->assertUnprocessable();
+        $this->postJson("/api/v1/auctions/{$a->id}/buyout", ['quantity' => 3])->assertOk()
+            ->assertJsonPath('auction.quantity', 3)->assertJsonPath('auction.buyout', 30)->assertJsonPath('auction.status', 'sold');
+        $this->assertSame(970, (int) $buyer->fresh()->silver);
+
+        $a->refresh();
+        $this->assertSame(['open', 7, 70, 35], [$a->status, (int) $a->quantity, (int) $a->buyout, (int) $a->starting_bid], 'the rest stays on sale at the same price each');
+
+        // Rounded up: 1 of 7 at 70 costs 10.
+        $this->postJson("/api/v1/auctions/{$a->id}/buyout", ['quantity' => 1])->assertOk()->assertJsonPath('auction.buyout', 10);
+        $this->postJson("/api/v1/auctions/{$a->id}/buyout")->assertOk()->assertJsonPath('auction.quantity', 6)->assertJsonPath('auction.buyout', 60);
+        $this->assertSame('sold', $a->fresh()->status);
+        $this->assertSame(900, (int) $buyer->fresh()->silver);
+
+        $this->assertSame(3, $this->collectAll($buyer));
+        $this->assertSame($had + 10, $buyer->fresh()->quantityOf($potion->id));
+        $this->assertSame(3, $this->collectAll($seller));
+        $this->assertSame(1000 - 5 + 100, (int) $seller->fresh()->silver);
+        $history = $this->getJson('/api/v1/auctions/mine')->json('history');
+        $sold = array_column($history, 'quantity');
+        sort($sold);
+        $this->assertSame([1, 3, 6], $sold, 'each part sale shows in the history');
+    }
+
+    public function test_a_standing_bid_shrinks_with_a_partial_buy(): void
+    {
+        [$seller, , $a] = $this->potions();
+        $bidder = $this->player(['silver' => 1000], 'Bidder');
+        $this->actingAsPlayer($bidder)->postJson("/api/v1/auctions/{$a->id}/bid", ['amount' => 80])->assertOk();
+        $this->actingAsPlayer($this->player(['silver' => 1000], 'Quick'))->postJson("/api/v1/auctions/{$a->id}/buyout", ['quantity' => 5])->assertOk();
+        $a->refresh();
+        $this->assertSame([5, 50, 40, $bidder->id], [(int) $a->quantity, (int) $a->buyout, (int) $a->current_bid, $a->high_bidder_id]);
+        $this->assertSame(1000 - 40, (int) $bidder->fresh()->silver, 'half the bid came back');
+        $notices = $this->actingAsPlayer($bidder)->getJson('/api/v1/notifications');
+        $this->assertStringContainsString('Your bid now covers the 5 left at 40 silver', $notices->json('notifications.0.text'));
+        $this->assertNull($notices->json('notifications.0.parcel'), 'nothing to collect');
+        $this->assertSame(0, $notices->json('to_collect'));
+
+        // A bid placed against the old lot size is turned away instead of buying fewer than shown.
+        $late = $this->player(['silver' => 1000], 'Late');
+        $this->actingAsPlayer($late)->postJson("/api/v1/auctions/{$a->id}/bid", ['amount' => 45, 'quantity' => 10])->assertUnprocessable();
+        $this->postJson("/api/v1/auctions/{$a->id}/bid", ['amount' => 45, 'quantity' => 5])->assertOk();
+    }
+
+    public function test_only_consumables_can_be_bought_partially(): void
+    {
+        $seller = $this->player(['silver' => 1000], 'Smith');
+        $sword = $this->give($seller, 'Iron Sword', 2);
+        $a = $this->actingAsPlayer($seller)->postJson('/api/v1/auctions', ['item_id' => $sword->id, 'quantity' => 2, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])->json('auction.id');
+        $this->actingAsPlayer($this->player(['silver' => 1000], 'Shopper'))->postJson("/api/v1/auctions/{$a}/buyout", ['quantity' => 1])
+            ->assertUnprocessable()->assertJsonPath('message', 'Only consumables can be bought a few at a time. Buy the whole lot.');
+        $this->postJson("/api/v1/auctions/{$a}/buyout", ['quantity' => 2])->assertOk();
+
+        // Too cheap to split: 1 of 3 for a buyout of 2 would leave nothing to sell.
+        [, , $cheap] = $this->potions(3, 1, 2);
+        $this->postJson("/api/v1/auctions/{$cheap->id}/buyout", ['quantity' => 1])->assertUnprocessable();
+    }
+
+    public function test_sales_arrive_as_notifications_to_collect_once(): void
+    {
+        [$seller, $item, $a] = $this->listing();
+        $buyer = $this->player(['silver' => 1000], 'Buyer');
+        $this->actingAsPlayer($buyer)->postJson("/api/v1/auctions/{$a->id}/buyout")->assertOk();
+
+        $r = $this->getJson('/api/v1/notifications')->assertOk()->assertJsonPath('to_collect', 1);
+        $note = $r->json('notifications.0');
+        $this->assertStringContainsString('You bought Iron Sword for 500 silver', $note['text']);
+        $this->assertSame(['silver' => 0, 'quantity' => 1, 'collected' => false], array_intersect_key($note['parcel'], array_flip(['silver', 'quantity', 'collected'])));
+        $this->assertSame('Iron Sword', $note['parcel']['item']['name']);
+
+        $p = $note['parcel']['id'];
+        $this->actingAsPlayer($seller)->postJson("/api/v1/notifications/parcels/{$p}/collect")->assertUnprocessable();
+        $seen = $this->getJson('/api/v1/notifications')->json('notifications.0');
+        $this->assertSame(500, $seen['parcel']['silver']);
+        $this->assertStringContainsString('Your Iron Sword sold to Buyer for 500 silver', $seen['text']);
+
+        $this->actingAsPlayer($buyer)->postJson("/api/v1/notifications/parcels/{$p}/collect")->assertOk()->assertJsonPath('collected', 1);
+        $this->postJson("/api/v1/notifications/parcels/{$p}/collect")->assertUnprocessable();
+        $this->assertSame(1, $buyer->fresh()->quantityOf($item->id));
+        $this->getJson('/api/v1/notifications')->assertJsonPath('to_collect', 0)->assertJsonPath('notifications.0.parcel.collected', true);
+    }
+
+    public function test_uncollected_notices_outlast_the_list_and_chat_pruning(): void
+    {
+        [$seller, , $a] = $this->listing();
+        $this->actingAsPlayer($this->player(['silver' => 1000], 'Buyer'))->postJson("/api/v1/auctions/{$a->id}/buyout")->assertOk();
+        $chat = app(\App\Services\Game\ChatService::class);
+        for ($i = 0; $i < 45; $i++) {
+            $chat->notify($seller->user, "Notice $i");
+        }
+        \App\Models\ChatMessage::query()->update(['created_at' => now()->subYear()]);
+        $chat->prune();
+        $notes = $this->actingAsPlayer($seller)->getJson('/api/v1/notifications')->json('notifications');
+        $this->assertCount(1, $notes, 'only the notice with silver waiting survives pruning');
+        $this->assertSame(500, $notes[0]['parcel']['silver']);
     }
 
     /** Lists $item directly (no fees), for search tests. */

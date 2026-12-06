@@ -31,6 +31,14 @@ class ChatMessageResource extends JsonResource
                 ?? collect($links)->firstWhere('type', 'item'))['item'] ?? ($this->item_id ? new ItemResource($this->item) : null),
             'about' => $this->about?->name,
             'sent_at' => $this->created_at?->toIso8601String(),
+            // Silver and/or an item sent with a notice, for the player to collect.
+            'parcel' => $this->whenLoaded('parcel', fn () => $this->parcel ? [
+                'id' => $this->parcel->id,
+                'silver' => (int) $this->parcel->silver,
+                'item' => $this->parcel->item_id ? new ItemResource($this->parcel->item->copyFrom($this->parcel)) : null,
+                'quantity' => (int) $this->parcel->quantity,
+                'collected' => $this->parcel->collected_at !== null,
+            ] : null),
         ];
     }
 

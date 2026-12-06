@@ -342,10 +342,19 @@ export const commands: Command[] = [
   },
   {
     data: new SlashCommandBuilder().setName('buyout').setDescription('Buy an auction outright')
-      .addIntegerOption((o) => o.setName('id').setDescription('Auction number from /auctions').setRequired(true)),
+      .addIntegerOption((o) => o.setName('id').setDescription('Auction number from /auctions').setRequired(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('Consumables only: buy just some of the stack').setMinValue(1)),
     run: async (ctx, o) => {
-      const r = await ctx.api.call(ctx.discordId, 'POST', `/auctions/${Number(o.id)}/buyout`)
-      return ok(`Bought **${esc(r.auction.item.name)}** for 🪙 ${n(r.auction.buyout)}. It is in your bags.`)
+      const r = await ctx.api.call(ctx.discordId, 'POST', `/auctions/${Number(o.id)}/buyout`, o.quantity ? { quantity: Number(o.quantity) } : undefined)
+      const a = r.auction
+      return ok(`Bought **${esc(a.item.name)}**${a.quantity > 1 ? ` ×${a.quantity}` : ''} for 🪙 ${n(a.buyout)}. It is waiting in your notifications — \`/collect\` to take it.`)
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('collect').setDescription('Collect silver and items waiting in your notifications'),
+    run: async (ctx) => {
+      const r = await ctx.api.call(ctx.discordId, 'POST', '/notifications/collect')
+      return ok(r.collected ? `Collected ${r.collected} ${r.collected === 1 ? 'parcel' : 'parcels'}. 🪙 ${n(r.character.silver)} on hand.` : 'Nothing is waiting to be collected.')
     },
   },
   {

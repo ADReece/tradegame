@@ -84,16 +84,22 @@ class ChatService
 
     /**
      * A private notice from the game to one player (shown in their notification bell).
+     * $parcel (Parcel attributes: character_id, silver, item_id, quantity...) attaches
+     * silver or items for them to collect from the notification.
      *
      * @param  list<Mention>  $links
+     * @param  array<string, int|string>|null  $parcel
      */
-    public function notify(User $user, string $text, array $links = []): ChatMessage
+    public function notify(User $user, string $text, array $links = [], ?array $parcel = null): ChatMessage
     {
-        return $this->post($user, $text, $this->links($links));
+        return $this->post($user, $text, $this->links($links), parcel: $parcel);
     }
 
-    /** @param list<array<string, int|string>> $links */
-    private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null): ChatMessage
+    /**
+     * @param  list<array<string, int|string>>  $links
+     * @param  array<string, int|string>|null  $parcel
+     */
+    private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null, ?array $parcel = null): ChatMessage
     {
         // The older single item / player columns mirror the first of each as
         // the caller listed them (the subject), for older clients.
@@ -104,6 +110,9 @@ class ChatService
             'sender_id' => null, 'recipient_id' => $to?->id, 'item_id' => $item?->id ?? $first('item'), 'about_user_id' => $about?->id ?? $first('player'),
             'links' => $sorted ?: null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length')),
         ]);
+        if ($parcel) {
+            $msg->setRelation('parcel', $msg->parcel()->create($parcel));
+        }
         event(new ChatMessagePosted($msg));
 
         return $msg;
@@ -240,8 +249,11 @@ class ChatService
 
     public function prune(): int
     {
-        return ChatMessage::where(fn ($q) => $q->whereNull('recipient_id')->where('created_at', '<', now()->subDays(config('game.chat.keep_days_world'))))
-            ->orWhere(fn ($q) => $q->whereNotNull('recipient_id')->where('created_at', '<', now()->subDays(config('game.chat.keep_days_whisper'))))
+        return ChatMessage::where(fn ($w) => $w
+            ->where(fn ($q) => $q->whereNull('recipient_id')->where('created_at', '<', now()->subDays(config('game.chat.keep_days_world'))))
+            ->orWhere(fn ($q) => $q->whereNotNull('recipient_id')->where('created_at', '<', now()->subDays(config('game.chat.keep_days_whisper')))))
+            // Notices with silver or items still to collect stay until they're collected.
+            ->whereDoesntHave('parcel', fn ($q) => $q->waiting())
             ->delete();
     }
 }
