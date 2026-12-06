@@ -69,7 +69,7 @@ const costOf = (a: Auction) => { const q = qtyOf(a); return q === a.quantity ? a
 async function buy(a: Auction) {
   const q = qtyOf(a), cost = costOf(a)
   if (!confirm(`Buy ${copyName(a.item)}${q > 1 ? ' ×' + q : ''} for ${n(cost)} silver?`)) return
-  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`, q < a.quantity ? { quantity: q } : {}))) {
+  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`, a.splittable ? { quantity: q } : {}))) {
     flash.show('success', `Bought ${copyName(a.item)}${q > 1 ? ' ×' + q : ''}. Collect it from your notifications.`)
     delete buyQty[a.id]
     refresh()
