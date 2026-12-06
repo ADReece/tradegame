@@ -35,7 +35,9 @@ class ParcelService
             ];
         }
 
-        return $this->chat->notify($to->user, $text, $links, $parcel);
+        $empty = $parcel['silver'] === 0 && ! isset($parcel['item_id']);
+
+        return $this->chat->notify($to->user, $text, $links, $empty ? null : $parcel);
     }
 
     /** Collects one parcel into $c's purse and bags. Returns it. */
