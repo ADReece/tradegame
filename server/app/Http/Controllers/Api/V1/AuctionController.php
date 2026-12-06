@@ -120,15 +120,18 @@ class AuctionController extends Controller
 
     public function bid(Request $request, Auction $auction): JsonResponse
     {
-        $data = $request->validate(['amount' => ['required', 'integer', 'min:1']]);
-        $a = $this->auctions->bid($this->character($request), $auction, $data['amount']);
+        // quantity: the lot size the bidder saw, so a bid never lands on a lot that has since shrunk.
+        $data = $request->validate(['amount' => ['required', 'integer', 'min:1'], 'quantity' => ['sometimes', 'nullable', 'integer', 'min:1']]);
+        $a = $this->auctions->bid($this->character($request), $auction, $data['amount'], isset($data['quantity']) ? (int) $data['quantity'] : null);
 
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }
 
+    /** Buy now. Consumables can be bought a few at a time: quantity (default: all of them). The items arrive in a notification to collect. */
     public function buyout(Request $request, Auction $auction): JsonResponse
     {
-        $a = $this->auctions->buyout($this->character($request), $auction);
+        $data = $request->validate(['quantity' => ['sometimes', 'nullable', 'integer', 'min:1']]);
+        $a = $this->auctions->buyout($this->character($request), $auction, isset($data['quantity']) ? (int) $data['quantity'] : null);
 
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }

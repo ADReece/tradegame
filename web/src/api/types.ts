@@ -151,6 +151,8 @@ export interface Auction {
   buyout: number
   /** Buyout divided by quantity. */
   unit_buyout: number
+  /** Consumables can be bought a few at a time. */
+  splittable: boolean
   has_bids: boolean
   is_mine: boolean
   is_winning: boolean
@@ -250,6 +252,16 @@ export interface ChatMessage {
   /** Older single links (the first item and player); prefer links. */
   item?: Item | null
   about?: string | null
+  /** Silver and/or an item sent with a notification, to collect. */
+  parcel?: Parcel | null
+}
+
+export interface Parcel {
+  id: number
+  silver: number
+  item: Item | null
+  quantity: number
+  collected: boolean
 }
 
 export type ChatLink =

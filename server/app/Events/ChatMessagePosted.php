@@ -50,6 +50,6 @@ class ChatMessagePosted implements ShouldBroadcast
 
     public function broadcastWith(): array
     {
-        return (new ChatMessageResource($this->message->loadMissing('sender', 'recipient', 'item', 'about')))->resolve();
+        return (new ChatMessageResource($this->message->loadMissing('sender', 'recipient', 'item', 'about', 'parcel.item')))->resolve();
     }
 }

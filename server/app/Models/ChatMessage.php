@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ChatMessage extends Model
 {
@@ -38,6 +39,12 @@ class ChatMessage extends Model
     public function guild(): BelongsTo
     {
         return $this->belongsTo(Guild::class);
+    }
+
+    /** Silver or items sent with this notice, to collect. */
+    public function parcel(): HasOne
+    {
+        return $this->hasOne(Parcel::class);
     }
 
     public function isWhisper(): bool

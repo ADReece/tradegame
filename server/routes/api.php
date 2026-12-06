@@ -153,6 +153,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('notifications', [V1\NotificationController::class, 'index'])->name('notifications');
         Route::post('notifications/read', [V1\NotificationController::class, 'read'])->name('notifications.read');
+        Route::post('notifications/collect', [V1\NotificationController::class, 'collectAll'])->name('notifications.collect');
+        Route::post('notifications/parcels/{parcel}/collect', [V1\NotificationController::class, 'collect'])->whereNumber('parcel')->name('notifications.parcels.collect');
         Route::get('chat', [V1\ChatController::class, 'index'])->name('chat');
         Route::post('chat', [V1\ChatController::class, 'store'])->middleware('throttle:chat')->name('chat.send');
     });
