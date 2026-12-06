@@ -17,6 +17,10 @@ flock -n 9 || exit 0
 
 docker pull -q "$BOT" >/dev/null
 docker pull -q "$WEB" >/dev/null
+# Both :latest tags must come from the same commit (the workflow moves them one after the other).
+rev() { docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1"; }
+[ "$(rev "$WEB")" = "$(rev "$BOT")" ] || exit 0
+
 # A bot-only change can leave the web image unchanged, so compare both.
 latest="$(docker image inspect -f '{{.Id}}' "$WEB") $(docker image inspect -f '{{.Id}}' "$BOT")"
 running="$(docker inspect -f '{{.Image}}' "web-$SERVICE_UUID" 2>/dev/null || echo none) $(docker inspect -f '{{.Image}}' "bot-$SERVICE_UUID" 2>/dev/null || echo none)"
