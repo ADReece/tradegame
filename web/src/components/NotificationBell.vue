@@ -4,15 +4,20 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import ChatText from './ChatText.vue'
 import Icon from './Icon.vue'
 import { get, post } from '../api/client'
+import { useAction } from '../action'
+import { n } from '../format'
 import { realtime } from '../realtime'
 import { useSession } from '../stores/session'
 import { timeAgo } from '../format'
-import type { ChatMessage } from '../api/types'
+import type { ActionResult, ChatMessage } from '../api/types'
 
 const session = useSession()
 const open = ref(false)
 const items = ref<ChatMessage[]>([])
 const unread = ref(0)
+// How many notices have silver or items waiting.
+const toCollect = ref(0)
+const { busy, run } = useAction()
 const seenId = ref(0)
 // What was unread when you opened it stays highlighted while it's open.
 const highlightAbove = ref(0)
@@ -21,9 +26,10 @@ let timer: number | undefined
 
 async function load() {
   try {
-    const r = await get<{ notifications: ChatMessage[]; unread: number; seen_id: number }>('/notifications')
+    const r = await get<{ notifications: ChatMessage[]; unread: number; seen_id: number; to_collect: number }>('/notifications')
     items.value = r.notifications
     unread.value = r.unread
+    toCollect.value = r.to_collect
     seenId.value = r.seen_id
   } catch { /* try again later */ }
 }
@@ -38,10 +44,28 @@ async function toggle() {
 function arrived(m: ChatMessage) {
   if (!m.system || !m.whisper || items.value.some((x) => x.id === m.id)) return
   items.value.unshift(m)
-  items.value.splice(40)
+  // Keep older notices that still have something to collect.
+  items.value = items.value.filter((x, i) => i < 40 || (x.parcel && !x.parcel.collected))
+  if (m.parcel && !m.parcel.collected) toCollect.value++
   if (open.value) post('/notifications/read').catch(() => {})
   else unread.value++
 }
+async function collect(m: ChatMessage) {
+  if (await run(() => post<ActionResult>(`/notifications/parcels/${m.parcel!.id}/collect`))) {
+    m.parcel!.collected = true
+    toCollect.value = Math.max(0, toCollect.value - 1)
+  }
+}
+async function collectAll() {
+  if (await run(() => post<ActionResult>('/notifications/collect'))) {
+    items.value.forEach((m) => { if (m.parcel) m.parcel.collected = true })
+    toCollect.value = 0
+  }
+}
+const contents = (m: ChatMessage) => [
+  m.parcel?.silver ? `${n(m.parcel.silver)} silver` : '',
+  m.parcel?.item ? `${m.parcel.item.name}${m.parcel.quantity > 1 ? ' ×' + m.parcel.quantity : ''}` : '',
+].filter(Boolean).join(' and ')
 const outside = (e: MouseEvent) => { if (open.value && root.value && !root.value.contains(e.target as Node)) open.value = false }
 const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') open.value = false }
 
@@ -65,14 +89,19 @@ onUnmounted(() => {
 <template>
   <div ref="root" class="bell">
     <button type="button" class="bell-btn" :aria-label="unread ? `Notifications, ${unread} unread` : 'Notifications'" :aria-expanded="open" @click="toggle">
-      <Icon name="bell" /><span v-if="unread" class="bell-count">{{ unread > 99 ? '99+' : unread }}</span>
+      <Icon name="bell" /><span v-if="unread || toCollect" class="bell-count">{{ (unread || toCollect) > 99 ? '99+' : unread || toCollect }}</span>
     </button>
     <div v-if="open" class="bell-menu" role="dialog" aria-label="Notifications">
-      <div class="bell-head">Notifications</div>
+      <div class="bell-head">Notifications<button v-if="toCollect > 1" type="button" class="btn btn-sm" :disabled="busy" @click="collectAll">Collect all ({{ toCollect }})</button></div>
       <p v-if="!items.length" class="muted small bell-empty">Nothing yet. Fights, party news, trades and pets will show up here.</p>
       <ul v-else>
         <li v-for="m in items" :key="m.id" :class="{ unread: m.id > highlightAbove }">
           <div><ChatText :message="m" floating /></div>
+          <div v-if="m.parcel && contents(m)" class="bell-parcel">
+            <span class="small"><Icon v-if="m.parcel.silver" name="silver" /> {{ contents(m) }}</span>
+            <span v-if="m.parcel.collected" class="muted small">Collected</span>
+            <button v-else type="button" class="btn btn-sm" :disabled="busy" @click="collect(m)">Collect</button>
+          </div>
           <div class="muted small">{{ timeAgo(m.sent_at) }}</div>
         </li>
       </ul>

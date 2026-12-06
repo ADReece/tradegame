@@ -126,9 +126,11 @@ class AuctionController extends Controller
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }
 
+    /** Buy now. Consumables can be bought a few at a time: quantity (default: all of them). The items arrive in a notification to collect. */
     public function buyout(Request $request, Auction $auction): JsonResponse
     {
-        $a = $this->auctions->buyout($this->character($request), $auction);
+        $data = $request->validate(['quantity' => ['sometimes', 'nullable', 'integer', 'min:1']]);
+        $a = $this->auctions->buyout($this->character($request), $auction, isset($data['quantity']) ? (int) $data['quantity'] : null);
 
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }

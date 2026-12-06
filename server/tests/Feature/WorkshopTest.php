@@ -240,6 +240,7 @@ class WorkshopTest extends TestCase
         // Auction one +1 copy: the buyer gets it at +1.
         $a = $this->postJson('/api/v1/auctions', ['item_id' => $pet->id, 'plus' => 1, 'quantity' => 1, 'starting_bid' => 10, 'buyout' => 100, 'hours' => 24])->assertCreated()->assertJsonPath('auction.item.plus', 1);
         $this->actingAsPlayer($buyer)->postJson('/api/v1/auctions/'.$a->json('auction.id').'/buyout')->assertOk();
+        $this->postJson('/api/v1/notifications/collect')->assertOk();
         $this->assertSame(1, (int) $buyer->inventory()->where('item_id', $pet->id)->where('plus', 1)->value('quantity'));
 
         // Trade the other +1 copy directly.

@@ -51,6 +51,7 @@ class BotService
         private readonly RaidService $raids,
         private readonly PartyService $parties,
         private readonly WorkshopService $workshop,
+        private readonly ParcelService $parcels,
     ) {}
 
     /**
@@ -194,6 +195,7 @@ class BotService
         $step('claimed daily', fn () => $bot->fresh()->dailyAvailable() && $this->characters->claimDaily($bot->fresh()));
         $step('accepted party invite', fn () => $this->acceptInvite($bot));
         $step('collected pets', fn () => count($this->pets->collect($bot->fresh())));
+        $step('collected notifications', fn () => $this->parcels->collectAll($bot->fresh()));
         $step('healed', fn () => $this->heal($bot));
         $step('drank energy', fn () => $this->energise($bot));
         $step('helped in a fight', fn () => $this->help($bot));
@@ -366,6 +368,7 @@ class BotService
                 : self::score($gear[$item->slot] ?? null);
             if (self::score($item) > $worn + 0.5) {
                 $this->auctions->buyout($c, $a);
+                $this->parcels->collectAll($c);
 
                 return true;
             }

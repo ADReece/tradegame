@@ -23,6 +23,8 @@ class AuctionResource extends JsonResource
             'buyout' => (int) $this->buyout,
             // Per unit, so listings with different stack sizes compare fairly.
             'unit_buyout' => round($this->buyout / max(1, $this->quantity), 2),
+            // Consumables can be bought a few at a time (POST buyout with a quantity).
+            'splittable' => $this->isSplittable(),
             'has_bids' => $this->high_bidder_id !== null,
             'is_mine' => $me !== null && $this->seller_id === $me,
             'is_winning' => $me !== null && $this->high_bidder_id === $me,

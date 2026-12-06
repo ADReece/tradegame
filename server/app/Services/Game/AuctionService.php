@@ -5,6 +5,7 @@ namespace App\Services\Game;
 use App\Enums\Slot;
 use App\Enums\UseAction;
 use App\Game\GameException;
+use App\Game\Mention;
 use App\Models\Auction;
 use App\Models\Character;
 use App\Models\Item;
@@ -25,6 +26,7 @@ class AuctionService
     public function __construct(
         private readonly CharacterService $characters,
         private readonly InventoryService $inventory,
+        private readonly ParcelService $parcels,
     ) {}
 
     /**
@@ -167,33 +169,114 @@ class AuctionService
         });
     }
 
-    public function buyout(Character $c, Auction $auction): Auction
+    /**
+     * Buys a listing outright, or just $qty of a consumable stack (null = all
+     * of it) at the same price each, rounded up. The buyer collects the items
+     * and the seller the silver from their notifications. Returns the sale.
+     */
+    public function buyout(Character $c, Auction $auction, ?int $qty = null): Auction
     {
-        return DB::transaction(function () use ($c, $auction) {
-            $a = Auction::lockForUpdate()->findOrFail($auction->id);
+        return DB::transaction(function () use ($c, $auction, $qty) {
+            $a = Auction::with('item')->lockForUpdate()->findOrFail($auction->id);
             if (! $a->isOpen()) {
                 throw new GameException('That auction has ended.');
             }
             if ($a->seller_id === $c->id) {
                 throw new GameException('You cannot buy your own listing.');
             }
+            $qty ??= (int) $a->quantity;
+            if ($qty < 1 || $qty > $a->quantity) {
+                throw new GameException('There '.($a->quantity === 1 ? 'is only 1' : "are only {$a->quantity}").' for sale.');
+            }
+            $partial = $qty < $a->quantity;
+            if ($partial && ! $a->isSplittable()) {
+                throw new GameException('Only consumables can be bought a few at a time. Buy the whole lot.');
+            }
+            $cost = $partial ? (int) ceil($a->buyout * $qty / $a->quantity) : (int) $a->buyout;
             $ids = array_unique(array_filter([$c->id, $a->seller_id, $a->high_bidder_id]));
-            $chars = Character::whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $chars = Character::with('user')->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $me = $chars[$c->id];
-            if ($me->silver < $a->buyout) {
+            if ($me->silver < $cost) {
                 throw new GameException('You do not have enough silver.');
             }
-            if ($a->high_bidder_id) {
-                $chars[$a->high_bidder_id]->increment('silver', $a->current_bid);
-                $me->refresh();
-            }
-            $me->decrement('silver', $a->buyout);
-            $chars[$a->seller_id]->increment('silver', $a->buyout);
-            $this->inventory->give($me, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp, suffix: (string) $a->suffix);
-            $a->update(['status' => 'sold', 'high_bidder_id' => $me->id, 'current_bid' => $a->buyout, 'closed_at' => now()]);
 
-            return $a;
+            if ($partial) {
+                $sale = $this->split($a, $me, $qty, $cost, $chars);
+            } else {
+                if ($a->high_bidder_id) {
+                    $chars[$a->high_bidder_id]->increment('silver', $a->current_bid);
+                }
+                $a->update(['status' => 'sold', 'high_bidder_id' => $me->id, 'current_bid' => $a->buyout, 'closed_at' => now()]);
+                $sale = $a;
+            }
+            $me->decrement('silver', $cost);
+            $this->deliverSale($sale, $me, $chars[$a->seller_id] ?? null, $cost);
+
+            return $sale;
         });
+    }
+
+    /**
+     * Takes $qty off an open consumable listing as its own sold row. What's
+     * left keeps the same prices each, and a standing bid shrinks to match
+     * (the difference goes back to the bidder).
+     *
+     * @param  \Illuminate\Support\Collection<int, Character>  $chars  the locked buyer, seller and high bidder
+     */
+    private function split(Auction $a, Character $buyer, int $qty, int $cost, \Illuminate\Support\Collection $chars): Auction
+    {
+        $q = (int) $a->quantity;
+        $left = $q - $qty;
+        $restBuyout = (int) $a->buyout - $cost;
+        if ($restBuyout < 2) {
+            throw new GameException('That would leave too little to sell. Buy the whole lot.');
+        }
+        $restStart = min(max(1, intdiv($a->starting_bid * $left, $q)), $restBuyout - 1);
+        $rest = ['quantity' => $left, 'buyout' => $restBuyout, 'starting_bid' => $restStart];
+        if ($a->high_bidder_id) {
+            $restBid = min(max($restStart, intdiv($a->current_bid * $left, $q)), $restBuyout - 1);
+            $refund = (int) $a->current_bid - $restBid;
+            $rest['current_bid'] = $restBid;
+            $bidder = $chars[$a->high_bidder_id];
+            if ($refund > 0) {
+                $bidder->increment('silver', $refund);
+            }
+            if ($bidder->user) {
+                $what = Mention::item($a->item->copyFrom($a));
+                $this->parcels->send($bidder, "Some of the {$what} you bid on were bought outright. Your bid now covers the {$left} left at ".number_format($restBid).' silver'.($refund > 0 ? '; '.number_format($refund).' silver came back to you' : '').'.', [$what]);
+            }
+        }
+
+        $sale = $a->replicate();
+        $sale->fill([
+            'quantity' => $qty, 'starting_bid' => max(1, $cost - 1), 'buyout' => $cost, 'current_bid' => $cost,
+            'high_bidder_id' => $buyer->id, 'status' => 'sold', 'closed_at' => now(),
+        ]);
+        $sale->save();
+        $a->update($rest);
+
+        return $sale;
+    }
+
+    /** Sends a sale's items to the buyer and its silver to the seller, each in a notification to collect. */
+    private function deliverSale(Auction $sale, ?Character $buyer, ?Character $seller, int $price): void
+    {
+        $what = Mention::item($sale->item->copyFrom($sale));
+        $lot = $sale->quantity > 1 ? " ×{$sale->quantity}" : '';
+        $silver = number_format($price);
+        if ($buyer?->user) {
+            $this->parcels->send($buyer, "🛒 You bought {$what}{$lot} for {$silver} silver. Collect it here.", [$what], item: $this->copyOf($sale));
+        }
+        if ($seller?->user) {
+            $who = $buyer ? Mention::player($buyer) : null;
+            $this->parcels->send($seller, "💰 Your {$what}{$lot} sold".($who ? " to {$who}" : '')." for {$silver} silver. Collect it here.", array_filter([$what, $who]), silver: $price);
+        }
+    }
+
+    /** @return array<string, int|string> the item copy a listing holds, as parcel attributes */
+    private function copyOf(Auction $a): array
+    {
+        return ['item_id' => $a->item_id, 'quantity' => (int) $a->quantity, 'plus' => (int) $a->plus, 'pet_level' => (int) $a->pet_level, 'pet_xp' => (int) $a->pet_xp, 'suffix' => (string) $a->suffix];
     }
 
     public function cancel(Character $c, Auction $auction): void
@@ -214,27 +297,39 @@ class AuctionService
         });
     }
 
-    /** Closes auctions past their end time. Returns how many were settled. */
+    /**
+     * Closes auctions past their end time: the winner collects the items and the
+     * seller the silver (or, unsold, the items back) from their notifications.
+     * Returns how many were settled.
+     */
     public function settle(): int
     {
         $n = 0;
         foreach (Auction::where('status', 'open')->where('ends_at', '<=', now())->pluck('id') as $id) {
             DB::transaction(function () use ($id, &$n) {
-                $a = Auction::lockForUpdate()->find($id);
+                $a = Auction::with('item')->lockForUpdate()->find($id);
                 if (! $a || $a->status !== 'open') {
                     return;
                 }
+                $what = Mention::item($a->item->copyFrom($a));
+                $lot = $a->quantity > 1 ? " ×{$a->quantity}" : '';
                 if ($a->high_bidder_id) {
-                    $buyer = Character::lockForUpdate()->find($a->high_bidder_id);
-                    Character::whereKey($a->seller_id)->increment('silver', $a->current_bid);
-                    if ($buyer) {
-                        $this->inventory->give($buyer, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp, suffix: (string) $a->suffix);
+                    $chars = Character::with('user')->whereIn('id', [$a->seller_id, $a->high_bidder_id])->get()->keyBy('id');
+                    $buyer = $chars[$a->high_bidder_id] ?? null;
+                    $seller = $chars[$a->seller_id] ?? null;
+                    $price = number_format($a->current_bid);
+                    if ($buyer?->user) {
+                        $this->parcels->send($buyer, "🔨 You won the auction for {$what}{$lot} with your bid of {$price} silver. Collect it here.", [$what], item: $this->copyOf($a));
+                    }
+                    if ($seller?->user) {
+                        $who = $buyer ? Mention::player($buyer) : null;
+                        $this->parcels->send($seller, "💰 Your {$what}{$lot} sold".($who ? " to {$who}" : '')." for {$price} silver. Collect it here.", array_filter([$what, $who]), silver: (int) $a->current_bid);
                     }
                     $a->update(['status' => 'sold', 'closed_at' => now()]);
                 } else {
-                    $seller = Character::lockForUpdate()->find($a->seller_id);
-                    if ($seller) {
-                        $this->inventory->give($seller, $a->item_id, $a->quantity, plus: (int) $a->plus, petLevel: (int) $a->pet_level, petXp: (int) $a->pet_xp, suffix: (string) $a->suffix);
+                    $seller = Character::with('user')->find($a->seller_id);
+                    if ($seller?->user) {
+                        $this->parcels->send($seller, "⌛ Nobody bought your {$what}{$lot}. Collect it here.", [$what], item: $this->copyOf($a));
                     }
                     $a->update(['status' => 'expired', 'closed_at' => now()]);
                 }

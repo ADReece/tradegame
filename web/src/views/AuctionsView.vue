@@ -61,9 +61,19 @@ function variants(g: AuctionGroup): string {
 }
 const refresh = () => (showing.value ? loadDetail() : search())
 
+// How many to buy from each consumable listing (defaults to the whole lot).
+const buyQty = reactive<Record<number, number>>({})
+const qtyOf = (a: Auction) => (a.splittable ? Math.min(Math.max(1, Math.floor(buyQty[a.id] ?? a.quantity)), a.quantity) : a.quantity)
+// Mirrors the server: a part lot costs its share of the buyout, rounded up.
+const costOf = (a: Auction) => { const q = qtyOf(a); return q === a.quantity ? a.buyout : Math.ceil((a.buyout * q) / a.quantity) }
 async function buy(a: Auction) {
-  if (!confirm(`Buy ${copyName(a.item)}${a.quantity > 1 ? ' ×' + a.quantity : ''} for ${n(a.buyout)} silver?`)) return
-  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`))) { flash.show('success', `Bought ${copyName(a.item)}.`); refresh() }
+  const q = qtyOf(a), cost = costOf(a)
+  if (!confirm(`Buy ${copyName(a.item)}${q > 1 ? ' ×' + q : ''} for ${n(cost)} silver?`)) return
+  if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`, q < a.quantity ? { quantity: q } : {}))) {
+    flash.show('success', `Bought ${copyName(a.item)}${q > 1 ? ' ×' + q : ''}. Collect it from your notifications.`)
+    delete buyQty[a.id]
+    refresh()
+  }
 }
 function openBid(a: Auction) { bidFor.value = a; bidAmount.value = a.minimum_bid }
 async function bid() {
@@ -195,7 +205,8 @@ onMounted(() => (tab.value === 'browse' ? (showing.value ? loadDetail() : search
           <span class="ah-o-actions" role="cell">
             <button v-if="a.is_mine" class="btn btn-ghost btn-sm" @click="tab = 'mine'">Manage</button>
             <template v-else>
-              <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < a.buyout" @click="buy(a)">Buy</button>
+              <input v-if="a.splittable && a.quantity > 1" v-model.number="buyQty[a.id]" class="ah-buy-qty" type="number" min="1" :max="a.quantity" :placeholder="String(a.quantity)" :aria-label="`How many of ${a.quantity} to buy`" />
+              <button class="btn btn-sm" :disabled="busy || (session.character?.silver ?? 0) < costOf(a)" :title="`${n(costOf(a))} silver`" @click="buy(a)">Buy<template v-if="a.splittable && qtyOf(a) < a.quantity"> {{ qtyOf(a) }}</template></button>
               <button class="btn btn-ghost btn-sm" @click="openBid(a)">{{ a.is_winning ? 'Raise' : 'Bid' }}</button>
             </template>
           </span>

@@ -583,11 +583,12 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .bell-btn:hover { border-color: var(--accent); }
 .bell-count { position: absolute; top: -6px; right: -6px; min-width: 1.4em; padding: 0 4px; border-radius: 999px; background: var(--danger, #e5484d); color: #fff; font-size: .68rem; font-weight: 800; line-height: 1.4em; text-align: center; }
 .bell-menu { position: absolute; right: 0; top: calc(100% + 8px); width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 520px); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 12px 40px rgba(0,0,0,.5); z-index: 40; }
-.bell-head { position: sticky; top: 0; padding: 10px 14px; font-weight: 700; background: var(--panel); border-bottom: 1px solid var(--line); }
+.bell-head { position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; font-weight: 700; background: var(--panel); border-bottom: 1px solid var(--line); }
 .bell-menu ul { list-style: none; margin: 0; padding: 0; }
 .bell-menu li { padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: .9rem; }
 .bell-menu li.unread { background: color-mix(in srgb, var(--accent) 10%, transparent); border-left: 3px solid var(--accent); }
 .bell-empty { padding: 12px 14px; margin: 0; }
+.bell-parcel { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 2px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; }
 @media (max-width: 900px) { .bell-menu { position: fixed; right: 12px; top: 96px; max-height: calc(100vh - 190px); } }
 
 /* Phones: silver and gold stay visible. The top bar becomes two rows: the
@@ -736,6 +737,7 @@ button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
 .ah-o-each { font-weight: 700; }
 .ah-o-seller { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ah-o-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.ah-buy-qty { width: 56px; padding: 2px 6px; }
 @media (max-width: 1100px) {
   .ah-order-head { display: none; }
   .ah-order { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px 10px; padding: 10px 4px; }
