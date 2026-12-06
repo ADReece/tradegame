@@ -16,9 +16,11 @@ permissions:
   contents: read
   packages: write
 
+# Releases from main queue up one at a time (a newer push replaces a queued one);
+# pull request builds have their own group so they never replace a release.
 concurrency:
-  group: images
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('images-pr-{0}', github.ref) || 'images' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -78,6 +80,12 @@ jobs:
       - name: Tag latest
         if: github.event_name != 'pull_request'
         run: |
+          # A re-run of an older commit must not move production back; roll back by pinning a tag in Coolify.
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::warning::$GITHUB_SHA is no longer the head of main ($head); not moving :latest."
+            exit 0
+          fi
           T=${{ steps.tag.outputs.tag }}
           docker buildx imagetools create -t $REGISTRY/tradegame-bot:latest $REGISTRY/tradegame-bot:$T
           docker buildx imagetools create -t $REGISTRY/tradegame:latest $REGISTRY/tradegame:$T
