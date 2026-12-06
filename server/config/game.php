@@ -255,6 +255,21 @@ return [
         'invite_hours' => 1,
     ],
 
+    /* Guilds: their own chat, no attacking each other, a bank fed by a tax on
+       members' looted silver (hunts, raids, PvP), shared storage, and wars.
+       In a war, enemy members can be attacked across war.level_range levels;
+       each PvP win between them scores, and when it ends (after war.hours, or
+       a surrender) the winner takes war.spoils_pct% of the loser's bank. */
+    'guild' => [
+        'create_cost' => 5000,
+        'max_members' => 30,
+        'max_tax_pct' => 25,
+        'invite_hours' => 24,
+        'storage_slots' => 100,
+        'log' => 50,
+        'war' => ['hours' => 24, 'level_range' => 10, 'spoils_pct' => 10],
+    ],
+
     /* Creatures very rarely carry gold: gold => chance (%) per won hunt,
        checked largest first (10 gold at 0.001%, else 1 gold at 0.01%). */
     'gold_drops' => [10 => 0.001, 1 => 0.01],

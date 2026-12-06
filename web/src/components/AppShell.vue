@@ -30,22 +30,24 @@ const raidLive = ref(false)
 const bossLive = ref(false)
 const tradesWaiting = ref(0)
 const partyWaiting = ref(0)
+const guildWaiting = ref(0)
 
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
 watch(() => route.fullPath, () => {
   navOpen.value = false
-  if (route.path === '/party') setTimeout(checkRaids, 1500)
+  if (route.path === '/party' || route.path === '/guild') setTimeout(checkRaids, 1500)
 })
 
 async function checkRaids() {
   if (!session.signedIn) return
   try {
-    const [r, t, p] = await Promise.all([get<{ events: unknown[]; world: { status: string } | null }>('/raids'), get<{ incoming: unknown[] }>('/trades'), get<{ invites: unknown[] }>('/party')])
+    const [r, t, p, g] = await Promise.all([get<{ events: unknown[]; world: { status: string } | null }>('/raids'), get<{ incoming: unknown[] }>('/trades'), get<{ invites: unknown[] }>('/party'), get<{ invites: unknown[] }>('/guild')])
     raidLive.value = r.events.length > 0
     bossLive.value = r.world?.status === 'active'
     tradesWaiting.value = t.incoming.length
     partyWaiting.value = p.invites.length
+    guildWaiting.value = g.invites.length
   } catch { /* the badges are a nicety */ }
 }
 let timer: number | undefined
@@ -77,6 +79,9 @@ onMounted(() => {
     } else if (note.type === 'party.invite') {
       flash.show('info', `${d.from} invited you to their party. Open Party to accept.`, 8000)
       partyWaiting.value++
+    } else if (note.type === 'guild.invite') {
+      flash.show('info', `${d.from} invited you to the guild ${d.guild}. Open Guild to accept.`, 8000)
+      guildWaiting.value++
     } else if (note.type === 'raid.won') {
       // A boss you fought fell to someone else's blow: your share, over whatever page you're on.
       flash.show('success', `${d.headline}${d.by ? ` by ${d.by}'s blow` : ''}! You placed #${d.rank}: +${n(d.silver)} silver, +${n(d.xp)} xp.`, 8000)
@@ -131,7 +136,7 @@ async function logout() {
       <div v-for="sec in sections" :key="sec.title" class="nav-section">
         <div class="nav-heading">{{ sec.title }}</div>
         <RouterLink v-for="[to, label, ico] in sec.links" :key="to" :to="to" :class="{ active: isActive(to) }">
-          <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/hunt' && bossLive" class="boss-live" title="The world boss is roaming" aria-label="World boss active"><Icon name="boss" /></span><span v-if="to === '/raids' && raidLive" class="boss-live" title="A raid is live" aria-label="Raid live"><Icon name="boss" /></span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span>
+          <Icon :name="ico" /><span>{{ label }}</span><span v-if="to === '/hunt' && bossLive" class="boss-live" title="The world boss is roaming" aria-label="World boss active"><Icon name="boss" /></span><span v-if="to === '/raids' && raidLive" class="boss-live" title="A raid is live" aria-label="Raid live"><Icon name="boss" /></span><span v-if="to === '/trades' && tradesWaiting" class="tab-count">{{ tradesWaiting }}</span><span v-if="to === '/party' && partyWaiting" class="tab-count">{{ partyWaiting }}</span><span v-if="to === '/guild' && guildWaiting" class="tab-count">{{ guildWaiting }}</span>
         </RouterLink>
       </div>
       <div class="nav-bottom">

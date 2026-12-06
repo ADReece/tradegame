@@ -31,6 +31,7 @@ class HuntService
         private readonly ChatService $chat,
         private readonly PartyService $parties,
         private readonly PetService $pets,
+        private readonly GuildService $guilds,
     ) {}
 
     public function energyCost(array $effects, bool $won): int
@@ -655,8 +656,10 @@ class HuntService
     {
         $silver = (int) round($silver * (1 + ($effects['silver_pct'] ?? 0) / 100));
         $xp = (int) round($enemy->xp() * (1 + ($effects['xp_pct'] ?? 0) / 100));
+        $tax = $this->guilds->tax($c, $silver);
+        $silver -= $tax;
         $c->silver += $silver;
-        $log->add('silver', number_format($silver).' silver gained.', ['silver' => $silver]);
+        $log->add('silver', number_format($silver).' silver gained'.($tax > 0 ? ' ('.number_format($tax).' more went to your guild bank as tax)' : '').'.', ['silver' => $silver, 'guild_tax' => $tax]);
         $gold = $this->goldDrop($enemy);
         if ($gold > 0) {
             $c->gold += $gold;

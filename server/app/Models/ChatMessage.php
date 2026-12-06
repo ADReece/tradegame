@@ -36,6 +36,11 @@ class ChatMessage extends Model
         return $this->belongsTo(User::class, 'about_user_id');
     }
 
+    public function guild(): BelongsTo
+    {
+        return $this->belongsTo(Guild::class);
+    }
+
     /** Silver or items sent with this notice, to collect. */
     public function parcel(): HasOne
     {

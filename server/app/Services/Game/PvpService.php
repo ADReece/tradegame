@@ -25,6 +25,7 @@ class PvpService
         private readonly Balance $balance,
         private readonly CharacterService $characters,
         private readonly ChatService $chat,
+        private readonly GuildService $guilds,
     ) {}
 
     /**
@@ -57,10 +58,17 @@ class PvpService
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
+        if ($a->guild_id && $a->guild_id === $d->guild_id) {
+            return "{$d->name()} is in your guild.";
+        }
         if ($d->isShielded()) {
             return "{$d->name()} is shielded and cannot be attacked right now.";
         }
         $range = (int) config('game.pvp.level_range');
+        // Guilds at war can reach each other's members across a wider range.
+        if (abs($d->level - $a->level) > $range && GuildService::atWar($a, $d)) {
+            $range = max($range, (int) config('game.guild.war.level_range'));
+        }
         if (abs($d->level - $a->level) > $range) {
             return "You can only attack players within {$range} levels of you (level ".max(1, $a->level - $range).'–'.($a->level + $range).').';
         }
@@ -380,6 +388,7 @@ class PvpService
                 }
             }
             $s = $this->settle($striker, $target, $counter, $log);
+            $this->guilds->recordFight($a->guild_id, $d->guild_id, $s['winner']?->guild_id);
 
             $record = AttackLog::create([
                 'attacker_id' => $a->id, 'defender_id' => $d->id, 'winner_id' => $s['winner']?->id,
@@ -447,18 +456,19 @@ class PvpService
             $winner = $striker;
             $silver = $stakes['win']['silver'];
             $delta = $stakes['win']['rating'];
-            $striker->silver += $silver;
             $target->silver = max(0, $target->silver - $silver);
+            $tax = $this->guilds->tax($striker, $silver);
+            $striker->silver += $silver - $tax;
             $striker->rating += $delta;
             $target->rating -= $delta;
             $target->shield_until = now()->addSeconds(config('game.pvp.shield_seconds'));
-            $log->add('win', "Victory! You overpowered {$target->name()} and took ".number_format($silver)." silver. +$delta rating. {$target->name()} is shielded for an hour.", ['silver' => $silver, 'rating' => $delta]);
+            $log->add('win', "Victory! You overpowered {$target->name()} and took ".number_format($silver).' silver'.self::taxNote($tax).". +$delta rating. {$target->name()} is shielded for an hour.", ['silver' => $silver, 'rating' => $delta, 'guild_tax' => $tax]);
         } elseif ($fight['outcome'] === 'loss') {
             $winner = $target;
             $silver = -$stakes['loss']['silver'];
             $delta = -$stakes['loss']['rating'];
             $striker->silver = max(0, $striker->silver - $silver);
-            $target->silver += $silver;
+            $target->silver += $silver - $this->guilds->tax($target, $silver);
             $striker->rating -= $delta;
             $target->rating += $delta;
             $log->add('loss', "Defeat. {$target->name()} beat you back and took ".number_format($silver)." silver. -$delta rating.", ['silver' => -$silver, 'rating' => -$delta]);
@@ -475,6 +485,11 @@ class PvpService
         $target->save();
 
         return ['winner' => $winner, 'silver' => $silver, 'delta' => $delta, 'striker_taken' => $fight['attacker_taken'], 'target_taken' => $fight['defender_taken']];
+    }
+
+    private static function taxNote(int $tax): string
+    {
+        return $tax > 0 ? ' ('.number_format($tax).' to your guild bank)' : '';
     }
 
     /** A system whisper in chat, plus a live alert (and a Discord DM via the bot). */

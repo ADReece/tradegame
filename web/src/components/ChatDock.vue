@@ -6,13 +6,16 @@ import ChatText from './ChatText.vue'
 import { ApiError, del, get, post } from '../api/client'
 import { askConfirm } from '../confirm'
 import { realtime } from '../realtime'
+import { onNotice } from '../notices'
 import { useSession } from '../stores/session'
 import type { ChatMessage } from '../api/types'
 
 const session = useSession()
 const messages = ref<ChatMessage[]>([])
 const open = ref(localStore('open') === '1' && window.innerWidth > 900)
-const filter = ref<'all' | 'whisper'>('all')
+const filter = ref<'all' | 'guild' | 'whisper'>('all')
+// Your guild, for its tab and live channel.
+const guild = ref<{ id: number; name: string; tag: string } | null>(null)
 const text = ref('')
 const error = ref('')
 const sending = ref(false)
@@ -32,7 +35,8 @@ function localStore(k: string, v?: string): string | null {
   return null
 }
 
-const visible = computed(() => (filter.value === 'whisper' ? messages.value.filter((m) => m.whisper) : messages.value))
+const visible = computed(() => (filter.value === 'whisper' ? messages.value.filter((m) => m.whisper) : filter.value === 'guild' ? messages.value.filter((m) => m.guild) : messages.value))
+const unreadGuild = computed(() => unread.value.some((m) => m.guild))
 const unread = computed(() => messages.value.filter((m) => m.id > seen.value && m.from !== session.user?.name))
 const unreadWhispers = computed(() => unread.value.some((m) => m.whisper))
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -111,11 +115,25 @@ function markSeen() {
 
 async function poll() {
   try {
-    const r = await get<{ messages: ChatMessage[]; removed?: number[]; muted_until?: string | null }>('/chat', { after: lastId })
+    const r = await get<{ messages: ChatMessage[]; removed?: number[]; muted_until?: string | null; guild?: { id: number; name: string; tag: string } | null }>('/chat', { after: lastId })
+    setGuild(r.guild ?? null)
     add(r.messages)
     drop(r.removed ?? [])
     mutedUntil.value = r.muted_until ?? null
   } catch { /* try again next tick */ }
+}
+
+// Guild chat arrives on your own channel, like whispers.
+function setGuild(g: { id: number; name: string; tag: string } | null) {
+  guild.value = g
+  if (!g) {
+    messages.value = messages.value.filter((m) => !m.guild)
+    if (filter.value === 'guild') {
+      filter.value = 'all'
+      // A line meant for the guild must not go out to world chat instead.
+      text.value = ''
+    }
+  }
 }
 
 function schedule() {
@@ -160,7 +178,9 @@ async function send() {
   sending.value = true
   error.value = ''
   try {
-    const r = await post<{ message: ChatMessage }>('/chat', { text: t })
+    // On the Guild tab, plain lines go to the guild; commands still work.
+    const toGuild = filter.value === 'guild' && !t.startsWith('/')
+    const r = await post<{ message: ChatMessage }>('/chat', toGuild ? { text: t, channel: 'guild' } : { text: t })
     add([r.message])
     const keep = t.match(/^\/(w|whisper|msg|tell)\s+\S+\s/i)
     text.value = keep ? keep[0] : ''
@@ -189,9 +209,12 @@ onMounted(async () => {
   if (echo && session.user) echo.private(`users.${session.user.id}`).listen('.chat.message', (m: ChatMessage) => add([m])).listen('.chat.removed', (e: { ids: number[] }) => drop(e.ids))
   document.addEventListener('keydown', onKey)
   document.addEventListener('visibilitychange', onVisibility)
+  stopGuildNotices = onNotice(() => poll(), 'guild.updated')
 })
+let stopGuildNotices: (() => void) | undefined
 onUnmounted(() => {
   clearTimeout(timer)
+  stopGuildNotices?.()
   document.removeEventListener('keydown', onKey)
   document.removeEventListener('visibilitychange', onVisibility)
 })
@@ -206,13 +229,15 @@ onUnmounted(() => {
       <header class="chat-head">
         <div class="chat-filter" role="tablist">
           <button type="button" role="tab" :aria-selected="filter === 'all'" @click="filter = 'all'">World</button>
+          <button v-if="guild" type="button" role="tab" :aria-selected="filter === 'guild'" :class="{ 'has-unread': unreadGuild && filter !== 'guild' }" @click="filter = 'guild'">Guild</button>
           <button type="button" role="tab" :aria-selected="filter === 'whisper'" @click="filter = 'whisper'">Whispers</button>
         </div>
         <button type="button" class="chat-close" aria-label="Close chat" @click="toggle(false)">×</button>
       </header>
       <ol ref="log" class="chat-log" aria-live="polite">
-        <li v-for="m in visible" :key="m.id" :class="['chat-msg', { 'is-system': m.system, 'is-whisper': m.whisper, 'is-mine': m.from === session.user?.name }]">
+        <li v-for="m in visible" :key="m.id" :class="['chat-msg', { 'is-system': m.system, 'is-whisper': m.whisper, 'is-guild': m.guild, 'is-mine': m.from === session.user?.name }]">
           <time>{{ hhmm(m.sent_at) }}</time>
+          <span v-if="m.guild && guild" class="chat-guild-tag">[{{ guild.tag }}]</span>
           <template v-if="m.system && (m.links?.length || m.item || m.about)">{{ ' ' }}<ChatText :message="m" floating /></template>
           <template v-else-if="m.system"> {{ m.text }}</template>
           <template v-else-if="m.whisper">
@@ -237,10 +262,10 @@ onUnmounted(() => {
       </ol>
       <p v-if="muted" class="chat-muted">You are muted until {{ new Date(mutedUntil!).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }}.</p>
       <form class="chat-form" autocomplete="off" @submit.prevent="send">
-        <input ref="input" v-model="text" type="text" maxlength="340" :placeholder="muted ? 'You are muted' : 'Say something…'" aria-label="Chat message" enterkeyhint="send" :disabled="muted" />
+        <input ref="input" v-model="text" type="text" maxlength="340" :placeholder="muted ? 'You are muted' : filter === 'guild' ? `Say something to ${guild?.name ?? 'your guild'}…` : 'Say something…'" aria-label="Chat message" enterkeyhint="send" :disabled="muted" />
         <button class="btn btn-sm" :disabled="sending || muted">Send</button>
       </form>
-      <div class="chat-hint"><code>/w name msg</code> to whisper · <code>/r msg</code> to reply · click a name for profile, whisper, trade or attack</div>
+      <div class="chat-hint"><code>/w name msg</code> to whisper · <code>/r msg</code> to reply ·<template v-if="guild"> <code>/g msg</code> for guild ·</template> click a name for profile, whisper, trade or attack</div>
     </section>
   </div>
 </template>

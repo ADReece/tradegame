@@ -15,6 +15,7 @@ interface Profile {
   gear: Record<GearSlot, Item | null>; effect_lines: string[]
   pvp: { wins: number; losses: number; draws: number }
   joined_at: string | null; last_seen_at: string | null; shield_until: string | null
+  guild: { name: string; tag: string; rank: string; at_war_with_you: boolean } | null
   can_attack: boolean; reason: string | null; energy_cost?: number
 }
 
@@ -48,6 +49,7 @@ onMounted(async () => {
       <template v-else>
         <div class="row small muted profile-meta">
           <span :class="online ? 'v-good' : ''">{{ online ? '● Online' : p.last_seen_at ? `Seen ${timeAgo(p.last_seen_at)}` : 'Never seen' }}</span>
+          <span v-if="p.guild" :class="{ 'v-bad': p.guild.at_war_with_you }" :title="p.guild.at_war_with_you ? 'Your guilds are at war' : ''"><Icon name="shield" /> [{{ p.guild.tag }}] {{ p.guild.name }}<template v-if="p.guild.rank !== 'member'"> · {{ p.guild.rank }}</template><template v-if="p.guild.at_war_with_you"> · at war</template></span>
           <span v-if="p.joined_at">Joined {{ timeAgo(p.joined_at) }}</span>
           <span v-if="p.shield_until"><Icon name="shield" /> Shielded for {{ timeUntil(p.shield_until) }}</span>
         </div>

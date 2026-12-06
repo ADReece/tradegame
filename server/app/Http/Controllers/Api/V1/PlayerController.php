@@ -8,6 +8,7 @@ use App\Models\AttackLog;
 use App\Models\Character;
 use App\Models\PendingAttack;
 use App\Models\User;
+use App\Services\Game\GuildService;
 use App\Services\Game\PvpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -83,6 +84,7 @@ class PlayerController extends Controller
             'is_me' => $c->id === $me->id,
             'rank' => Character::where('rating', '>', $c->rating)->count() + 1,
             'pvp' => ['wins' => $wins, 'losses' => $total - $wins - $draws, 'draws' => $draws],
+            'guild' => $c->guild ? ['name' => $c->guild->name, 'tag' => $c->guild->tag, 'rank' => $c->guild_rank, 'at_war_with_you' => GuildService::atWar($me, $c)] : null,
             'joined_at' => $c->created_at?->toIso8601String(),
             'last_seen_at' => $c->last_seen_at?->toIso8601String(),
             'shield_until' => $c->isShielded() ? $c->shield_until?->toIso8601String() : null,

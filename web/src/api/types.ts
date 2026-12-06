@@ -243,6 +243,8 @@ export interface ChatMessage {
   to: string | null
   system: boolean
   whisper: boolean
+  /** Said in your guild's chat. */
+  guild?: boolean
   text: string
   sent_at: string
   /** Items, creatures and players named in the text: each link's `text` shows as a hoverable link. */
@@ -328,3 +330,34 @@ export interface PartyView {
 
 /** A live update for you (see PlayerNotice on the server). */
 export interface Notice { type: string; data: Record<string, any> }
+
+export type GuildRank = 'member' | 'officer' | 'leader'
+export interface GuildMember { name: string; level: number; rank: GuildRank; is_you: boolean; online: boolean; tax_paid: number; joined_at: string | null }
+export interface GuildWar { id: number; enemy: string; enemy_tag: string; declared_by_us: boolean; our_wins: number; their_wins: number; active: boolean; ends_at: string; result: 'won' | 'lost' | 'draw' | null; surrendered: boolean; spoils: number }
+export interface GuildLogEntry { id: number; who: string | null; action: string; item: string | null; quantity: number; silver: number; at: string | null }
+export interface Guild {
+  id: number
+  name: string
+  tag: string
+  leader: string | null
+  your_rank: GuildRank
+  bank_silver: number
+  tax_pct: number
+  max_tax_pct: number
+  max_members: number
+  storage_slots: number
+  settings: { deposit_rank: GuildRank; withdraw_rank: GuildRank; bank_rank: GuildRank }
+  can: { invite: boolean; manage: boolean; deposit: boolean; withdraw: boolean; bank: boolean }
+  members: GuildMember[]
+  invited: string[]
+  storage: { id: number; quantity: number; item: Item }[]
+  log: GuildLogEntry[]
+  wars: GuildWar[]
+  war: { hours: number; level_range: number; spoils_pct: number }
+}
+export interface GuildView {
+  guild: Guild | null
+  invites: { id: number; from: string | null; guild: string | null; tag: string | null; members: number }[]
+  create_cost: number
+  guilds: { name: string; tag: string; members: number; leader: string | null; is_yours: boolean; at_war: boolean }[]
+}

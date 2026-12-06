@@ -8,7 +8,7 @@ export const viewKey = ref(0)
 // (Home is the logo.) Your bags are on the Character page.
 export const navSections = [
   { title: 'Fight', links: [['/hunt', 'Hunt', 'sword'], ['/raids', 'Raids', 'boss'], ['/ranks', 'Blood Ranks', 'skull']] },
-  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/pets', 'Pets', 'pet'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
+  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/guild', 'Guild', 'shield'], ['/pets', 'Pets', 'pet'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
   { title: 'Trading', links: [['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag']] },
 ] as const
 export const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const

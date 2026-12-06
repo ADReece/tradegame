@@ -88,6 +88,22 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::post('party/leave', [V1\PartyController::class, 'leave'])->name('party.leave');
         Route::post('party/kick', [V1\PartyController::class, 'kick'])->name('party.kick');
 
+        Route::get('guild', [V1\GuildController::class, 'show'])->name('guild');
+        Route::post('guild', [V1\GuildController::class, 'create'])->name('guild.create');
+        Route::post('guild/invite', [V1\GuildController::class, 'invite'])->name('guild.invite');
+        Route::post('guild/invites/{invite}/accept', [V1\GuildController::class, 'accept'])->whereNumber('invite')->name('guild.accept');
+        Route::post('guild/invites/{invite}/decline', [V1\GuildController::class, 'decline'])->whereNumber('invite')->name('guild.decline');
+        Route::post('guild/leave', [V1\GuildController::class, 'leave'])->name('guild.leave');
+        Route::post('guild/kick', [V1\GuildController::class, 'kick'])->name('guild.kick');
+        Route::post('guild/rank', [V1\GuildController::class, 'rank'])->name('guild.rank');
+        Route::post('guild/settings', [V1\GuildController::class, 'settings'])->name('guild.settings');
+        Route::post('guild/bank/deposit', [V1\GuildController::class, 'depositSilver'])->name('guild.bank.deposit');
+        Route::post('guild/bank/withdraw', [V1\GuildController::class, 'withdrawSilver'])->name('guild.bank.withdraw');
+        Route::post('guild/storage', [V1\GuildController::class, 'deposit'])->name('guild.storage.deposit');
+        Route::post('guild/storage/{storage}/withdraw', [V1\GuildController::class, 'withdraw'])->whereNumber('storage')->name('guild.storage.withdraw');
+        Route::post('guild/wars', [V1\GuildController::class, 'declareWar'])->name('guild.war');
+        Route::post('guild/wars/{war}/surrender', [V1\GuildController::class, 'surrender'])->whereNumber('war')->name('guild.war.surrender');
+
         Route::get('leaderboard/daily', [V1\LeaderboardController::class, 'daily'])->name('leaderboard.daily');
         Route::get('search', V1\SearchController::class)->name('search');
         Route::get('players', [V1\PlayerController::class, 'rankings'])->name('players');

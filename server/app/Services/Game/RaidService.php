@@ -34,6 +34,7 @@ class RaidService
         private readonly CharacterService $characters,
         private readonly InventoryService $inventory,
         private readonly ChatService $chat,
+        private readonly GuildService $guilds,
     ) {}
 
     // ------------------------------------------------------------------
@@ -379,6 +380,7 @@ class RaidService
             $share = $row->stage_damage / $total;
             $silver = (int) round($pot * $share + 40 * $boss->level * $mult);
             $xp = (int) round(($boss->xp() * $share + 8 * $boss->level) * $mult);
+            $silver -= $this->guilds->tax($c, $silver);
             $c->silver += $silver;
             $this->characters->addExp($c, $xp);
             $c->save();
@@ -557,6 +559,7 @@ class RaidService
             }
             $silver = (int) round($pot * $row->damage / $totalDmg + 100 * $boss->level * $mult);
             $xp = (int) round(($boss->xp() * $row->damage / $totalDmg + 20 * $boss->level) * $mult);
+            $silver -= $this->guilds->tax($c, $silver);
             $c->silver += $silver;
             $this->characters->addExp($c, $xp);
             $c->save();
