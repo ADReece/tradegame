@@ -28,5 +28,10 @@ triggered=$(cat "$STATE/triggered" 2>/dev/null || true)
 echo "$latest" > "$STATE/triggered"
 log "new image $latest (running $running): deploying"
 # Coolify pulls the images and recreates the containers; the web container migrates on start.
-curl -fsS -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" \
-  "http://127.0.0.1:8000/api/v1/deploy?uuid=$SERVICE_UUID" | log "$(cat)"
+if ! resp=$(curl -fsS -X POST -H "Authorization: Bearer $COOLIFY_TOKEN" \
+  "http://127.0.0.1:8000/api/v1/deploy?uuid=$SERVICE_UUID" 2>&1); then
+  rm -f "$STATE/triggered"   # retry next minute
+  log "deploy request failed: $resp"
+  exit 1
+fi
+log "$resp"

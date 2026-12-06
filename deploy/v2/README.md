@@ -57,7 +57,7 @@ Server setup, once (as root):
 install -m 755 deploy/v2/autodeploy/tradegame-autodeploy.sh /usr/local/bin/tradegame-autodeploy
 install -m 644 deploy/v2/autodeploy/tradegame-autodeploy.cron /etc/cron.d/tradegame-autodeploy
 # A Coolify API token with the "deploy" ability, and the Coolify service UUID:
-printf 'COOLIFY_TOKEN=%s\nSERVICE_UUID=%s\n' '<token>' '<uuid>' > /etc/tradegame-autodeploy.env
+printf "COOLIFY_TOKEN='%s'\nSERVICE_UUID=%s\n" '<token>' '<uuid>' > /etc/tradegame-autodeploy.env
 chmod 600 /etc/tradegame-autodeploy.env
 ```
 
