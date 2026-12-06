@@ -1,0 +1,2 @@
+# Install as /etc/cron.d/tradegame-autodeploy
+* * * * * root /usr/local/bin/tradegame-autodeploy >/dev/null 2>&1
