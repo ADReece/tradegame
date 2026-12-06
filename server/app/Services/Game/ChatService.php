@@ -39,7 +39,7 @@ class ChatService
         $text = self::clean($raw);
         $recipient = null;
         $guildId = null;
-        if (preg_match('~^/(g|guild|gc)(\s+(.*))?$~isu', $text, $m)) {
+        if (($to === null || $to === '') && preg_match('~^/(g|guild|gc)(\s+(.*))?$~isu', $text, $m)) {
             $channel = 'guild';
             $text = trim($m[3] ?? '');
         }
@@ -211,7 +211,7 @@ class ChatService
 
         $removed = collect();
         if ($purge) {
-            $removed = ChatMessage::where('sender_id', $target->id)->whereNull('recipient_id')->whereNull('hidden_at')
+            $removed = ChatMessage::where('sender_id', $target->id)->whereNull('recipient_id')->whereNull('guild_id')->whereNull('hidden_at')
                 ->where('created_at', '>', now()->subDay())->get();
             ChatMessage::whereIn('id', $removed->pluck('id'))->update(['hidden_at' => now(), 'hidden_by' => $admin->id]);
             $this->broadcastRemoved($removed);

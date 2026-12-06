@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -93,6 +94,8 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Without the column they would read as world chat.
+        DB::table('chat_messages')->whereNotNull('guild_id')->delete();
         Schema::table('chat_messages', function (Blueprint $t) {
             $t->dropIndex(['guild_id', 'id']);
             $t->dropConstrainedForeignId('guild_id');

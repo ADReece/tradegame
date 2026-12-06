@@ -123,18 +123,16 @@ async function poll() {
   } catch { /* try again next tick */ }
 }
 
-let guildChannel: string | null = null
+// Guild chat arrives on your own channel, like whispers.
 function setGuild(g: { id: number; name: string; tag: string } | null) {
   guild.value = g
-  const name = g ? `guilds.${g.id}` : null
-  if (name === guildChannel) return
-  const echo = realtime()
-  if (echo && guildChannel) echo.leave(guildChannel)
-  guildChannel = name
-  if (echo && name) echo.private(name).listen('.chat.message', (m: ChatMessage) => add([m])).listen('.chat.removed', (e: { ids: number[] }) => drop(e.ids))
   if (!g) {
     messages.value = messages.value.filter((m) => !m.guild)
-    if (filter.value === 'guild') filter.value = 'all'
+    if (filter.value === 'guild') {
+      filter.value = 'all'
+      // A line meant for the guild must not go out to world chat instead.
+      text.value = ''
+    }
   }
 }
 

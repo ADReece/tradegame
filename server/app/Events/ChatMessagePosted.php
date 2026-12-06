@@ -3,6 +3,7 @@
 namespace App\Events;
 
 use App\Http\Resources\ChatMessageResource;
+use App\Models\Character;
 use App\Models\ChatMessage;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -19,7 +20,7 @@ class ChatMessagePosted implements ShouldBroadcast
     public function broadcastOn(): array
     {
         if ($this->message->guild_id !== null) {
-            return [new PrivateChannel('guilds.'.$this->message->guild_id)];
+            return self::members($this->message->guild_id);
         }
         if ($this->message->recipient_id === null) {
             return [new Channel('chat.world')];
@@ -29,6 +30,17 @@ class ChatMessagePosted implements ShouldBroadcast
             new PrivateChannel('users.'.$this->message->recipient_id),
             $this->message->sender_id ? new PrivateChannel('users.'.$this->message->sender_id) : null,
         ]));
+    }
+
+    /**
+     * Guild chat goes to each current member's own channel, so leaving or
+     * being kicked cuts it off at once.
+     *
+     * @return list<PrivateChannel>
+     */
+    public static function members(int $guildId): array
+    {
+        return Character::where('guild_id', $guildId)->pluck('user_id')->map(fn (int $id) => new PrivateChannel('users.'.$id))->all();
     }
 
     public function broadcastAs(): string

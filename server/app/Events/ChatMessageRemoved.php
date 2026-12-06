@@ -35,7 +35,7 @@ class ChatMessageRemoved implements ShouldBroadcast
     public function broadcastOn(): array
     {
         if ($this->guild !== null) {
-            return [new PrivateChannel('guilds.'.$this->guild)];
+            return ChatMessagePosted::members($this->guild);
         }
         if ($this->world) {
             return [new Channel('chat.world')];

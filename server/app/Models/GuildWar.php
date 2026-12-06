@@ -28,9 +28,10 @@ class GuildWar extends Model
         return $this->belongsTo(Guild::class, 'winner_id');
     }
 
+    /** Wars still being fought: not ended, and not past their deadline. */
     public function scopeActive(Builder $q): Builder
     {
-        return $q->where('status', 'active');
+        return $q->where('status', 'active')->where('ends_at', '>', now());
     }
 
     /** Wars a guild is in, either side. */

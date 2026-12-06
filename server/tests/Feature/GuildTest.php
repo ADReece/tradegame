@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\ChatMessagePosted;
 use App\Models\Character;
 use App\Models\ChatMessage;
 use App\Models\Enemy;
@@ -178,6 +179,41 @@ class GuildTest extends TestCase
         $this->actingAsPlayer($d)->postJson("/api/v1/guild/wars/{$war->id}/surrender")->assertOk()->assertJsonPath('guild.wars.0.result', 'lost');
         $this->assertSame($wolves->id, $war->fresh()->winner_id);
         $this->assertTrue($war->fresh()->surrendered);
+    }
+
+    public function test_wars_pick_the_named_guild_and_stop_at_their_deadline(): void
+    {
+        $a = $this->player([], 'alice');
+        $d = $this->player([], 'dave');
+        $e = $this->player([], 'erin');
+        $this->found($a);
+        $this->found($d, 'Bears', 'BR');
+        $named = $this->found($e, 'BR2', 'ZZ');
+        Guild::whereKey($named->id)->update(['name' => 'Br']);
+        $this->actingAsPlayer($a)->postJson('/api/v1/guild/wars', ['guild' => 'Br'])->assertOk()->assertJsonPath('guild.wars.0.enemy', 'Br');
+
+        $war = GuildWar::firstOrFail();
+        $war->update(['ends_at' => now()->subMinute()]);
+        $this->assertFalse(GuildService::atWar($a->fresh(), $e->fresh()));
+        $this->actingAsPlayer($e)->postJson("/api/v1/guild/wars/{$war->id}/surrender")->assertUnprocessable();
+        $this->assertSame(1, app(GuildService::class)->endDueWars());
+        $this->assertNull($war->fresh()->winner_id);
+    }
+
+    public function test_guild_chat_goes_to_members_own_channels_and_whispers_stay_private(): void
+    {
+        $a = $this->player([], 'alice');
+        $b = $this->player([], 'bob');
+        $out = $this->player([], 'outsider');
+        $g = $this->found($a);
+        $this->join($a, $b);
+
+        $channels = array_map(fn ($c) => $c->name, (new ChatMessagePosted(ChatMessage::where('guild_id', $g->id)->firstOrFail()))->broadcastOn());
+        $this->assertEqualsCanonicalizing(['private-users.'.$a->user_id, 'private-users.'.$b->user_id], $channels);
+
+        $this->actingAsPlayer($b)->postJson('/api/v1/chat', ['text' => '/g secret', 'to' => 'outsider'])->assertCreated()->assertJsonPath('message.guild', false)->assertJsonPath('message.to', 'outsider');
+        $this->assertFalse(ChatMessage::where('guild_id', $g->id)->where('body', '/g secret')->exists());
+        $this->assertSame($out->user_id, ChatMessage::where('body', '/g secret')->value('recipient_id'));
     }
 
     public function test_leadership_passes_on_and_the_last_one_out_keeps_the_guilds_things(): void

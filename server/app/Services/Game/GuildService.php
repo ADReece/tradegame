@@ -12,6 +12,7 @@ use App\Models\GuildInvite;
 use App\Models\GuildItem;
 use App\Models\GuildLog;
 use App\Models\GuildWar;
+use App\Models\PendingAttack;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -239,6 +240,11 @@ class GuildService
             }
             if (Character::where('guild_id', $g->id)->count() >= config('game.guild.max_members')) {
                 throw new GameException('That guild is full.');
+            }
+            $members = Character::where('guild_id', $g->id)->select('id');
+            if (PendingAttack::open()->where(fn ($q) => $q->where('attacker_id', $me->id)->whereIn('defender_id', $members)
+                ->orWhere(fn ($q) => $q->where('defender_id', $me->id)->whereIn('attacker_id', $members)))->exists()) {
+                throw new GameException('Finish your fight with a member of that guild first.');
             }
             $me->forceFill(['guild_id' => $g->id, 'guild_rank' => 'member', 'guild_joined_at' => now(), 'guild_tax_paid' => 0])->save();
             GuildInvite::where('character_id', $me->id)->delete();
@@ -506,15 +512,21 @@ class GuildService
     public function declareWar(Character $me, string $target): GuildWar
     {
         $g = $this->mine($me, 'leader', 'Only the guild leader can declare war.');
-        $foe = Guild::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($target))])->orWhere('tag', strtoupper(trim($target)))->first()
+        $foe = Guild::whereRaw('LOWER(name) = ?', [mb_strtolower(trim($target))])->first()
+            ?? Guild::where('tag', strtoupper(trim($target)))->first()
             ?? throw new GameException("There is no guild called “{$target}”.");
         if ($foe->id === $g->id) {
             throw new GameException('Your guild cannot war with itself.');
         }
-        if (GuildWar::between($g->id, $foe->id)) {
-            throw new GameException("You are already at war with {$foe->name}.");
-        }
-        $war = GuildWar::create(['attacker_id' => $g->id, 'defender_id' => $foe->id, 'ends_at' => now()->addHours(config('game.guild.war.hours'))]);
+        $war = DB::transaction(function () use ($g, $foe) {
+            // Both guilds locked, so two leaders declaring at once make one war.
+            Guild::whereIn('id', [$g->id, $foe->id])->orderBy('id')->lockForUpdate()->get();
+            if (GuildWar::between($g->id, $foe->id)) {
+                throw new GameException("You are already at war with {$foe->name}.");
+            }
+
+            return GuildWar::create(['attacker_id' => $g->id, 'defender_id' => $foe->id, 'ends_at' => now()->addHours(config('game.guild.war.hours'))]);
+        });
         $hours = (int) config('game.guild.war.hours');
         $this->chat->system("⚔ {$g->name} [{$g->tag}] has declared war on {$foe->name} [{$foe->tag}]! For {$hours} hours, every Blood Ranks win between them counts.");
         $this->announce($g, "{$me->name()} declared war on {$foe->name} [{$foe->tag}]. For {$hours} hours you can attack their members up to ".config('game.guild.war.level_range').' levels away; most wins takes '.config('game.guild.war.spoils_pct').'% of the losing bank.', [Mention::player($me)]);
@@ -535,21 +547,23 @@ class GuildService
     public function endDueWars(): int
     {
         $n = 0;
-        foreach (GuildWar::active()->where('ends_at', '<=', now())->pluck('id') as $id) {
-            $w = GuildWar::find($id);
-            $winner = $w->attacker_wins === $w->defender_wins ? null : ($w->attacker_wins > $w->defender_wins ? $w->attacker_id : $w->defender_id);
-            $n += $this->finish($w, $winner, false) ? 1 : 0;
+        foreach (GuildWar::where('status', 'active')->where('ends_at', '<=', now())->get() as $w) {
+            $n += $this->finish($w, null, false) ? 1 : 0;
         }
 
         return $n;
     }
 
+    /** Ends a war: $winnerId when one side surrendered, otherwise the final score decides. */
     private function finish(GuildWar $war, ?int $winnerId, bool $surrendered): bool
     {
-        $done = DB::transaction(function () use ($war, $winnerId, $surrendered) {
+        $done = DB::transaction(function () use ($war, &$winnerId, $surrendered) {
             $w = GuildWar::lockForUpdate()->find($war->id);
             if (! $w || $w->status !== 'active') {
                 return null;
+            }
+            if (! $surrendered) {
+                $winnerId = $w->attacker_wins === $w->defender_wins ? null : ($w->attacker_wins > $w->defender_wins ? $w->attacker_id : $w->defender_id);
             }
             $guilds = Guild::whereIn('id', [$w->attacker_id, $w->defender_id])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $spoils = 0;
