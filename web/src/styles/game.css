@@ -442,6 +442,10 @@ tr.my-row td { background: rgba(255,159,28,.08) !important; }
 .chat-name.chat-self { color: #cfd4de; cursor: default; }
 .chat-msg.is-whisper { color: var(--whisper); }
 .chat-msg.is-whisper .chat-name { color: var(--whisper); }
+.chat-msg.is-guild { color: var(--ok); }
+.chat-msg.is-guild .chat-name { color: var(--ok); }
+.chat-guild-tag { margin: 0 4px; font-weight: 600; color: var(--ok); }
+.chat-filter .has-unread::after { content: '•'; margin-left: 3px; color: var(--ok); }
 .chat-dir { font-style: italic; }
 .chat-msg.is-system { color: var(--accent); font-style: italic; padding: 4px 6px; border-radius: 6px; background: rgba(255,159,28,.08); }
 .chat-msg.is-error { color: var(--danger); font-size: .84rem; }
@@ -793,3 +797,5 @@ button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
 .sim-form { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
 .sim-form label { display: flex; flex-direction: column; gap: 4px; font-size: .88rem; color: var(--muted); }
 .sim-diff.up { color: var(--ok); } .sim-diff.down { color: var(--danger); }
+.guild-settings { display: grid; gap: 8px; }
+.guild-settings label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

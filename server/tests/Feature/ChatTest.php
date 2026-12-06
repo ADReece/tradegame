@@ -32,7 +32,7 @@ class ChatTest extends TestCase
         Event::fake([ChatMessagePosted::class]);
         $a = $this->player([], 'Alice');
         $this->actingAsPlayer($a);
-        foreach (['/w Nobody hi' => 'There is nobody called “Nobody”.', '/w Alice hi' => 'Whispering to yourself? Try a diary.', '/dance' => 'Unknown command. Use /w name message to whisper, or /r message to reply.', '/r hi' => 'Nobody has whispered you yet.', '   ' => null] as $text => $msg) {
+        foreach (['/w Nobody hi' => 'There is nobody called “Nobody”.', '/w Alice hi' => 'Whispering to yourself? Try a diary.', '/dance' => 'Unknown command. Use /w name message to whisper, /r message to reply, or /g message for guild chat.', '/r hi' => 'Nobody has whispered you yet.', '   ' => null] as $text => $msg) {
             $res = $this->postJson('/api/v1/chat', ['text' => $text]);
             $msg ? $res->assertUnprocessable()->assertJsonPath('message', $msg) : $res->assertUnprocessable();
         }

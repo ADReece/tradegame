@@ -18,6 +18,9 @@ class ChatMessagePosted implements ShouldBroadcast
 
     public function broadcastOn(): array
     {
+        if ($this->message->guild_id !== null) {
+            return [new PrivateChannel('guilds.'.$this->message->guild_id)];
+        }
         if ($this->message->recipient_id === null) {
             return [new Channel('chat.world')];
         }

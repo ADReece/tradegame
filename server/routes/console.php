@@ -6,6 +6,7 @@ use App\Services\Game\AuctionService;
 use App\Services\Game\BotService;
 use App\Services\Game\CharacterService;
 use App\Services\Game\ChatService;
+use App\Services\Game\GuildService;
 use App\Services\Game\InsightService;
 use App\Services\Game\MarketService;
 use App\Services\Game\PvpService;
@@ -24,6 +25,7 @@ Schedule::call(fn (AuctionService $auctions) => $auctions->settle())->everyMinut
 Schedule::call(fn (RaidService $raids) => $raids->tick())->everyMinute()->name('game:raid-events')->withoutOverlapping();
 // Attacks whose counter window closed with nobody asking for the result.
 Schedule::call(fn (PvpService $pvp) => $pvp->resolveDue())->everyFiveSeconds()->name('game:pvp')->withoutOverlapping();
+Schedule::call(fn (GuildService $guilds) => $guilds->endDueWars())->everyMinute()->name('game:guild-wars')->withoutOverlapping();
 Schedule::call(fn (TradeService $trades) => $trades->expire())->everyMinute()->name('game:trades')->withoutOverlapping();
 // Bots trade gold on the exchange so its price moves.
 Schedule::call(fn (MarketService $market) => $market->tick())->everyMinute()->name('game:market')->withoutOverlapping();

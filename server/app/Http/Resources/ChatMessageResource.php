@@ -22,6 +22,7 @@ class ChatMessageResource extends JsonResource
             'to' => $this->recipient?->name,
             'system' => $this->sender_id === null,
             'whisper' => $this->recipient_id !== null,
+            'guild' => $this->guild_id !== null,
             'text' => $this->body,
             // Items, creatures and players named in the text: each `text` shows as a link with a tooltip.
             'links' => $links,

@@ -8,6 +8,7 @@ use App\Game\GameException;
 use App\Game\Mention;
 use App\Models\AdminAction;
 use App\Models\ChatMessage;
+use App\Models\Guild;
 use App\Models\Item;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -26,15 +27,25 @@ class ChatService
         return trim(preg_replace('/\s+/u', ' ', $text) ?? '');
     }
 
-    /** Sends a line from $user, parsing whisper commands. Optional $to whispers directly. */
-    public function send(User $user, string $raw, ?string $to = null): ChatMessage
+    /**
+     * Sends a line from $user, parsing whisper commands. Optional $to whispers
+     * directly; $channel 'guild' (or "/g text") talks in your guild's chat.
+     */
+    public function send(User $user, string $raw, ?string $to = null, ?string $channel = null): ChatMessage
     {
         if ($user->isMuted()) {
             throw new GameException('You are muted until '.$user->muted_until->format('j M H:i').' UTC'.($user->mute_reason ? " ({$user->mute_reason})" : '').'.');
         }
         $text = self::clean($raw);
         $recipient = null;
-        if ($to !== null && $to !== '') {
+        $guildId = null;
+        if (preg_match('~^/(g|guild|gc)(\s+(.*))?$~isu', $text, $m)) {
+            $channel = 'guild';
+            $text = trim($m[3] ?? '');
+        }
+        if ($channel === 'guild') {
+            $guildId = $user->character?->guild_id ?? throw new GameException('You are not in a guild.');
+        } elseif ($to !== null && $to !== '') {
             $recipient = User::where('name', $to)->first() ?? throw new GameException("There is nobody called “{$to}”.");
         } elseif (preg_match('~^/(w|whisper|msg|tell)\s+(\S+)\s*(.*)$~iu', $text, $m)) {
             $recipient = User::where('name', $m[2])->first() ?? throw new GameException("There is nobody called “{$m[2]}”.");
@@ -47,7 +58,7 @@ class ChatService
             }
             $text = trim($m[2]);
         } elseif (str_starts_with($text, '/')) {
-            throw new GameException('Unknown command. Use /w name message to whisper, or /r message to reply.');
+            throw new GameException('Unknown command. Use /w name message to whisper, /r message to reply, or /g message for guild chat.');
         }
 
         if ($recipient && $recipient->id === $user->id) {
@@ -64,7 +75,7 @@ class ChatService
             throw new GameException('Slow down a little.');
         }
 
-        $msg = ChatMessage::create(['sender_id' => $user->id, 'recipient_id' => $recipient?->id, 'body' => $text]);
+        $msg = ChatMessage::create(['sender_id' => $user->id, 'recipient_id' => $recipient?->id, 'guild_id' => $guildId, 'body' => $text]);
         event(new ChatMessagePosted($msg));
 
         return $msg->load('sender', 'recipient');
@@ -83,6 +94,16 @@ class ChatService
     }
 
     /**
+     * An announcement from the game in one guild's chat.
+     *
+     * @param  list<Mention>  $links
+     */
+    public function guild(Guild $guild, string $text, array $links = []): ChatMessage
+    {
+        return $this->post(null, $text, $this->links($links), guildId: $guild->id);
+    }
+
+    /**
      * A private notice from the game to one player (shown in their notification bell).
      *
      * @param  list<Mention>  $links
@@ -93,7 +114,7 @@ class ChatService
     }
 
     /** @param list<array<string, int|string>> $links */
-    private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null): ChatMessage
+    private function post(?User $to, string $text, array $links, ?Item $item = null, ?User $about = null, ?int $guildId = null): ChatMessage
     {
         // The older single item / player columns mirror the first of each as
         // the caller listed them (the subject), for older clients.
@@ -101,7 +122,7 @@ class ChatService
         // Longest first, so "Sword +11" is linked before a plain "Sword" could match inside it.
         $sorted = collect($links)->sortByDesc(fn (array $l) => mb_strlen($l['text']))->values()->all();
         $msg = ChatMessage::create([
-            'sender_id' => null, 'recipient_id' => $to?->id, 'item_id' => $item?->id ?? $first('item'), 'about_user_id' => $about?->id ?? $first('player'),
+            'sender_id' => null, 'recipient_id' => $to?->id, 'guild_id' => $guildId, 'item_id' => $item?->id ?? $first('item'), 'about_user_id' => $about?->id ?? $first('player'),
             'links' => $sorted ?: null, 'body' => mb_substr(self::clean($text), 0, config('game.chat.max_length')),
         ]);
         event(new ChatMessagePosted($msg));
@@ -129,10 +150,13 @@ class ChatService
     public function visibleTo(User $user, int $after = 0, ?string $only = null): Collection
     {
         $q = ChatMessage::with('sender', 'recipient', 'item', 'about')->where('id', '>', $after)->whereNull('hidden_at');
+        $guildId = $user->character?->guild_id;
         if ($only === 'whispers') {
             $q->whereNotNull('recipient_id')->where(fn ($w) => $w->where('recipient_id', $user->id)->orWhere('sender_id', $user->id));
+        } elseif ($only === 'guild') {
+            $q->where('guild_id', $guildId ?? 0);
         } else {
-            $q->where(fn ($w) => $w->whereNull('recipient_id')->orWhere('recipient_id', $user->id)->orWhere('sender_id', $user->id));
+            $this->scopeVisible($q, $user);
         }
 
         return $q->latest('id')->limit(config('game.chat.history'))->get()->reverse()->values();
@@ -142,15 +166,25 @@ class ChatService
     public function removedRecently(User $user): array
     {
         return ChatMessage::where('hidden_at', '>', now()->subMinutes(config('game.chat.removed_window')))
-            ->where(fn ($w) => $w->whereNull('recipient_id')->orWhere('recipient_id', $user->id)->orWhere('sender_id', $user->id))
+            ->tap(fn ($q) => $this->scopeVisible($q, $user))
             ->pluck('id')->all();
+    }
+
+    /** World chat, your guild's chat and your whispers. */
+    private function scopeVisible($q, User $user): void
+    {
+        $guildId = $user->character?->guild_id;
+        $q->where(fn ($w) => $w->where(fn ($world) => $world->whereNull('recipient_id')->whereNull('guild_id'))
+            ->when($guildId, fn ($w) => $w->orWhere('guild_id', $guildId))
+            ->orWhere('recipient_id', $user->id)
+            ->orWhere(fn ($own) => $own->where('sender_id', $user->id)->whereNull('guild_id')));
     }
 
     /** Removes a message for everyone. */
     public function remove(User $admin, ChatMessage $message): void
     {
         if ($message->recipient_id !== null && ! in_array($admin->id, [$message->recipient_id, $message->sender_id], true)) {
-            throw new GameException('Only world messages and your own whispers can be removed.');
+            throw new GameException('Only world and guild messages and your own whispers can be removed.');
         }
         if ($message->hidden_at !== null) {
             return;
@@ -218,7 +252,7 @@ class ChatService
         }
         // Already removed; a live-update hiccup must not make it look like it failed.
         try {
-            foreach ($messages->groupBy(fn (ChatMessage $m) => $m->recipient_id === null ? 'world' : 'whisper') as $group) {
+            foreach ($messages->groupBy(fn (ChatMessage $m) => $m->guild_id ? 'guild'.$m->guild_id : ($m->recipient_id === null ? 'world' : 'whisper')) as $group) {
                 event(new ChatMessageRemoved($group->values()->all()));
             }
         } catch (\Throwable $e) {

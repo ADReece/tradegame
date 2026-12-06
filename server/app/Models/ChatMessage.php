@@ -35,6 +35,11 @@ class ChatMessage extends Model
         return $this->belongsTo(User::class, 'about_user_id');
     }
 
+    public function guild(): BelongsTo
+    {
+        return $this->belongsTo(Guild::class);
+    }
+
     public function isWhisper(): bool
     {
         return $this->recipient_id !== null;

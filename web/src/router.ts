@@ -13,6 +13,7 @@ export const router = createRouter({
     { path: '/register', component: page('RegisterView'), meta: { guest: true } },
     { path: '/hunt', component: page('HuntView'), meta: { auth: true } },
     { path: '/party', component: page('PartyView'), meta: { auth: true } },
+    { path: '/guild', component: page('GuildView'), meta: { auth: true } },
     { path: '/character', component: page('CharacterView'), meta: { auth: true } },
     // Inventory now lives on the Character page; old links open the bags there.
     { path: '/inventory', redirect: (to) => ({ path: '/character', query: to.query, hash: '#bags' }) },

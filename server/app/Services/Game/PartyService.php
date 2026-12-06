@@ -21,6 +21,7 @@ class PartyService
     public function __construct(
         private readonly CharacterService $characters,
         private readonly ChatService $chat,
+        private readonly GuildService $guilds,
     ) {}
 
     /** Your party (or null) and the invites waiting for you. */
@@ -240,7 +241,7 @@ class PartyService
                     continue;
                 }
                 $this->characters->locked($member->id, function (Character $m) use ($xp, $silver) {
-                    $m->silver += $silver;
+                    $m->silver += $silver - $this->guilds->tax($m, $silver);
                     $this->characters->addExp($m, $xp);
                     $m->save();
                 });

@@ -31,6 +31,7 @@ class Character extends Model
             'daily_claimed_on' => 'date',
             'merchant_potions_on' => 'date',
             'party_joined_at' => 'datetime',
+            'guild_joined_at' => 'datetime',
         ];
     }
 
@@ -57,6 +58,11 @@ class Character extends Model
     public function party(): BelongsTo
     {
         return $this->belongsTo(Party::class);
+    }
+
+    public function guild(): BelongsTo
+    {
+        return $this->belongsTo(Guild::class);
     }
 
     public function name(): string
