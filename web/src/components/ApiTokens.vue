@@ -3,6 +3,7 @@
 import { onMounted, ref } from 'vue'
 import { del, get, post } from '../api/client'
 import { useFlash } from '../stores/flash'
+import { askConfirm } from '../confirm'
 import { timeAgo } from '../format'
 
 interface Token { id: number; name: string; created_at: string | null; last_used_at: string | null }
@@ -33,7 +34,7 @@ async function create() {
   }
 }
 async function revoke(t: Token) {
-  if (!confirm(`Revoke “${t.name}”? Anything using it is signed out straight away.`)) return
+  if (!(await askConfirm({ title: `Revoke “${t.name}”?`, body: 'Anything using it is signed out straight away.', action: 'Revoke', danger: true }))) return
   try {
     tokens.value = (await del<{ tokens: Token[] }>(`/tokens/${t.id}`)).tokens
     flash.show('success', `Revoked “${t.name}”.`)

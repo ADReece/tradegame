@@ -36,7 +36,7 @@ const isActive = (to: string) => route.path === to || (to !== '/' && route.path.
 
 watch(() => route.fullPath, () => {
   navOpen.value = false
-  if (route.path === '/party' || route.path === '/guild') setTimeout(checkRaids, 1500)
+  if (['/party', '/guild', '/trades'].includes(route.path)) setTimeout(checkRaids, 1500)
 })
 
 async function checkRaids() {

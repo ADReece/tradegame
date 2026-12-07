@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\InventoryItemResource;
+use App\Http\Resources\PlayerResource;
 use App\Http\Resources\TradeOfferResource;
+use App\Models\Character;
 use App\Models\TradeOffer;
 use App\Models\User;
 use App\Services\Game\TradeService;
@@ -33,6 +35,27 @@ class TradeController extends Controller
             'history' => TradeOfferResource::collection(TradeOffer::with($with)->where('status', '<>', 'pending')
                 ->where(fn ($q) => $q->where('to_id', $me)->orWhere('from_id', $me))->latest('resolved_at')->limit(20)->get()),
         ]);
+    }
+
+    /**
+     * Players you can trade with whose name matches q (everyone but you and bots),
+     * names starting with q first. With no q: whoever was online most recently.
+     */
+    public function partners(Request $request): JsonResponse
+    {
+        $q = trim((string) ($request->validate(['q' => ['nullable', 'string', 'max:60']])['q'] ?? ''));
+        $me = $this->character($request)->id;
+        $like = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q);
+        $players = Character::query()->with('user')->select('characters.*')
+            ->join('users', 'users.id', '=', 'characters.user_id')
+            ->where('characters.id', '<>', $me)->where('users.is_bot', false)
+            ->when($q !== '',
+                fn ($b) => $b->whereRaw("users.name LIKE ? ESCAPE '!'", ["%{$like}%"])
+                    ->orderByRaw("CASE WHEN users.name LIKE ? ESCAPE '!' THEN 0 ELSE 1 END", ["{$like}%"])->orderByRaw('LENGTH(users.name)')->orderBy('users.name'),
+                fn ($b) => $b->orderByDesc('characters.last_seen_at')->orderBy('users.name'))
+            ->limit(8)->get();
+
+        return response()->json(['players' => PlayerResource::collection($players)]);
     }
 
     /** What another player has that can be traded (to pick what to ask for). */
