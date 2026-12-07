@@ -12,7 +12,7 @@ handle /app/* {
 
 # Client routes (/, /hunt, /auctions/sell...) get the SPA; real files are served as-is.
 @spa {
-	not path /app/* /assets/* /api/* /sanctum/* /auth/* /docs /docs/* /up /broadcasting/* /healthcheck /index.php /frankenphp-worker.php
+	not path /app/* /assets/* /api /api/* /sanctum /sanctum/* /auth /auth/* /docs /docs/* /up /broadcasting /broadcasting/* /healthcheck /index.php /frankenphp-worker.php
 	not file
 }
 @spa_root path / /app.html
@@ -21,3 +21,14 @@ rewrite @spa_root /app.html
 # Deploys replace the hashed assets app.html points at, so always revalidate it.
 header @spa Cache-Control "no-cache"
 header @spa_root Cache-Control "no-cache"
+
+# A missing hashed asset is a 404 straight from Caddy, never cached (the base
+# image marks every *.js/*.css response immutable for a year).
+@missing_asset {
+	path /assets/*
+	not file
+}
+handle @missing_asset {
+	header Cache-Control "no-store"
+	respond 404
+}
