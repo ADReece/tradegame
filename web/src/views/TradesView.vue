@@ -70,7 +70,10 @@ watch(() => form.to, async (name) => {
 }, { immediate: true })
 watch(tab, (t) => {
   if (!onThisPage()) return
-  router.replace({ query: t === 'incoming' ? {} : { tab: t } })
+  const query = t === 'incoming' ? {} : { tab: t }
+  // Tab clicks are history entries; swapping ?to= for the tab is not.
+  if (route.query.to) router.replace({ query })
+  else if ((route.query.tab ?? 'incoming') !== t) router.push({ query })
   if (t === 'new' && !minesLoaded.value) loadMine()
 })
 // Back/forward between tabs.
