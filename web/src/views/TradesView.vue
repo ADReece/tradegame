@@ -24,6 +24,10 @@ const { busy, run } = useAction()
 const data = ref<{ incoming: TradeOffer[]; outgoing: TradeOffer[]; history: TradeOffer[] } | null>(null)
 const tab = ref<Tab>(route.query.to ? 'new' : TABS.includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'incoming')
 
+// Watchers can still fire while navigating away; only touch the URL while it's this page's.
+const page = route.matched[route.matched.length - 1]
+const onThisPage = () => route.matched.includes(page)
+
 // New offer
 const mine = ref<InventoryRow[]>([])
 const minesLoaded = ref(false)
@@ -65,13 +69,13 @@ watch(() => form.to, async (name) => {
   theirsLoading.value = false
 }, { immediate: true })
 watch(tab, (t) => {
-  if (route.path !== '/trades') return
+  if (!onThisPage()) return
   router.replace({ query: t === 'incoming' ? {} : { tab: t } })
   if (t === 'new' && !minesLoaded.value) loadMine()
 })
 // Back/forward between tabs.
 watch(() => route.query.tab, (t) => {
-  if (route.path !== '/trades' || route.query.to) return
+  if (!onThisPage() || route.query.to) return
   const next = TABS.includes(t as Tab) ? (t as Tab) : 'incoming'
   if (tab.value !== next) tab.value = next
 })
