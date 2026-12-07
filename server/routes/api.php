@@ -143,6 +143,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
         Route::get('trades', [V1\TradeController::class, 'index'])->name('trades');
         Route::post('trades', [V1\TradeController::class, 'store'])->name('trades.store');
+        Route::get('trades/partners', [V1\TradeController::class, 'partners'])->name('trades.partners');
         Route::get('players/{name}/tradeable', [V1\TradeController::class, 'tradeable'])->name('players.tradeable');
         Route::post('trades/{offer}/accept', [V1\TradeController::class, 'accept'])->name('trades.accept');
         Route::post('trades/{offer}/decline', [V1\TradeController::class, 'decline'])->name('trades.decline');

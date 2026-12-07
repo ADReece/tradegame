@@ -100,4 +100,25 @@ class TradeTest extends TestCase
             ->assertUnprocessable()->assertJsonPath('message', 'Cache Keys cannot be traded.');
         $this->getJson('/api/v1/players/Bob/tradeable')->assertOk()->assertJsonPath('player', 'Bob');
     }
+
+    public function test_partner_search_finds_every_matching_player_but_you_and_bots(): void
+    {
+        $me = $this->player([], 'Alice');
+        foreach (range(1, 60) as $i) {
+            $this->player([], "Filler{$i}");
+        }
+        $this->player([], 'Zed');
+        $this->player([], 'Zedekiah');
+        $this->player([], 'AzZy');
+        $bot = \App\Models\User::factory()->create(['name' => 'Zedbot', 'is_bot' => true]);
+        app(\App\Services\Game\CharacterService::class)->createFor($bot);
+
+        $names = fn (string $q) => collect($this->actingAsPlayer($me)->getJson('/api/v1/trades/partners?q='.urlencode($q))->assertOk()->json('players'))->pluck('name')->all();
+        $this->assertSame(['Zed', 'Zedekiah', 'AzZy'], $names('z'));
+        $this->assertSame(['Zed', 'Zedekiah'], $names('zed'));
+        $this->assertSame([], $names('Alice'));
+        $this->assertSame([], $names('%'));
+        $this->assertCount(8, $names(''));
+        $this->assertNotContains('Alice', $names(''));
+    }
 }
