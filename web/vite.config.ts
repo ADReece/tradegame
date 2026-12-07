@@ -8,6 +8,19 @@ const api = process.env.API_URL ?? 'http://127.0.0.1:8000'
 
 export default defineConfig({
   plugins: [vue()],
+  build: {
+    rollupOptions: {
+      output: {
+        // Libraries change far less often than app code: keep them in their own
+        // chunks so a deploy doesn't invalidate them in browser caches.
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return
+          if (/node_modules\/(laravel-echo|pusher-js)\//.test(id)) return 'realtime'
+          return 'vendor'
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

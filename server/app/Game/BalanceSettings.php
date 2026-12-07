@@ -4,6 +4,8 @@ namespace App\Game;
 
 use App\Models\BalanceVersion;
 use Closure;
+use Illuminate\Contracts\Config\Repository;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\ValidationException;
@@ -49,25 +51,31 @@ final class BalanceSettings
         Cache::forget(self::CACHE);
     }
 
-    /** Applies the live version to config('game'), if not already. Quietly does nothing before the table exists. */
-    public static function boot(): void
+    /**
+     * Applies the live version to $app's config('game') (default: the current
+     * app), if not already. Quietly does nothing before the table exists.
+     */
+    public static function boot(?Container $app = null): void
     {
+        $app ??= app();
         try {
             $live = self::live();
         } catch (Throwable) {
             return;
         }
-        if (app()->bound('balance.applied') && app('balance.applied') === $live['id']) {
+        if ($app->bound('balance.applied') && $app->make('balance.applied') === $live['id']) {
             return;
         }
-        config(['game' => self::defaults()]);
-        self::apply($live['overrides']);
-        app()->instance('balance.applied', $live['id']);
+        $config = $app->make('config');
+        $config->set('game', self::defaults());
+        self::apply($live['overrides'], $config);
+        $app->instance('balance.applied', $live['id']);
     }
 
     /** Writes $overrides into config('game'). Unknown paths are ignored. */
-    public static function apply(array $overrides): void
+    public static function apply(array $overrides, ?Repository $config = null): void
     {
+        $config ??= config();
         $fields = BalanceSchema::fields();
         foreach ($overrides as $path => $value) {
             if (! isset($fields[$path])) {
@@ -75,10 +83,10 @@ final class BalanceSettings
             }
             if ($fields[$path]['type'] === 'map') {
                 foreach ((array) $value as $k => $v) {
-                    config(["game.$path.$k" => $v]);
+                    $config->set("game.$path.$k", $v);
                 }
             } else {
-                config(["game.$path" => $value]);
+                $config->set("game.$path", $value);
             }
         }
     }

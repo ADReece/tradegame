@@ -69,8 +69,10 @@ return [
             'connection' => env('REDIS_QUEUE_CONNECTION', 'default'),
             'queue' => env('REDIS_QUEUE', 'default'),
             'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
-            'block_for' => null,
-            'after_commit' => false,
+            'block_for' => env('REDIS_QUEUE_BLOCK_FOR') === null ? null : (int) env('REDIS_QUEUE_BLOCK_FOR'),
+            // Unlike the database queue, Redis jobs are visible at once: hold jobs
+            // pushed inside a transaction (e.g. broadcasts of new rows) until it commits.
+            'after_commit' => true,
         ],
 
         'deferred' => [

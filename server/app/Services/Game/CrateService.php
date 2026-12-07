@@ -37,14 +37,17 @@ class CrateService
     public function tiers(int $level = PHP_INT_MAX): array
     {
         $cap = Balance::maxRarityForLevel($level);
+        $tiers = config('game.crate_tiers');
+        $all = $this->pool(max(array_keys($tiers)))->where('rarity', '<=', $cap);
+        $crates = Item::whereIn('key', array_column($tiers, 'key'))->get()->keyBy('key');
         $out = [];
-        foreach (config('game.crate_tiers') as $tier => $def) {
+        foreach ($tiers as $tier => $def) {
             $odds = [];
             foreach ($def['odds'] as $r => $pct) {
                 $odds[min($r, $cap)] = round(($odds[min($r, $cap)] ?? 0) + $pct, 2);
             }
-            $contents = $this->pool($tier)->where('rarity', '<=', $cap)->values();
-            $out[] = ['tier' => $tier, 'crate' => Item::byKey($def['key']), 'odds' => $odds, 'contents' => $contents];
+            $contents = $all->where('crate_tier', '<=', $tier)->values();
+            $out[] = ['tier' => $tier, 'crate' => $crates[$def['key']] ?? null, 'odds' => $odds, 'contents' => $contents];
         }
 
         return $out;

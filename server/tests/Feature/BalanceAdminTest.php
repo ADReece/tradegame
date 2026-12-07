@@ -3,8 +3,11 @@
 namespace Tests\Feature;
 
 use App\Game\BalanceSettings;
+use App\Octane\RefreshBalanceSettings;
 use App\Models\AdminAction;
 use App\Models\Item;
+use Illuminate\Http\Request;
+use Laravel\Octane\Events\RequestReceived;
 use Tests\TestCase;
 
 class BalanceAdminTest extends TestCase
@@ -71,6 +74,26 @@ class BalanceAdminTest extends TestCase
         app()->forgetInstance('balance.applied');
         BalanceSettings::boot();
         $this->assertSame(25, config('game.pity_threshold'));
+    }
+
+    public function test_long_lived_octane_workers_pick_up_a_published_version_per_request(): void
+    {
+        $admin = $this->admin();
+        $this->actingAs($admin->user, 'web')->putJson('/api/v1/admin/balance/draft', ['values' => ['pity_threshold' => 25]])->assertOk();
+        $this->postJson('/api/v1/admin/balance/publish')->assertOk();
+
+        // A worker that booted before the publish still holds the old version.
+        $worker = app();
+        config(['game.pity_threshold' => 40]);
+        $worker->instance('balance.applied', -1);
+
+        // Octane clones the worker per request and gives the clone its own config.
+        $sandbox = clone $worker;
+        $sandbox->instance('config', clone $worker['config']);
+
+        (new RefreshBalanceSettings)->handle(new RequestReceived($worker, $sandbox, Request::create('/api/v1/me')));
+        $this->assertSame(25, $sandbox['config']->get('game.pity_threshold'));
+        $this->assertSame(25, $worker['config']->get('game.pity_threshold'));
     }
 
     public function test_content_preview_changes_nothing_and_recalculate_applies_item_stats(): void
