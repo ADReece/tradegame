@@ -7,6 +7,7 @@ import ItemArt from '../components/ItemArt.vue'
 import ItemTag from '../components/ItemTag.vue'
 import { del, get, post } from '../api/client'
 import { useAction } from '../action'
+import { askConfirm } from '../confirm'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, rarityClass, timeUntil, copyKey, copyName, parseCopyKey } from '../format'
@@ -68,7 +69,7 @@ const qtyOf = (a: Auction) => (a.splittable ? Math.min(Math.max(1, Math.floor(bu
 const costOf = (a: Auction) => { const q = qtyOf(a); return q === a.quantity ? a.buyout : Math.ceil((a.buyout * q) / a.quantity) }
 async function buy(a: Auction) {
   const q = qtyOf(a), cost = costOf(a)
-  if (!confirm(`Buy ${copyName(a.item)}${q > 1 ? ' ×' + q : ''} for ${n(cost)} silver?`)) return
+  if (!(await askConfirm({ title: `Buy ${copyName(a.item)}${q > 1 ? ' ×' + q : ''}?`, body: `It costs ${n(cost)} silver.`, action: `Buy for ${n(cost)} silver` }))) return
   if (await run(() => post<ActionResult>(`/auctions/${a.id}/buyout`, a.splittable ? { quantity: q } : {}))) {
     flash.show('success', `Bought ${copyName(a.item)}${q > 1 ? ' ×' + q : ''}. Collect it from your notifications.`)
     delete buyQty[a.id]

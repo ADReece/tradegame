@@ -48,7 +48,7 @@ async function load() {
 }
 async function act(path: 'heal' | 'kill' | 'give') {
   if (!player.value) return
-  if (path === 'kill' && !confirm(`Strike down ${player.value}? Their health drops to 0.`)) return
+  if (path === 'kill' && !(await askConfirm({ title: `Strike down ${player.value}?`, body: 'Their health drops to 0.', action: 'Strike down', danger: true }))) return
   const body = path === 'give' ? { player: player.value, what: what.value, amount: amount.value } : { player: player.value }
   const r = await run(() => post<ActionResult & { message: string }>(`/admin/${path}`, body))
   if (r) {

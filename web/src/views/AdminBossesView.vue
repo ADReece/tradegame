@@ -6,6 +6,7 @@ import RaidBossCard from '../components/RaidBossCard.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
 import { useFlash } from '../stores/flash'
+import { askConfirm } from '../confirm'
 import { timeAgo } from '../format'
 
 interface Data { live: any[]; recent: { id: number; kind: string; label: string; boss: string; status: string; raiders: number; ended_at: string | null }[]; events: { kind: string; label: string; minutes: number }[]; tiers?: { tier: number; name: string; min: number; max: number }[] }
@@ -27,13 +28,13 @@ const act = (path: string, body: object, done: string) => run(async () => {
   return {}
 })
 const worldUp = () => data.value?.live.find((r) => r.kind === 'world')
-function summon() {
+async function summon() {
   const up = worldUp()
-  if (up && !confirm(`${up.boss.name} is already roaming. Send it away (no rewards for its raiders) and summon a new world boss?`)) return
+  if (up && !(await askConfirm({ title: 'Summon a new world boss?', body: `${up.boss.name} is already roaming. It will be sent away and its raiders get no rewards.`, action: 'Replace boss', danger: true }))) return
   act('/admin/raids/world', { replace: !!up }, 'World boss summoned. It is announced in chat and on Discord.')
 }
-function end(r: any) {
-  if (!confirm(`Send ${r.boss.name} away now? Raiders get no rewards.`)) return
+async function end(r: any) {
+  if (!(await askConfirm({ title: `Send ${r.boss.name} away now?`, body: 'Raiders get no rewards.', action: 'Send away', danger: true }))) return
   act(`/admin/raids/${r.id}/end`, {}, `${r.boss.name} has left.`)
 }
 onMounted(load)

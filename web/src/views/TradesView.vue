@@ -8,6 +8,7 @@ import TradePicker from '../components/TradePicker.vue'
 import TradeSide from '../components/TradeSide.vue'
 import { get, post } from '../api/client'
 import { useAction } from '../action'
+import { askConfirm } from '../confirm'
 import { useFlash } from '../stores/flash'
 import { useSession } from '../stores/session'
 import { n, timeAgo, timeUntil, copyKey, parseCopyKey } from '../format'
@@ -103,7 +104,7 @@ async function send() {
   load()
 }
 async function act(o: TradeOffer, what: 'accept' | 'decline' | 'cancel') {
-  if (what === 'accept' && !confirm(`Accept the trade with ${o.from}?`)) return
+  if (what === 'accept' && !(await askConfirm({ title: `Accept the trade with ${o.from}?`, body: 'Both sides swap straight away. This cannot be undone.', action: 'Accept trade' }))) return
   const r = await run(() => post<ActionResult>(`/trades/${o.id}/${what}`))
   if (!r) return
   flash.show('success', { accept: 'Trade complete.', decline: 'Declined. Their side went back to them.', cancel: 'Offer withdrawn. Your side is back in your bags.' }[what])

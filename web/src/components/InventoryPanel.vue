@@ -59,8 +59,8 @@ async function sellToMerchant(item: Item) {
   const r = await run(() => post<ActionResult & { sold: { silver_earned: number } }>('/merchant/sell', { item_id: item.id, quantity: 1, ...copyFields(item) }))
   if (r) { flash.show('success', `Sold ${copyName(item)} to the merchant for ${n(r.sold.silver_earned)} silver.`); await load() }
 }
-async function forgeItem(item: Item) {
-  if (!confirm(`Forge ${item.name}?`)) return
+async function forgeItem(item: Item, cost: number) {
+  if (!(await askConfirm({ title: `Forge ${item.name}?`, body: `It costs ${n(cost)} dust.`, action: 'Forge' }))) return
   if (await run(() => post<ActionResult>(`/forge/${item.id}`))) { flash.show('success', `The forge glows and yields ${item.name}.`); loadForge(); load() }
 }
 async function refreshAfterOpen() {
@@ -110,7 +110,7 @@ defineExpose({ load })
       <div class="grid">
         <div v-for="f in forge.forge" :key="f.item.id" :class="['card', 'item-card', rarityClass(f.item.rarity)]">
           <div class="item-card-top"><ItemArt :item="f.item" /><div class="item-card-title"><ItemTag :item="f.item" /><div class="muted small">{{ f.item.effect_lines.join(', ') }}</div></div></div>
-          <div class="item-card-actions"><button class="btn btn-sm" :disabled="busy || forge.dust < f.cost" @click="forgeItem(f.item)"><Icon name="dust" /> {{ n(f.cost) }}</button></div>
+          <div class="item-card-actions"><button class="btn btn-sm" :disabled="busy || forge.dust < f.cost" @click="forgeItem(f.item, f.cost)"><Icon name="dust" /> {{ n(f.cost) }}</button></div>
         </div>
       </div>
     </div>
