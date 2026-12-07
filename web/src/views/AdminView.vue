@@ -47,9 +47,10 @@ async function load() {
   if (!player.value && players.value.length) player.value = players.value[0].name
 }
 async function act(path: 'heal' | 'kill' | 'give') {
-  if (!player.value) return
-  if (path === 'kill' && !(await askConfirm({ title: `Strike down ${player.value}?`, body: 'Their health drops to 0.', action: 'Strike down', danger: true }))) return
-  const body = path === 'give' ? { player: player.value, what: what.value, amount: amount.value } : { player: player.value }
+  const target = player.value
+  if (!target) return
+  if (path === 'kill' && !(await askConfirm({ title: `Strike down ${target}?`, body: 'Their health drops to 0.', action: 'Strike down', danger: true }))) return
+  const body = path === 'give' ? { player: target, what: what.value, amount: amount.value } : { player: target }
   const r = await run(() => post<ActionResult & { message: string }>(`/admin/${path}`, body))
   if (r) {
     flash.show('success', r.message)
