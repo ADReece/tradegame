@@ -65,8 +65,15 @@ watch(() => form.to, async (name) => {
   theirsLoading.value = false
 }, { immediate: true })
 watch(tab, (t) => {
+  if (route.path !== '/trades') return
   router.replace({ query: t === 'incoming' ? {} : { tab: t } })
   if (t === 'new' && !minesLoaded.value) loadMine()
+})
+// Back/forward between tabs.
+watch(() => route.query.tab, (t) => {
+  if (route.path !== '/trades' || route.query.to) return
+  const next = TABS.includes(t as Tab) ? (t as Tab) : 'incoming'
+  if (tab.value !== next) tab.value = next
 })
 // Trade from a profile while already on this page.
 watch(() => route.query.to, (to) => {
