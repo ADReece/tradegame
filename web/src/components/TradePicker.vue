@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // One side of a new trade offer: filterable tiles of tradeable items, each with a quantity stepper.
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ItemArt from './ItemArt.vue'
 import ItemTag from './ItemTag.vue'
 import { copyKey, rarityClass } from '../format'
@@ -12,6 +12,8 @@ const emit = defineEmits<{ set: [key: string, quantity: number] }>()
 const KINDS = [['all', 'All', []], ['gear', 'Gear', [1, 2, 3]], ['pet', 'Pets', [4]], ['trinket', 'Trinkets', [6]], ['potion', 'Potions', [5]], ['crate', 'Crates', [7]]] as const
 const kind = ref<(typeof KINDS)[number][0]>('all')
 const q = ref('')
+// A new partner (or reloaded bags) starts unfiltered: their controls may be hidden.
+watch(() => props.rows, () => { kind.value = 'all'; q.value = '' })
 const kinds = computed(() => KINDS.filter(([k, , slots]) => k === 'all' || props.rows.some((r) => (slots as readonly number[]).includes(r.item.slot))))
 const shown = computed(() => {
   const slots = KINDS.find(([k]) => k === kind.value)![2] as readonly number[]
