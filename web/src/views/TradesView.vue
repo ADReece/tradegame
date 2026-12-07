@@ -91,7 +91,10 @@ async function send() {
 async function act(o: TradeOffer, what: 'accept' | 'decline' | 'cancel') {
   if (what === 'accept' && !confirm(`Accept the trade with ${o.from}?`)) return
   const r = await run(() => post<ActionResult>(`/trades/${o.id}/${what}`))
-  if (r) { flash.show('success', { accept: 'Trade complete.', decline: 'Declined. Their side went back to them.', cancel: 'Offer withdrawn. Your side is back in your bags.' }[what]); load() }
+  if (!r) return
+  flash.show('success', { accept: 'Trade complete.', decline: 'Declined. Their side went back to them.', cancel: 'Offer withdrawn. Your side is back in your bags.' }[what])
+  if (what !== 'decline') minesLoaded.value = false
+  load()
 }
 onMounted(async () => {
   if (tab.value === 'new') loadMine()
