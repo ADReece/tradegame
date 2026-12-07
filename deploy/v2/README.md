@@ -37,6 +37,32 @@ Leave `VITE_REVERB_HOST/PORT/SCHEME` empty to use the page's own host.
 
 ## Coolify (Docker)
 
+Every push to `main` runs the **Images** workflow (`.github/workflows/images.yml`),
+which builds both images and pushes them to GHCR as `v2-<short sha>` and `latest`:
+`ghcr.io/adreece/tradegame` and `ghcr.io/adreece/tradegame-bot`. It needs the
+repository variable `VITE_REVERB_APP_KEY` (the public Reverb key). Pull requests
+only build them.
+
+Production picks up a new `latest` by itself: `deploy/v2/autodeploy/tradegame-autodeploy.sh`
+runs every minute from cron on the server, pulls `latest`, and when the web image
+differs from the running one it calls Coolify's deploy API (`POST /api/v1/deploy?uuid=<service>`
+on `127.0.0.1:8000`). Coolify pulls the images and recreates the containers; the
+web container runs the migrations on start and the bot re-registers its slash commands.
+Watch it with `journalctl -t tradegame-autodeploy`. To roll back, pin the images in
+Coolify's compose to an older `v2-<sha>` tag and restart.
+
+Server setup, once (as root):
+
+```bash
+install -m 755 deploy/v2/autodeploy/tradegame-autodeploy.sh /usr/local/bin/tradegame-autodeploy
+install -m 644 deploy/v2/autodeploy/tradegame-autodeploy.cron /etc/cron.d/tradegame-autodeploy
+# A Coolify API token with the "deploy" ability, and the Coolify service UUID:
+printf "COOLIFY_TOKEN='%s'\nSERVICE_UUID=%s\n" '<token>' '<uuid>' > /etc/tradegame-autodeploy.env
+chmod 600 /etc/tradegame-autodeploy.env
+```
+
+To build the images by hand instead:
+
 ```bash
 docker build -f deploy/v2/Dockerfile --build-arg VITE_REVERB_APP_KEY=<key> -t tradegame:v2 .
 docker build -t tradegame-bot:v2 discord-bot

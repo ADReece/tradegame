@@ -12,4 +12,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY package.json ./
 USER node
-CMD ["node", "dist/index.js"]
+# Re-register the slash commands on every start, so a deploy picks up new ones;
+# a failed registration must not keep the bot offline.
+CMD ["sh", "-c", "node dist/register.js || echo 'Slash command registration failed'; exec node dist/index.js"]

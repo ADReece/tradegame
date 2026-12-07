@@ -1,7 +1,8 @@
 # tradeGame v2 for Coolify (or plain docker compose). Needs a MariaDB/MySQL
 # database; set DB_* and the other variables in Coolify's environment.
 x-app: &app
-  image: tradegame:v2
+  image: ghcr.io/adreece/tradegame:latest
+  pull_policy: always
   restart: unless-stopped
   environment: &env
     APP_ENV: production
@@ -57,6 +58,7 @@ services:
 
   web:
     <<: *app
+    # Runs migrations on start (AUTORUN_* in the image); the other services don't.
     expose: ["8080"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/up"]
@@ -85,7 +87,8 @@ services:
     healthcheck: { disable: true }
 
   bot:
-    image: tradegame-bot:v2
+    image: ghcr.io/adreece/tradegame-bot:latest
+    pull_policy: always
     restart: unless-stopped
     profiles: ["discord"]   # enable once DISCORD_TOKEN is set: docker compose --profile discord up -d
     environment:
