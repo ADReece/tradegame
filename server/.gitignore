@@ -30,3 +30,7 @@ Thumbs.db
 /public/app.html
 /public/assets/
 /public/vite.svg
+
+**/caddy
+frankenphp
+frankenphp-worker.php

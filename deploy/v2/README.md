@@ -26,8 +26,8 @@ Required in `server/.env` (or the container environment):
 | `SANCTUM_STATEFUL_DOMAINS` | `<game host>` (add `:port` if not 80/443) |
 | `DB_*` | MariaDB 10.6+/MySQL 8. The user needs CREATE/ALTER for migrations. |
 | `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID/KEY/SECRET`, `REVERB_HOST/PORT/SCHEME` | Where the API reaches Reverb (internal) |
-| `REVERB_SERVER_HOST`, `REVERB_SERVER_PORT` | Where Reverb listens (Pi: `127.0.0.1`, `8097`; must match the nginx `/app/` proxy) |
-| `QUEUE_CONNECTION=database` | Broadcasts are queued; run a worker |
+| `REVERB_SERVER_HOST`, `REVERB_SERVER_PORT` | Where Reverb listens (Pi: `127.0.0.1`, `8097`; must match the `/app/` proxy: nginx on the Pi, Caddy in the image) |
+| `QUEUE_CONNECTION` | Broadcasts are queued; run a worker. Docker: `redis` (with `REDIS_QUEUE_BLOCK_FOR=5`); Pi: `database` |
 | `SESSION_SECURE_COOKIE=true` | When served over HTTPS |
 | `DISCORD_CLIENT_ID/SECRET`, `DISCORD_REDIRECT_URI` | "Log in with Discord" (optional) |
 | `STRIPE_SECRET_KEY/WEBHOOK_SECRET` | Card payments for gold (optional). Webhook: `POST /api/v1/webhooks/stripe` |
@@ -70,13 +70,15 @@ docker build -t tradegame-bot:v2 discord-bot
 
 > **Shared Docker networks (Coolify):** short names like `web` and `reverb` can resolve to *another* app's containers on Coolify's shared network. Set `REVERB_INTERNAL_HOST`, `REDIS_INTERNAL_HOST` and `TRADEGAME_INTERNAL_API_URL` to the unique container names (e.g. `reverb-<uuid>`, `redis-<uuid>`, `http://web-<uuid>:8080`).
 
-> **Redis:** sessions, cache and rate limits use the bundled `redis` service. Set `REDIS_PASSWORD` to a long random string. It keeps nothing on disk, so restarting it signs browser users out once.
+> **Redis:** sessions, cache, rate limits and the queue use the bundled `redis` service. Set `REDIS_PASSWORD` to a long random string. It keeps nothing on disk, so restarting it signs browser users out once.
 
 `deploy/v2/docker-compose.yml` runs the same image four ways: **web**
-(nginx + PHP-FPM, runs migrations on start), **scheduler**, **queue** and
+(Laravel Octane on FrankenPHP, runs migrations on start), **scheduler**, **queue** and
 **reverb**, plus an optional **bot** (`--profile discord`). Point Coolify's
-domain at `web:8080`. nginx in the image routes `/api`, `/auth`, `/docs`,
+domain at `web:8080`. Caddy in the image routes `/api`, `/auth`, `/docs`,
 `/up` to Laravel, `/app/*` to Reverb, and everything else to the Vue app.
+Octane keeps `OCTANE_WORKERS` (default 4) Laravel workers booted and recycles
+each after `OCTANE_MAX_REQUESTS` (default 1000) requests.
 
 ## Raspberry Pi (nginx + PHP-FPM + systemd)
 

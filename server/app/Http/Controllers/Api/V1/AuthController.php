@@ -76,7 +76,7 @@ class AuthController extends Controller
 
         return response()->json([
             'user' => ['id' => $user->id, 'name' => $user->name, 'email' => $user->email, 'is_admin' => (bool) $user->is_admin, 'discord' => $user->discord_id ? ['username' => $user->discord_username, 'avatar' => $user->discord_avatar] : null],
-            'character' => new CharacterResource($user->character->load('user', 'equipped.item')),
+            'character' => new CharacterResource($user->character->loadMissing('user', 'equipped.item')),
         ]);
     }
 

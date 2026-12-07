@@ -12,6 +12,9 @@ use Illuminate\Http\Request;
 /** Static game data clients need to render things. No sign-in required. */
 class GameInfoController
 {
+    /** Changes only with a deploy or a balance publish: let browsers reuse it briefly. */
+    private const CACHE = 'private, max-age=300';
+
     public function info(): JsonResponse
     {
         return response()->json([
@@ -23,7 +26,7 @@ class GameInfoController
             'auction' => config('game.auction'),
             'level_cap' => config('game.level_cap'),
             'chat' => ['max_length' => config('game.chat.max_length')],
-        ]);
+        ])->header('Cache-Control', self::CACHE);
     }
 
     /** Every creature, grouped by zone. ?zone= to filter. */
@@ -31,6 +34,7 @@ class GameInfoController
     {
         $enemies = Enemy::where('is_boss', false)->when($request->query('zone'), fn ($q, $z) => $q->where('zone', $z))->orderBy('level')->orderBy('rarity')->get();
 
-        return response()->json(['zones' => $enemies->groupBy('zone')->map(fn ($list, $zone) => ['zone' => $zone, 'min_level' => $list->min('level'), 'max_level' => $list->max('level'), 'enemies' => EnemyResource::collection($list)])->values()]);
+        return response()->json(['zones' => $enemies->groupBy('zone')->map(fn ($list, $zone) => ['zone' => $zone, 'min_level' => $list->min('level'), 'max_level' => $list->max('level'), 'enemies' => EnemyResource::collection($list)])->values()])
+            ->header('Cache-Control', self::CACHE);
     }
 }

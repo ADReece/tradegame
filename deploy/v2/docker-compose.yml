@@ -14,8 +14,8 @@ x-app: &app
     SANCTUM_STATEFUL_DOMAINS: ${APP_HOST}
     # SESSION_DOMAIN unset = host-only cookie, which is the safest choice.
     SESSION_SECURE_COOKIE: "true"
-    # Sessions, cache and rate limits live in Redis: they are read and written
-    # on nearly every request. The queue stays in the database.
+    # Sessions, cache, rate limits and the queue (broadcasts) live in Redis:
+    # they are read and written on nearly every request.
     SESSION_DRIVER: redis
     CACHE_STORE: redis
     REDIS_CLIENT: phpredis
@@ -23,7 +23,9 @@ x-app: &app
     REDIS_HOST: ${REDIS_INTERNAL_HOST:-redis}
     REDIS_PORT: 6379
     REDIS_PASSWORD: ${REDIS_PASSWORD}
-    QUEUE_CONNECTION: database
+    QUEUE_CONNECTION: redis
+    # Queue workers wait on Redis for new jobs instead of polling.
+    REDIS_QUEUE_BLOCK_FOR: 5
     LOG_CHANNEL: stderr
     DB_CONNECTION: mysql
     DB_HOST: ${DB_HOST}
@@ -50,7 +52,8 @@ services:
   redis:
     image: redis:7.4-alpine
     restart: unless-stopped
-    # Sessions and cache only: no disk, capped memory, evict keys that expire.
+    # No disk, capped memory. Under pressure only keys with a TTL (cache,
+    # sessions) are evicted; queued jobs have none, so they are never dropped.
     command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\" --save '' --appendonly no --maxmemory 64mb --maxmemory-policy volatile-lru"]
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD}
