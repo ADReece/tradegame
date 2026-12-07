@@ -22,7 +22,15 @@ const shown = computed(() => {
 })
 const key = (r: InventoryRow) => copyKey(r.item)
 const qty = (r: InventoryRow) => props.picked[key(r)] || 0
-const set = (r: InventoryRow, v: number) => emit('set', key(r), Math.max(0, Math.min(r.tradeable, Math.floor(v) || 0)))
+const clamp = (r: InventoryRow, v: number) => Math.max(0, Math.min(r.tradeable, Math.floor(v) || 0))
+const set = (r: InventoryRow, v: number) => emit('set', key(r), clamp(r, v))
+// Typing past the limit leaves the stored quantity unchanged, so Vue won't redraw the field: correct it here.
+function typed(r: InventoryRow, e: Event) {
+  const el = e.target as HTMLInputElement
+  const v = clamp(r, Number(el.value))
+  set(r, v)
+  if (el.value !== '' && el.value !== String(v)) el.value = String(v)
+}
 // Clicking anywhere on an unpicked tile (its name too, which also shows the tooltip) adds one.
 function onTile(r: InventoryRow, e: MouseEvent) {
   if (!qty(r) && !(e.target as HTMLElement).closest('.tp-step')) set(r, 1)
@@ -47,7 +55,7 @@ function onTile(r: InventoryRow, e: MouseEvent) {
         </div>
         <div class="tp-step">
           <button type="button" class="btn btn-ghost btn-sm" :disabled="!qty(r)" :aria-label="`One fewer ${r.item.name}`" @click="set(r, qty(r) - 1)">−</button>
-          <input :value="qty(r)" type="number" min="0" :max="r.tradeable" :aria-label="`Quantity ${label}: ${r.item.name}`" @input="set(r, Number(($event.target as HTMLInputElement).value))" />
+          <input :value="qty(r)" type="number" min="0" :max="r.tradeable" :aria-label="`Quantity ${label}: ${r.item.name}`" @input="typed(r, $event)" />
           <button type="button" class="btn btn-ghost btn-sm" :disabled="qty(r) >= r.tradeable" :aria-label="`One more ${r.item.name}`" @click="set(r, qty(r) + 1)">+</button>
         </div>
       </div>
