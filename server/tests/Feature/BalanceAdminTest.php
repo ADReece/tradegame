@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Game\BalanceSettings;
-use App\Listeners\RefreshBalanceSettings;
+use App\Octane\RefreshBalanceSettings;
 use App\Models\AdminAction;
 use App\Models\Item;
 use Illuminate\Http\Request;
@@ -87,8 +87,13 @@ class BalanceAdminTest extends TestCase
         config(['game.pity_threshold' => 40]);
         $worker->instance('balance.applied', -1);
 
-        (new RefreshBalanceSettings)->handle(new RequestReceived($worker, $worker, Request::create('/api/v1/me')));
-        $this->assertSame(25, config('game.pity_threshold'));
+        // Octane clones the worker per request and gives the clone its own config.
+        $sandbox = clone $worker;
+        $sandbox->instance('config', clone $worker['config']);
+
+        (new RefreshBalanceSettings)->handle(new RequestReceived($worker, $sandbox, Request::create('/api/v1/me')));
+        $this->assertSame(25, $sandbox['config']->get('game.pity_threshold'));
+        $this->assertSame(25, $worker['config']->get('game.pity_threshold'));
     }
 
     public function test_content_preview_changes_nothing_and_recalculate_applies_item_stats(): void

@@ -1,6 +1,6 @@
 <?php
 
-use App\Listeners\RefreshBalanceSettings;
+use App\Octane\RefreshBalanceSettings;
 use Laravel\Octane\Contracts\OperationTerminated;
 use Laravel\Octane\Events\OperationReleased;
 use Laravel\Octane\Events\RequestHandled;
@@ -74,10 +74,9 @@ return [
         ],
 
         RequestReceived::class => [
-            // First, so the request's config sandbox is cloned from the updated config.
-            RefreshBalanceSettings::class,
             ...Octane::prepareApplicationForNextOperation(),
             ...Octane::prepareApplicationForNextRequest(),
+            RefreshBalanceSettings::class,
             //
         ],
 
