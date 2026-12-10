@@ -6,10 +6,13 @@ use App\Models\AdminAction;
 use App\Models\Auction;
 use App\Models\Character;
 use App\Models\ChatMessage;
+use App\Models\Guild;
 use App\Models\Item;
 use App\Models\User;
 use App\Services\Game\InventoryService;
+use App\Services\Game\WipeService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class AdminTest extends TestCase
@@ -151,5 +154,39 @@ class AdminTest extends TestCase
         $this->assertSame(30, User::where('name', 'Vet')->first()->character->level);
         $this->artisan('game:wipe --force')->assertSuccessful();
         $this->assertSame(1, User::where('name', 'Vet')->first()->character->level);
+    }
+
+    public function test_wipe_clears_guild_chat_but_keeps_world_chat(): void
+    {
+        $leader = $this->player([], 'Leader');
+        $guild = Guild::create(['name' => 'Test Guild', 'tag' => 'TST', 'leader_id' => $leader->id]);
+        ChatMessage::create(['sender_id' => $leader->user_id, 'body' => 'hello world']);
+        ChatMessage::create(['sender_id' => $leader->user_id, 'guild_id' => $guild->id, 'body' => 'guild secret']);
+
+        app(WipeService::class)->wipe(null);
+
+        $this->assertSame(['hello world'], ChatMessage::pluck('body')->all());
+    }
+
+    public function test_wipe_table_list_covers_every_table_referencing_wiped_tables(): void
+    {
+        $wiped = array_flip(WipeService::WIPED_TABLES);
+        foreach (WipeService::WIPED_TABLES as $table) {
+            $this->assertTrue(Schema::hasTable($table), "WipeService::WIPED_TABLES references missing table $table");
+        }
+
+        // Every table with a FK to a wiped table must also be wiped (except chat_messages, where guild_id rows are deleted).
+        $missing = [];
+        foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+            if (isset($wiped[$table]) || $table === 'chat_messages') {
+                continue;
+            }
+            foreach (Schema::getForeignKeys($table) as $fk) {
+                if (isset($wiped[$fk['foreign_table']])) {
+                    $missing[] = "$table -> {$fk['foreign_table']}";
+                }
+            }
+        }
+        $this->assertSame([], $missing, 'Add new character/game-state tables to WipeService::WIPED_TABLES');
     }
 }
