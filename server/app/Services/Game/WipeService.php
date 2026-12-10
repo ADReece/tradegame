@@ -81,6 +81,9 @@ class WipeService
         };
 
         if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) && DB::transactionLevel() === 0) {
+            // Preserve auction IDs past the pre-wipe high-water mark so stale browser
+            // tabs cannot buy a replacement listing that reused an old auction ID.
+            $nextAuctionId = (int) DB::table('auctions')->max('id') + 1;
             // TRUNCATE implicitly commits in MySQL, so it must run outside a transaction.
             // Truncate parent tables first (reverse of child-before-parent order) so
             // concurrent requests cannot insert new child rows (e.g. raid_participants
@@ -92,6 +95,9 @@ class WipeService
                 }
             } finally {
                 Schema::enableForeignKeyConstraints();
+            }
+            if ($nextAuctionId > 1) {
+                DB::statement("ALTER TABLE `auctions` AUTO_INCREMENT = $nextAuctionId");
             }
             DB::table('chat_messages')->whereNotNull('guild_id')->delete();
             DB::transaction($recreate);
