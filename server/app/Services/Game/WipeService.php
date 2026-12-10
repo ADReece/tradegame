@@ -85,12 +85,14 @@ class WipeService
             // tabs cannot buy a replacement listing that reused an old auction ID.
             $nextAuctionId = (int) DB::table('auctions')->max('id') + 1;
             // TRUNCATE implicitly commits in MySQL, so it must run outside a transaction.
-            // Truncate parent tables first (reverse of child-before-parent order) so
-            // concurrent requests cannot insert new child rows (e.g. raid_participants
-            // or guild chat) that survive into a replacement parent with a reused ID.
+            // Truncate domain parents before their own children (so concurrent strikes
+            // cannot leave rows for a reused raid/guild ID), and truncate `characters`
+            // last (after `inventory_items`/`equipped_items`) so a mid-wipe registration
+            // neither inherits recycled-ID inventory nor loses its starter gear.
+            $truncateOrder = [...array_reverse(array_slice(self::WIPED_TABLES, 0, -1)), 'characters'];
             Schema::disableForeignKeyConstraints();
             try {
-                foreach (array_reverse(self::WIPED_TABLES) as $table) {
+                foreach ($truncateOrder as $table) {
                     DB::table($table)->truncate();
                 }
             } finally {
