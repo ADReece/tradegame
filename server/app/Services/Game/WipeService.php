@@ -70,7 +70,8 @@ class WipeService
 
         $recreate = function () use ($admin, $summary, $lastSeen): void {
             // The Discord integration account only acts for players; it has no character of its own.
-            foreach (User::where('name', '<>', 'discord-bot')->orderBy('id')->get() as $user) {
+            // Skip any account that registered mid-wipe and already received a fresh character.
+            foreach (User::where('name', '<>', 'discord-bot')->whereDoesntHave('character')->orderBy('id')->get() as $user) {
                 $c = $this->characters->createFor($user);
                 if (array_key_exists($user->id, $lastSeen)) {
                     $c->forceFill(['last_seen_at' => $lastSeen[$user->id]])->save();
