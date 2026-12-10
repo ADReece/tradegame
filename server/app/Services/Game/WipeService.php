@@ -81,15 +81,18 @@ class WipeService
 
         if (in_array(DB::getDriverName(), ['mysql', 'mariadb'], true) && DB::transactionLevel() === 0) {
             // TRUNCATE implicitly commits in MySQL, so it must run outside a transaction.
-            DB::table('chat_messages')->whereNotNull('guild_id')->delete();
+            // Truncate parent tables first (reverse of child-before-parent order) so
+            // concurrent requests cannot insert new child rows (e.g. raid_participants
+            // or guild chat) that survive into a replacement parent with a reused ID.
             Schema::disableForeignKeyConstraints();
             try {
-                foreach (self::WIPED_TABLES as $table) {
+                foreach (array_reverse(self::WIPED_TABLES) as $table) {
                     DB::table($table)->truncate();
                 }
             } finally {
                 Schema::enableForeignKeyConstraints();
             }
+            DB::table('chat_messages')->whereNotNull('guild_id')->delete();
             DB::transaction($recreate);
         } else {
             DB::transaction(function () use ($recreate) {
