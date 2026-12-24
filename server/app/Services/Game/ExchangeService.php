@@ -165,14 +165,12 @@ class ExchangeService
             $me->save();
             $order = ExchangeOrder::create(['character_id' => $me->id, 'side' => $side, 'price' => $price, 'quantity' => $quantity, 'remaining' => $quantity, 'status' => 'open']);
 
-            // Match against the best opposite orders (only from already-locked counterparties).
-            $opposite = empty($counterpartyIds)
-                ? collect()
-                : ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
-                    ->whereIn('character_id', $counterpartyIds)
-                    ->where('price', $oppositeOp, $price)
-                    ->orderBy('price', $side === 'buy' ? 'asc' : 'desc')->orderBy('id')
-                    ->lockForUpdate()->get();
+            // Match against all best opposite orders (including any committed after pre-locking).
+            $opposite = ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
+                ->where('character_id', '<>', $me->id)
+                ->where('price', $oppositeOp, $price)
+                ->orderBy('price', $side === 'buy' ? 'asc' : 'desc')->orderBy('id')
+                ->lockForUpdate()->get();
             $fills = [];
             foreach ($opposite as $resting) {
                 if ($order->remaining === 0) {
@@ -201,7 +199,7 @@ class ExchangeService
             }
 
             return ['order' => $order->fresh(), 'fills' => $fills];
-        });
+        }, attempts: 5);
         $this->changed(count($result['fills']));
 
         return $result;
