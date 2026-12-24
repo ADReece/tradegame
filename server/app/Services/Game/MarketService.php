@@ -352,9 +352,26 @@ class MarketService
     private function take(Character $bot, int $fair, array $cfg): bool
     {
         $bot->refresh();
-        $book = $this->exchange->book(1);
-        $ask = $book['asks'][0] ?? null;
-        $bid = $book['bids'][0] ?? null;
+        // Only consider quotes belonging to other characters so a broker never crosses its own orders.
+        $top = function (string $side) use ($bot): ?array {
+            $price = ExchangeOrder::where('status', 'open')
+                ->where('side', $side)
+                ->where('character_id', '<>', $bot->id)
+                ->orderBy('price', $side === 'sell' ? 'asc' : 'desc')
+                ->value('price');
+            if ($price === null) {
+                return null;
+            }
+            $gold = (int) ExchangeOrder::where('status', 'open')
+                ->where('side', $side)
+                ->where('character_id', '<>', $bot->id)
+                ->where('price', $price)
+                ->sum('remaining');
+
+            return $gold > 0 ? ['price' => (int) $price, 'gold' => $gold] : null;
+        };
+        $ask = $top('sell');
+        $bid = $top('buy');
         $mid = $ask && $bid ? ($ask['price'] + $bid['price']) / 2 : ($ask['price'] ?? $bid['price'] ?? $fair);
         // 50/50 at fair, up to 90/10 when the market is 5% or more off it.
         $lean = max(-0.4, min(0.4, ($fair - $mid) / max(1, $mid) * 8));
