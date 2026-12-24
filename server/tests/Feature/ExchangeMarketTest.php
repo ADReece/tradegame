@@ -302,4 +302,27 @@ class ExchangeMarketTest extends TestCase
 
         $this->assertLessThan($beforeSilver, $richBot->fresh()->silver, 'rich wandering bot spent excess silver to buy gold');
     }
+
+    public function test_surplus_gold_bots_sell_into_resting_bids_and_cancel_stale_low_bids(): void
+    {
+        $this->brokers(1000, 1_000_000);
+        config([
+            'game.bots.gold_price' => 150,
+            'game.bots.market.takers' => [0, 0],
+            'game.bots.market.float_gold' => 4000,
+            'game.bots.market.silver_ratio_weight' => 0,
+        ]);
+        app(MarketService::class)->tick();
+
+        // Give the bot a far-below-market resting bid so we verify it gets cancelled.
+        $bot = $this->player(['level' => 10, 'gold' => 500, 'silver' => 5_000], 'GoldRichBot');
+        $bot->user->forceFill(['is_bot' => true])->save();
+        $staleBid = ExchangeOrder::create(['character_id' => $bot->id, 'side' => 'buy', 'price' => 50, 'quantity' => 10, 'remaining' => 10, 'status' => 'open']);
+
+        $beforeGold = $bot->gold;
+        app(\App\Services\Game\BotService::class)->turn($bot);
+
+        $this->assertSame('cancelled', $staleBid->fresh()->status, 'far-off low bid is cancelled');
+        $this->assertLessThan($beforeGold, $bot->fresh()->gold, 'surplus-gold bot sold into resting broker bids');
+    }
 }
