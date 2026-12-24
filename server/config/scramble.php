@@ -29,7 +29,7 @@ Public REST API for the **tradeGame** gameserver (`/api/v1`).
 
 ## Authentication
 
-Endpoints marked with a lock require authentication via Laravel Sanctum (`auth:sanctum`). Public endpoints (`GET /v1/game`, `GET /v1/bestiary`, `POST /v1/auth/register`, `POST /v1/auth/login`, and `POST /v1/webhooks/stripe`) require no authentication.
+Protected endpoints require authentication via Laravel Sanctum (`auth:sanctum`) and display **Security: Bearer** in their operation panel. Public endpoints (`GET /v1/game`, `GET /v1/bestiary`, `POST /v1/auth/register`, `POST /v1/auth/login`, and `POST /v1/webhooks/stripe`) require no authentication.
 
 1. **Bearer Personal Access Token (scripts, bots, mobile):** Pass `Authorization: Bearer <token>`. Obtain a token by sending `device_name` to `POST /api/v1/auth/login` or `POST /api/v1/auth/register`, or create one from Settings (`POST /api/v1/tokens`) if you sign in via Discord.
 2. **Sanctum Session Cookie (same-origin web client):** Request `GET /sanctum/csrf-cookie`, then call `POST /api/v1/auth/login` without `device_name`.
