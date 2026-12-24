@@ -260,6 +260,8 @@ class ExchangeMarketTest extends TestCase
 
         $day30 = $market->drift();
         $this->assertGreaterThan(225, $day30, 'fair price appreciates past the old 225 ceiling as days and silver grow');
+        // With 5M silver / 500 gold = 10,000 silver/gold at 25% weight, fundamental tracks silver_per_gold linearly.
+        $this->assertGreaterThan(2000, $market->fundamental());
     }
 
     public function test_brokers_maintain_passive_multi_tier_ask_ladder_without_dumping_cheap(): void

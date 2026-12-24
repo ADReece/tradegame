@@ -162,7 +162,7 @@ class MarketService
             return $grown;
         }
         $silverPerGold = $circulatingSilver / $totalGold;
-        $implied = max($grown, $base * sqrt(max(1.0, $silverPerGold / max(1.0, $base))));
+        $implied = max($grown, $silverPerGold);
 
         return $grown * (1 - $weight) + $implied * $weight;
     }
