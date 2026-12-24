@@ -164,7 +164,7 @@ class BotBrainTest extends TestCase
 
     public function test_a_bot_rich_in_gold_but_short_of_silver_sells_gold(): void
     {
-        $buyer = $this->player(['silver' => 100000], 'goldbuyer');
+        $buyer = $this->player(['silver' => 20000], 'goldbuyer');
         app(\App\Services\Game\ExchangeService::class)->place($buyer, 'buy', 150, 40);
         $bot = $this->bot(10, ['silver' => 0, 'gold' => 500, 'daily_claimed_on' => now()->utc()->toDateString()]);
 

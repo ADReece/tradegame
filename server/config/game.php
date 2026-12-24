@@ -101,7 +101,7 @@ return [
             'reversion' => 0.05,
             'max_step_pct' => 1.5,
             'growth_pct_per_day' => 2.0,
-            'silver_ratio_weight' => 0.25,
+            'silver_ratio_weight' => 0.50,
             'jump_per_mille' => 8,
             'jump_pct' => [2, 5],
             'band_pct' => 50,
