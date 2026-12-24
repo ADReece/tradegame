@@ -245,8 +245,11 @@ class MarketService
             $fair = max($prev * (1 - $maxStep), min($prev * (1 + $maxStep), $fair));
         }
         $band = (float) $cfg['band_pct'] / 100;
-        $floor = max(1.0, max($fundamental, $anchor) * (1 - $band));
-        $ceiling = max($fundamental, $anchor) * (1 + $band);
+        $maxPrice = (int) config('game.exchange.max_price', 1_000_000);
+        $maxAskPct = max(array_map('floatval', $cfg['ask_ladder_pct'] ?? [10]));
+        $maxFair = max(1.0, floor($maxPrice / (1 + $maxAskPct / 100)));
+        $floor = min($maxFair, max(1.0, max($fundamental, $anchor) * (1 - $band)));
+        $ceiling = min($maxFair, max($fundamental, $anchor) * (1 + $band));
         $fair = max($floor, min($ceiling, $fair));
         Cache::put(self::FAIR_KEY, $fair, now()->addDay());
 
@@ -320,9 +323,10 @@ class MarketService
         if ($bestAsk !== null && $bid >= $bestAsk) {
             $bid = max(1, $bestAsk - 1);
         }
-        $ask = max($bid + 1, (int) ceil($fair * (1 + $askPct / 100)));
+        $maxPrice = (int) config('game.exchange.max_price', 1_000_000);
+        $ask = min($maxPrice, max($bid + 1, (int) ceil($fair * (1 + $askPct / 100))));
         if ($bestBid !== null && $ask <= $bestBid) {
-            $ask = $bestBid + 1;
+            $ask = min($maxPrice, $bestBid + 1);
         }
 
         $did = false;
