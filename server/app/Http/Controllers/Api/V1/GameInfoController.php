@@ -25,8 +25,8 @@ class GameInfoController
     public function info(): JsonResponse
     {
         return response()->json([
-            'rarities' => collect(Rarity::cases())->map(fn ($r) => ['id' => $r->value, 'name' => $r->label(), 'key' => $r->key()]),
-            'slots' => collect(Slot::cases())->map(fn ($s) => ['id' => $s->value, 'name' => $s->label(), 'wearable' => $s->isWearable()]),
+            'rarities' => collect(Rarity::cases())->map(fn (Rarity $r) => ['id' => $r->value, 'name' => $r->label(), 'key' => $r->key()]),
+            'slots' => collect(Slot::cases())->map(fn (Slot $s) => ['id' => $s->value, 'name' => $s->label(), 'wearable' => $s->isWearable()]),
             'energy' => config('game.energy'),
             'effects' => config('game.effects'),
             'pvp' => config('game.pvp'),

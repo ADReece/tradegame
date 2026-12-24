@@ -84,5 +84,8 @@ class ApiDocsTest extends TestCase
         $this->assertArrayHasKey('message', $characterForbidden);
         $this->assertArrayHasKey('error', $characterForbidden);
         $this->assertArrayHasKey('link_url', $characterForbidden);
+
+        $rarityIdSchema = $paths['/v1/game']['get']['responses']['200']['content']['application/json']['schema']['properties']['rarities']['items']['properties']['id'] ?? [];
+        $this->assertSame('integer', $rarityIdSchema['type'] ?? null);
     }
 }
