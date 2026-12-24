@@ -346,12 +346,12 @@ class MarketService
 
         $did = false;
         $qty = random_int($cfg['quote_gold'][0], $cfg['quote_gold'][1]);
-        if ($openBids < $perSide && $bot->silver - $bid * $qty >= $cfg['silver_reserve']) {
+        if ($openBids < $perSide && ($bestAsk === null || $bid < $bestAsk) && $bot->silver - $bid * $qty >= $cfg['silver_reserve']) {
             $this->exchange->place($bot, 'buy', $bid, $qty);
             $did = true;
         }
         $qty = min(random_int($cfg['quote_gold'][0], $cfg['quote_gold'][1]), (int) $bot->gold - $cfg['gold_reserve']);
-        if ($openAsks < $perSide && $qty >= 1) {
+        if ($openAsks < $perSide && ($bestBid === null || $ask > $bestBid) && $qty >= 1) {
             $this->exchange->place($bot->refresh(), 'sell', $ask, $qty);
             $did = true;
         }
