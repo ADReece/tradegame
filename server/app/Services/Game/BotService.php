@@ -430,9 +430,9 @@ class BotService
         $c = $bot->fresh(['equipped.item']);
         $ref = $this->market->fairPrice();
         foreach (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->get() as $old) {
-            $stale = $old->created_at->lt(now()->subDay());
-            $offPrice = ($old->side === 'sell' && $old->price < $ref * 0.90)
-                || ($old->side === 'buy' && $old->price > $ref * 1.15);
+            $stale = $old->created_at->lt(now()->subMinutes(30));
+            $offPrice = ($old->side === 'sell' && ($old->price < $ref * 0.90 || $old->price > $ref * 1.25))
+                || ($old->side === 'buy' && ($old->price > $ref * 1.15 || $old->price < $ref * 0.80));
             if ($stale || $offPrice) {
                 $this->exchange->cancel($c, $old);
                 $c->refresh();
@@ -441,18 +441,29 @@ class BotService
         if (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= $cfg['max_orders']) {
             return false;
         }
-        $book = $this->exchange->book();
         // Gold it would like for its next workshop attempts and pet level.
         $wantGold = 4 * (int) ($c->equipped->min('plus') + 1) + ($c->equipped->first(fn (EquippedItem $e) => $e->item->isPet())?->pet_level ?? 0) + 10;
         // Silver it would like for potions and training.
         $wantSilver = 10 * (int) config('game.merchant.potion_hp') + 50 * $c->level;
 
-        // Convert excess silver into gold so wandering bots don't hoard pillageable silver.
         $minBuy = ExchangeService::minBuyPrice();
+        $ask = ExchangeOrder::where('side', 'sell')->where('status', 'open')->where('character_id', '<>', $c->id)->min('price');
+        $bid = ExchangeOrder::where('side', 'buy')->where('status', 'open')->where('character_id', '<>', $c->id)->max('price');
+        $ask = $ask !== null ? (int) $ask : null;
+        $bid = $bid !== null ? (int) $bid : null;
+
+        // Surplus-gold bots also take healthy bids half the time even when holding silver,
+        // keeping active two-way volume instead of letting silverCap force one-sided buying.
         $silverCap = $wantSilver + 20 * $ref;
+        if ($c->gold > $wantGold * 5 && $bid !== null && $bid >= $ref * 0.92 && ($c->silver <= $silverCap || random_int(0, 1) === 1)) {
+            $qty = min(25, max(1, intdiv((int) $c->gold - $wantGold * 3, 4)));
+            $this->exchange->place($c, 'sell', max(1, $bid), $qty);
+
+            return true;
+        }
+        // Convert excess silver into gold so wandering bots don't hoard pillageable silver.
         if ($c->silver > $silverCap) {
-            $ask = $book['asks'][0]['price'] ?? null;
-            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.12 ? $ask : (int) round($ref * random_int(95, 99) / 100));
+            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.20 ? $ask : (int) round($ref * random_int(96, 100) / 100));
             $qty = min(25, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
             if ($qty >= 1) {
                 $this->exchange->place($c, 'buy', max(1, $price), $qty);
@@ -461,8 +472,7 @@ class BotService
             }
         }
         if ($c->gold < $wantGold && $c->silver > $wantSilver + 3 * $ref) {
-            $ask = $book['asks'][0]['price'] ?? null;
-            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.10 ? $ask : (int) round($ref * random_int(95, 99) / 100));
+            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.15 ? $ask : (int) round($ref * random_int(95, 99) / 100));
             $qty = min($wantGold - (int) $c->gold, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
             if ($qty >= 1) {
                 $this->exchange->place($c, 'buy', max(1, $price), $qty);
@@ -471,7 +481,6 @@ class BotService
             }
         }
         if ($c->gold > $wantGold * 3 && $c->silver < $wantSilver) {
-            $bid = $book['bids'][0]['price'] ?? null;
             $price = $bid !== null && $bid >= $ref * 0.92 ? $bid : (int) round($ref * random_int(100, 105) / 100);
             $qty = min((int) $c->gold - $wantGold * 2, (int) ceil(($wantSilver - $c->silver) / max(1, $price)) + 2);
             if ($qty >= 1) {
@@ -483,19 +492,24 @@ class BotService
         if (random_int(1, 100) > $cfg['exchange_pct']) {
             return false;
         }
-        // Small background order anchored closely to fair price (never dumping cheap or spiking bids).
+        // Small background order anchored closely to fair price, mixing takers and tight makers.
         if ($c->gold > $wantGold + 3 && random_int(0, 1)) {
             $qty = random_int(1, min(15, max(1, intdiv((int) $c->gold - $wantGold, 2))));
-            $this->exchange->place($c, 'sell', max(1, (int) round($ref * random_int(102, 108) / 100)), $qty);
+            $price = ($bid !== null && $bid >= $ref * 0.95 && random_int(0, 1))
+                ? $bid
+                : (int) round($ref * random_int(101, 106) / 100);
+            $this->exchange->place($c, 'sell', max(1, $price), $qty);
 
             return true;
         }
-        $price = max(1, (int) round($ref * random_int(92, 99) / 100));
-        $qty = min(random_int(2, 10), intdiv((int) floor(max(0, $c->silver - $wantSilver) * 0.3), $price));
+        $price = max($minBuy, ($ask !== null && $ask <= $ref * 1.08 && random_int(0, 1))
+            ? $ask
+            : (int) round($ref * random_int(94, 99) / 100));
+        $qty = min(random_int(2, 10), intdiv((int) floor(max(0, $c->silver - $wantSilver) * 0.3), max(1, $price)));
         if ($qty < 1) {
             return false;
         }
-        $this->exchange->place($c, 'buy', $price, $qty);
+        $this->exchange->place($c, 'buy', max(1, $price), $qty);
 
         return true;
     }
