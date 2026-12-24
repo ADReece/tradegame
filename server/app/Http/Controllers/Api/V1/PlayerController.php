@@ -10,18 +10,20 @@ use App\Models\PendingAttack;
 use App\Models\User;
 use App\Services\Game\GuildService;
 use App\Services\Game\PvpService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /** Blood Ranks: rankings, profiles, attacks and the attack log. */
+#[Group('PvP & Blood Ranks', description: 'Player rankings, profiles, attack previews, PvP attacks, counter-attack windows, and combat history.', weight: 70)]
 class PlayerController extends Controller
 {
     public function __construct(private readonly PvpService $pvp) {}
 
     /**
-     * Players ranked by rating (default) or level, with whether you can attack
-     * each one. page=me opens the page you are on; in_range=1 keeps only
-     * players within PvP level range of you.
+     * List player rankings (Blood Ranks).
+     *
+     * Paginated player rankings ordered by `rating` (default) or `level`, including whether you can attack each player. Pass `page=me` to jump to your own page, or `in_range=1` to filter to players within PvP level range.
      */
     public function rankings(Request $request): JsonResponse
     {
@@ -68,8 +70,9 @@ class PlayerController extends Controller
     }
 
     /**
-     * A player's profile: level, rank, stats, gear and bonuses, their PvP
-     * record, and whether you can attack them.
+     * View a player's public profile.
+     *
+     * Returns level, rank, effective stats, equipped gear, active effects, PvP win/loss/draw record, guild membership, shield status, and whether you can attack them.
      */
     public function show(Request $request, string $name): JsonResponse
     {
@@ -97,8 +100,9 @@ class PlayerController extends Controller
     }
 
     /**
-     * Before attacking: both fighters' stats and gear side by side, what is at
-     * stake, and the odds from simulating the fight. Changes nothing.
+     * Preview a PvP attack.
+     *
+     * Compares both fighters' stats and gear side by side, shows silver/rating stakes and simulated win odds, and indicates whether a counter window applies. Has no side effects.
      */
     public function preview(Request $request, string $name): JsonResponse
     {
@@ -125,8 +129,9 @@ class PlayerController extends Controller
     }
 
     /**
-     * Attack another player. Either the fight's result, or ['pending' => ...]
-     * while they have a few seconds to counter: then POST attacks/{id}/resolve.
+     * Attack another player.
+     *
+     * Initiates a PvP fight against the named player. Returns either the immediate fight result or a `pending` payload while the defender has a brief counter window (resolve via `POST /v1/attacks/{id}/resolve`).
      */
     public function attack(Request $request, string $name): JsonResponse
     {
@@ -135,7 +140,11 @@ class PlayerController extends Controller
         return $this->fightResult($request, $this->pvp->attack($this->character($request), $target));
     }
 
-    /** The attacker asks how their attack went: the result once its counter window has closed. */
+    /**
+     * Resolve a pending PvP attack.
+     *
+     * Finalizes and returns the combat result once the defender's counter window has elapsed.
+     */
     public function resolve(Request $request, int $id): JsonResponse
     {
         $me = $this->character($request);
@@ -144,7 +153,11 @@ class PlayerController extends Controller
         return $this->fightResult($request, $this->pvp->resolve($p));
     }
 
-    /** The defender counters an attack in its window. */
+    /**
+     * Counter an incoming PvP attack.
+     *
+     * Defender action to actively counter a pending attack before its counter window expires, resolving the fight immediately with a counter bonus.
+     */
     public function counter(Request $request, int $id): JsonResponse
     {
         $me = $this->character($request);
@@ -153,7 +166,11 @@ class PlayerController extends Controller
         return $this->fightResult($request, $this->pvp->counter($me, $p));
     }
 
-    /** Attacks on you that you can still counter. */
+    /**
+     * List incoming counterable attacks.
+     *
+     * Returns open pending PvP attacks targeting you whose counter window is still active.
+     */
     public function incoming(Request $request): JsonResponse
     {
         $rows = PendingAttack::open()->where('defender_id', $this->character($request)->id)->where('resolves_at', '>', now())->latest('id')->get();
@@ -174,7 +191,11 @@ class PlayerController extends Controller
         return $this->result($request, ['outcome' => $r['outcome'], 'defender' => $r['defender'], 'silver' => $r['silver'], 'rating_change' => $r['rating_change'], 'countered' => $r['countered']], $log);
     }
 
-    /** Your recent fights, as attacker or defender. */
+    /**
+     * List recent PvP attack history.
+     *
+     * Returns your 50 most recent PvP fights as either attacker or defender, including outcomes, silver pillaged, and rating changes.
+     */
     public function attackLog(Request $request): JsonResponse
     {
         $id = $this->character($request)->id;

@@ -6,15 +6,22 @@ use App\Enums\Rarity;
 use App\Enums\Slot;
 use App\Http\Resources\EnemyResource;
 use App\Models\Enemy;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /** Static game data clients need to render things. No sign-in required. */
+#[Group('Game Info', description: 'Public static game configuration, rarity/slot tables, and the creature bestiary.', weight: 10)]
 class GameInfoController
 {
     /** Changes only with a deploy or a balance publish: let browsers reuse it briefly. */
     private const CACHE = 'private, max-age=300';
 
+    /**
+     * Get static game configuration.
+     *
+     * Returns rarity definitions, equipment slots, energy costs, effect label templates, PvP/auction settings, level cap, and chat limits. Cached for 5 minutes.
+     */
     public function info(): JsonResponse
     {
         return response()->json([
@@ -29,7 +36,11 @@ class GameInfoController
         ])->header('Cache-Control', self::CACHE);
     }
 
-    /** Every creature, grouped by zone. ?zone= to filter. */
+    /**
+     * List bestiary creatures by zone.
+     *
+     * Returns all non-boss wild creatures grouped by zone. Pass `?zone=` to filter to a single zone name.
+     */
     public function bestiary(Request $request): JsonResponse
     {
         $enemies = Enemy::where('is_boss', false)->when($request->query('zone'), fn ($q, $z) => $q->where('zone', $z))->orderBy('level')->orderBy('rarity')->get();

@@ -5,16 +5,22 @@ namespace App\Http\Controllers\Api\V1;
 use App\Models\ChatMessage;
 use App\Models\User;
 use App\Services\Game\ChatService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /** Chat moderation: remove messages, mute and unmute players. Guarded by the 'admin' middleware. */
+#[Group('Admin — Chat Moderation', description: 'Admin chat moderation: list muted players, delete messages, mute, and unmute players.', weight: 135)]
 class AdminChatController extends Controller
 {
     public function __construct(private readonly ChatService $chat) {}
 
-    /** Players muted right now, and the mute lengths on offer. */
+    /**
+     * List currently muted players and mute presets.
+     *
+     * Returns all actively muted accounts with their mute expiry and reason, plus the allowed mute durations in minutes.
+     */
     public function index(): JsonResponse
     {
         return response()->json([
@@ -23,6 +29,11 @@ class AdminChatController extends Controller
         ]);
     }
 
+    /**
+     * Remove a chat message.
+     *
+     * Soft-deletes the specified chat message so clients remove it from chat history.
+     */
     public function remove(Request $request, ChatMessage $message): JsonResponse
     {
         $this->chat->remove($request->user(), $message);
@@ -30,6 +41,11 @@ class AdminChatController extends Controller
         return response()->json(['message' => 'Message removed.', 'id' => $message->id]);
     }
 
+    /**
+     * Mute a player in chat.
+     *
+     * Mutes `player` for `minutes` (from configured mute presets) with an optional `reason` and `purge` flag to also remove their recent messages.
+     */
     public function mute(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -44,6 +60,11 @@ class AdminChatController extends Controller
         return response()->json(['message' => "{$target->name} is muted until ".$target->muted_until->format('j M H:i').' UTC.', 'until' => $target->muted_until->toIso8601String()]);
     }
 
+    /**
+     * Unmute a player in chat.
+     *
+     * Immediately lifts an active chat mute for the named player.
+     */
     public function unmute(Request $request): JsonResponse
     {
         $target = $this->find($request->validate(['player' => ['required', 'string', 'max:40']])['player']);

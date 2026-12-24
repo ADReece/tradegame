@@ -53,7 +53,7 @@ onMounted(() => load().catch(() => {}))
 <template>
   <div class="card">
     <h2>API tokens</h2>
-    <p class="muted small">For scripts and other apps that play as you through the API. A token works like your login, so keep it private. Revoke it here if it leaks or you stop using it.</p>
+    <p class="muted small">For scripts and other apps that play as you through the API. A token works like your login, so keep it private. Revoke it here if it leaks or you stop using it. Browse the public <a href="/docs/api" target="_blank" rel="noopener">API documentation</a> (<a href="/docs/api.json" target="_blank" rel="noopener">OpenAPI JSON</a>).</p>
 
     <div v-if="fresh" class="token-fresh">
       <p class="small"><b>Copy your new token now.</b> It won't be shown again.</p>

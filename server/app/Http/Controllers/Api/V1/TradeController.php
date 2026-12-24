@@ -9,6 +9,7 @@ use App\Models\Character;
 use App\Models\TradeOffer;
 use App\Models\User;
 use App\Services\Game\TradeService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -17,11 +18,16 @@ use Illuminate\Validation\Rule;
  * Direct trades between players: one player offers items and/or silver for
  * items and/or silver; the other accepts or declines within 24 hours.
  */
+#[Group('Direct Trades', description: 'Direct player-to-player escrow trade offers for items and silver, partner search, and tradeable inventory inspection.', weight: 95)]
 class TradeController extends Controller
 {
     public function __construct(private readonly TradeService $trades) {}
 
-    /** Offers waiting for you, offers you've sent, and recent history. */
+    /**
+     * List incoming, outgoing, and past trades.
+     *
+     * Returns active pending offers sent to you (`incoming`), offers you sent (`outgoing`), and your 20 most recent resolved offers (`history`).
+     */
     public function index(Request $request): JsonResponse
     {
         $me = $this->character($request)->id;
@@ -38,8 +44,9 @@ class TradeController extends Controller
     }
 
     /**
-     * Players you can trade with whose name matches q (everyone but you and bots),
-     * names starting with q first. With no q: whoever was online most recently.
+     * Search eligible trade partners.
+     *
+     * Returns up to 8 non-bot players matching `q` (prefix matches first), or the most recently active players when `q` is omitted.
      */
     public function partners(Request $request): JsonResponse
     {
@@ -58,7 +65,11 @@ class TradeController extends Controller
         return response()->json(['players' => PlayerResource::collection($players)]);
     }
 
-    /** What another player has that can be traded (to pick what to ask for). */
+    /**
+     * Inspect another player's tradeable items.
+     *
+     * Lists unbound, non-key inventory items owned by the named player so you can pick what to request in a trade offer.
+     */
     public function tradeable(string $name): JsonResponse
     {
         $c = User::where('name', $name)->firstOrFail()->character ?? abort(404);
@@ -67,7 +78,11 @@ class TradeController extends Controller
         return response()->json(['player' => $c->name(), 'items' => InventoryItemResource::collection($rows)]);
     }
 
-    /** Make an offer. give/want: [{item_id, plus?, pet_level?, pet_xp?, suffix?, quantity}], plus give_silver/want_silver. */
+    /**
+     * Create a direct trade offer.
+     *
+     * Escrows your offered `give` items and `give_silver` and sends a 24-hour trade offer to `to` requesting `want` items and/or `want_silver`.
+     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -108,6 +123,11 @@ class TradeController extends Controller
         return $this->result($request, ['offer' => new TradeOfferResource($offer->load('lines.item', 'from.user', 'to.user'))], status: 201);
     }
 
+    /**
+     * Accept an incoming trade offer.
+     *
+     * Atomically swaps the offered and requested items/silver between both players.
+     */
     public function accept(Request $request, TradeOffer $offer): JsonResponse
     {
         $o = $this->trades->accept($this->character($request), $offer);
@@ -115,6 +135,11 @@ class TradeController extends Controller
         return $this->result($request, ['offer' => new TradeOfferResource($o->load('lines.item', 'from.user', 'to.user'))]);
     }
 
+    /**
+     * Decline an incoming trade offer.
+     *
+     * Rejects the trade offer and returns the sender's escrowed items and silver.
+     */
     public function decline(Request $request, TradeOffer $offer): JsonResponse
     {
         $o = $this->trades->decline($this->character($request), $offer);
@@ -122,6 +147,11 @@ class TradeController extends Controller
         return $this->result($request, ['offer' => new TradeOfferResource($o->load('lines.item', 'from.user', 'to.user'))]);
     }
 
+    /**
+     * Cancel an outgoing trade offer.
+     *
+     * Withdraws your pending trade offer and returns your escrowed items and silver.
+     */
     public function cancel(Request $request, TradeOffer $offer): JsonResponse
     {
         $o = $this->trades->cancel($this->character($request), $offer);

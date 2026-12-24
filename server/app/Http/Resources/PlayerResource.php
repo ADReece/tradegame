@@ -5,7 +5,11 @@ namespace App\Http\Resources;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** Someone else's character, as other players see it. @mixin \App\Models\Character */
+/**
+ * Someone else's character, as other players see it.
+ *
+ * @mixin \App\Models\Character
+ */
 class PlayerResource extends JsonResource
 {
     public function toArray(Request $request): array

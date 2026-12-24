@@ -7,7 +7,11 @@ use App\Game\Balance;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** The signed-in player's own character, with gear applied. @mixin \App\Models\Character */
+/**
+ * The signed-in player's own character, with gear applied.
+ *
+ * @mixin \App\Models\Character
+ */
 class CharacterResource extends JsonResource
 {
     public function toArray(Request $request): array

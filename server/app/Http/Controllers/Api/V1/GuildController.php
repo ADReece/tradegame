@@ -4,21 +4,32 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Models\Guild;
 use App\Services\Game\GuildService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /** Guilds: own chat, no attacking each other, a taxed bank, shared storage, and wars. */
+#[Group('Guilds', description: 'Create and manage guilds, ranks, settings, taxed silver bank, shared item storage, and guild wars.', weight: 60)]
 class GuildController extends Controller
 {
     public function __construct(private readonly GuildService $guilds) {}
 
-    /** Your guild (or null), invites waiting for you, and the realm's guilds. */
+    /**
+     * Get guild overview, invites, and realm directory.
+     *
+     * Returns your guild (or `null`), pending guild invitations, and the list of guilds in the realm.
+     */
     public function show(Request $request): JsonResponse
     {
         return $this->view($request);
     }
 
+    /**
+     * Create a new guild.
+     *
+     * Founds a guild with the given `name` and short `tag`, making your character its leader.
+     */
     public function create(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:40'], 'tag' => ['required', 'string', 'max:8']]);
@@ -27,6 +38,11 @@ class GuildController extends Controller
         return $this->view($request, 201);
     }
 
+    /**
+     * Invite a player to your guild.
+     *
+     * Sends a guild invitation to the named player.
+     */
     public function invite(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:40']]);
@@ -35,6 +51,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Accept a guild invitation.
+     *
+     * Joins the guild for the specified invitation ID.
+     */
     public function accept(Request $request, int $invite): JsonResponse
     {
         $this->guilds->accept($this->character($request), $invite);
@@ -42,6 +63,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Decline a guild invitation.
+     *
+     * Rejects the specified guild invitation.
+     */
     public function decline(Request $request, int $invite): JsonResponse
     {
         $this->guilds->decline($this->character($request), $invite);
@@ -49,6 +75,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Leave your guild.
+     *
+     * Removes your character from your current guild.
+     */
     public function leave(Request $request): JsonResponse
     {
         $this->guilds->leave($this->character($request));
@@ -56,6 +87,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Kick a member from your guild.
+     *
+     * Removes the named lower-ranked member from the guild.
+     */
     public function kick(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:40']]);
@@ -64,7 +100,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
-    /** The leader sets a member's rank: member, officer, or leader (hands over the guild). */
+    /**
+     * Change a guild member's rank.
+     *
+     * Leader action to set a member's rank to `member`, `officer`, or `leader` (transfers leadership).
+     */
     public function rank(Request $request): JsonResponse
     {
         $data = $request->validate(['name' => ['required', 'string', 'max:40'], 'rank' => ['required', Rule::in(Guild::RANKS)]]);
@@ -73,7 +113,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
-    /** The leader's settings: tax and who may use storage and the bank. */
+    /**
+     * Update guild tax and permission settings.
+     *
+     * Leader action to configure silver tax percentage (`tax_pct`) and minimum ranks for storage deposits/withdrawals and bank access.
+     */
     public function settings(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -87,6 +131,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Deposit silver into the guild bank.
+     *
+     * Transfers `amount` silver from your character to the guild bank.
+     */
     public function depositSilver(Request $request): JsonResponse
     {
         $data = $request->validate(['amount' => ['required', 'integer', 'min:1']]);
@@ -95,6 +144,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Withdraw silver from the guild bank.
+     *
+     * Transfers `amount` silver from the guild bank to your character (subject to `bank_rank` permissions).
+     */
     public function withdrawSilver(Request $request): JsonResponse
     {
         $data = $request->validate(['amount' => ['required', 'integer', 'min:1']]);
@@ -103,7 +157,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
-    /** Put items from your bags into storage (one copy: same +, pet level and suffix). */
+    /**
+     * Deposit items into guild storage.
+     *
+     * Moves one or more copies of an item (matching `plus`, `pet_level`, `pet_xp`, and `suffix`) from your bags into shared guild storage.
+     */
     public function deposit(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -115,6 +173,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Withdraw items from guild storage.
+     *
+     * Moves `quantity` items from the specified guild storage stack into your bags.
+     */
     public function withdraw(Request $request, int $storage): JsonResponse
     {
         $data = $request->validate(['quantity' => ['required', 'integer', 'min:1']]);
@@ -123,6 +186,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Declare war on another guild.
+     *
+     * Initiates a guild war against the named target guild.
+     */
     public function declareWar(Request $request): JsonResponse
     {
         $data = $request->validate(['guild' => ['required', 'string', 'max:40']]);
@@ -131,6 +199,11 @@ class GuildController extends Controller
         return $this->view($request);
     }
 
+    /**
+     * Surrender an active guild war.
+     *
+     * Ends the specified guild war in surrender.
+     */
     public function surrender(Request $request, int $war): JsonResponse
     {
         $this->guilds->surrender($this->character($request), $war);

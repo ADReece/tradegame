@@ -10,10 +10,12 @@ use App\Models\Character;
 use App\Models\Item;
 use App\Services\Game\CharacterService;
 use App\Services\Game\InventoryService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+#[Group('Inventory & Gear', description: 'Bag contents, equipping gear, drinking consumables, unequipping, and salvaging items into dust.', weight: 35)]
 class InventoryController extends Controller
 {
     public function __construct(
@@ -21,7 +23,11 @@ class InventoryController extends Controller
         private readonly InventoryService $inventory,
     ) {}
 
-    /** Everything in your bags, gear first. */
+    /**
+     * List inventory items.
+     *
+     * Returns everything in your bags sorted with health potions first, then energy potions, then gear and other items by slot, rarity, and level.
+     */
     public function index(Request $request): JsonResponse
     {
         // Health potions always come first, then energy potions (each strongest
@@ -41,7 +47,11 @@ class InventoryController extends Controller
         return response()->json(['items' => InventoryItemResource::collection($rows)]);
     }
 
-    /** Use an item: wear gear or drink a potion. */
+    /**
+     * Use or equip an inventory item.
+     *
+     * Equips wearable gear or consumes a potion. Optionally pass `plus`, `suffix`, `pet_level`, `pet_xp` to target a specific copy, and `slot` (`trinket` or `trinket2`) for trinkets.
+     */
     public function use(Request $request, Item $item): JsonResponse
     {
         // plus, suffix (and for pets pet_level/pet_xp): which copy (default: the best one). slot: trinket or trinket2, for trinkets.
@@ -53,7 +63,11 @@ class InventoryController extends Controller
         return $this->result($request, [], $log);
     }
 
-    /** Take off whatever is in a gear slot. */
+    /**
+     * Unequip a gear slot.
+     *
+     * Moves the currently equipped item in the specified slot back into your bags.
+     */
     public function unequip(Request $request): JsonResponse
     {
         $data = $request->validate(['slot' => ['required', Rule::in(array_keys(Slot::gearPositions()))]]);
@@ -63,7 +77,11 @@ class InventoryController extends Controller
         return $this->result($request);
     }
 
-    /** Break gear, pets or trinkets down into dust. */
+    /**
+     * Salvage an item into dust.
+     *
+     * Breaks down one or more copies of salvageable gear, pets, or trinkets into crafting dust.
+     */
     public function salvage(Request $request, Item $item): JsonResponse
     {
         $data = $request->validate(['quantity' => ['sometimes', 'integer', 'min:1', 'max:999']] + $this->copyRules());
@@ -72,7 +90,11 @@ class InventoryController extends Controller
         return $this->result($request, ['dust' => $dust]);
     }
 
-    /** Salvage several copies at once (each named like a single salvage): all of them or none. */
+    /**
+     * Salvage multiple item copies in a batch.
+     *
+     * Atomically salvages all requested item copies into dust; if any entry fails validation or game rules, none are salvaged.
+     */
     public function salvageMany(Request $request): JsonResponse
     {
         $data = $request->validate($this->batchRules());
