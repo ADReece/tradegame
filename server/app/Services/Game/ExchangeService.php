@@ -136,8 +136,21 @@ class ExchangeService
         }
 
         $result = DB::transaction(function () use ($c, $side, $price, $quantity) {
+            // Lock all potentially involved characters in ascending ID order BEFORE locking
+            // exchange orders, matching PvpService::lockedPair() -> liquidateBuyEscrow() so
+            // concurrent PvP pillaging and order matching/cancellation can never deadlock.
+            $oppositeSide = $side === 'buy' ? 'sell' : 'buy';
+            $oppositeOp = $side === 'buy' ? '<=' : '>=';
+            $counterpartyIds = ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
+                ->where('character_id', '<>', $c->id)
+                ->where('price', $oppositeOp, $price)
+                ->pluck('character_id')->unique()->all();
+            $lockedCharIds = array_values(array_unique(array_merge([$c->id], $counterpartyIds)));
+            sort($lockedCharIds);
+            $lockedChars = Character::whereIn('id', $lockedCharIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
             // Escrow the placer's side.
-            $me = Character::lockForUpdate()->findOrFail($c->id);
+            $me = $lockedChars->get($c->id) ?? Character::lockForUpdate()->findOrFail($c->id);
             if ($side === 'sell') {
                 if ($me->gold < $quantity) {
                     throw new GameException('You do not have '.number_format($quantity).' gold.');
@@ -152,12 +165,14 @@ class ExchangeService
             $me->save();
             $order = ExchangeOrder::create(['character_id' => $me->id, 'side' => $side, 'price' => $price, 'quantity' => $quantity, 'remaining' => $quantity, 'status' => 'open']);
 
-            // Match against the best opposite orders.
-            $opposite = ExchangeOrder::where('side', $side === 'buy' ? 'sell' : 'buy')->where('status', 'open')
-                ->where('character_id', '<>', $me->id)
-                ->where('price', $side === 'buy' ? '<=' : '>=', $price)
-                ->orderBy('price', $side === 'buy' ? 'asc' : 'desc')->orderBy('id')
-                ->lockForUpdate()->get();
+            // Match against the best opposite orders (only from already-locked counterparties).
+            $opposite = empty($counterpartyIds)
+                ? collect()
+                : ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
+                    ->whereIn('character_id', $counterpartyIds)
+                    ->where('price', $oppositeOp, $price)
+                    ->orderBy('price', $side === 'buy' ? 'asc' : 'desc')->orderBy('id')
+                    ->lockForUpdate()->get();
             $fills = [];
             foreach ($opposite as $resting) {
                 if ($order->remaining === 0) {
@@ -195,6 +210,8 @@ class ExchangeService
     public function cancel(Character $c, ExchangeOrder $order): ExchangeOrder
     {
         $cancelled = DB::transaction(function () use ($c, $order) {
+            // Lock character before order to match PvpService -> liquidateBuyEscrow lock order.
+            Character::lockForUpdate()->findOrFail($c->id);
             $o = ExchangeOrder::lockForUpdate()->findOrFail($order->id);
             if ($o->character_id !== $c->id) {
                 throw new GameException('That is not your order.');
