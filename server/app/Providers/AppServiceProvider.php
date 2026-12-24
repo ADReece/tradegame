@@ -64,6 +64,13 @@ class AppServiceProvider extends ServiceProvider
                 $messageSchema = fn () => Schema::fromType(
                     (new ObjectType)->addProperty('message', new StringType)->setRequired(['message'])
                 );
+                $discordForbiddenSchema = fn () => Schema::fromType(
+                    (new ObjectType)
+                        ->addProperty('message', new StringType)
+                        ->addProperty('error', (new StringType)->setDescription('Machine-readable error code (e.g. `not_linked` when the Discord user is not linked to a tradeGame account).'))
+                        ->addProperty('link_url', (new StringType)->format('uri')->setDescription('URL where the Discord user can link their tradeGame account (present when `error` is `not_linked`).'))
+                        ->setRequired(['message'])
+                );
 
                 if (in_array('auth:sanctum', $middleware, true) && ! in_array('401', $existing, true)) {
                     $operation->addResponse(
@@ -74,23 +81,27 @@ class AppServiceProvider extends ServiceProvider
                 }
 
                 if (! in_array('403', $existing, true)) {
+                    $forbiddenSchema = in_array('act-as-discord', $middleware, true)
+                        ? $discordForbiddenSchema()
+                        : $messageSchema();
+
                     if (in_array('admin', $middleware, true)) {
                         $operation->addResponse(
                             OpenApiResponse::make(403)
                                 ->setDescription('Forbidden. Requires an admin user via browser session or Discord bot impersonation (personal API tokens are rejected).')
-                                ->setContent('application/json', $messageSchema())
+                                ->setContent('application/json', $forbiddenSchema)
                         );
                     } elseif (in_array('bot-token', $middleware, true)) {
                         $operation->addResponse(
                             OpenApiResponse::make(403)
                                 ->setDescription('Forbidden. Requires the Discord bot Sanctum token with the `discord:act` ability.')
-                                ->setContent('application/json', $messageSchema())
+                                ->setContent('application/json', $forbiddenSchema)
                         );
                     } elseif (in_array('character', $middleware, true)) {
                         $operation->addResponse(
                             OpenApiResponse::make(403)
                                 ->setDescription('Forbidden. Account has no character, or the Discord user in `X-Discord-User-Id` is not linked to a tradeGame account.')
-                                ->setContent('application/json', $messageSchema())
+                                ->setContent('application/json', $forbiddenSchema)
                         );
                     }
                 }

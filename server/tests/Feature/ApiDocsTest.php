@@ -79,5 +79,10 @@ class ApiDocsTest extends TestCase
                 }
             }
         }
+
+        $characterForbidden = $paths['/v1/character']['get']['responses']['403']['content']['application/json']['schema']['properties'] ?? [];
+        $this->assertArrayHasKey('message', $characterForbidden);
+        $this->assertArrayHasKey('error', $characterForbidden);
+        $this->assertArrayHasKey('link_url', $characterForbidden);
     }
 }
