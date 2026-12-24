@@ -448,10 +448,11 @@ class BotService
         $wantSilver = 10 * (int) config('game.merchant.potion_hp') + 50 * $c->level;
 
         // Convert excess silver into gold so wandering bots don't hoard pillageable silver.
+        $minBuy = ExchangeService::minBuyPrice();
         $silverCap = $wantSilver + 20 * $ref;
         if ($c->silver > $silverCap) {
             $ask = $book['asks'][0]['price'] ?? null;
-            $price = $ask !== null && $ask <= $ref * 1.12 ? $ask : (int) round($ref * random_int(95, 99) / 100);
+            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.12 ? $ask : (int) round($ref * random_int(95, 99) / 100));
             $qty = min(25, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
             if ($qty >= 1) {
                 $this->exchange->place($c, 'buy', max(1, $price), $qty);
@@ -461,7 +462,7 @@ class BotService
         }
         if ($c->gold < $wantGold && $c->silver > $wantSilver + 3 * $ref) {
             $ask = $book['asks'][0]['price'] ?? null;
-            $price = $ask !== null && $ask <= $ref * 1.10 ? $ask : (int) round($ref * random_int(95, 99) / 100);
+            $price = max($minBuy, $ask !== null && $ask <= $ref * 1.10 ? $ask : (int) round($ref * random_int(95, 99) / 100));
             $qty = min($wantGold - (int) $c->gold, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
             if ($qty >= 1) {
                 $this->exchange->place($c, 'buy', max(1, $price), $qty);

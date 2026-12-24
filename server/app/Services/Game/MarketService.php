@@ -394,9 +394,10 @@ class MarketService
         $limit = $cfg['take_within_pct'] / 100;
         $want = random_int($cfg['take_gold'][0], $cfg['take_gold'][1]);
         if ($buy && $ask && $ask['price'] <= $fair * (1 + $limit)) {
-            $qty = min($want, $ask['gold'], intdiv(max(0, (int) $bot->silver - $cfg['silver_reserve']), $ask['price']));
+            $limitPrice = max($ask['price'], ExchangeService::minBuyPrice());
+            $qty = min($want, $ask['gold'], intdiv(max(0, (int) $bot->silver - $cfg['silver_reserve']), $limitPrice));
             if ($qty >= 1) {
-                $this->exchange->place($bot, 'buy', $ask['price'], $qty);
+                $this->exchange->place($bot, 'buy', $limitPrice, $qty);
 
                 return true;
             }
