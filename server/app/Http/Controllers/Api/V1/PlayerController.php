@@ -38,7 +38,9 @@ class PlayerController extends Controller
         $range = (int) config('game.pvp.level_range');
         $low = max(1, $me->level - $range);
         $high = $me->level + $range;
-        $base = fn () => Character::query()->when($request->boolean('in_range'), fn ($q) => $q->whereBetween('level', [$low, $high]));
+        $base = fn () => Character::query()
+            ->whereHas('user', fn ($q) => $q->notExchangeBroker())
+            ->when($request->boolean('in_range'), fn ($q) => $q->whereBetween('level', [$low, $high]));
 
         // Where you stand in this order (ties broken by who joined first).
         $myRank = $base()->where(fn ($q) => $q->where($first, '>', $me->$first)
@@ -82,7 +84,7 @@ class PlayerController extends Controller
         return response()->json(['player' => (new FighterResource($c))->resolve($request) + [
             'id' => $c->id,
             'is_me' => $c->id === $me->id,
-            'rank' => Character::where('rating', '>', $c->rating)->count() + 1,
+            'rank' => Character::whereHas('user', fn ($q) => $q->notExchangeBroker())->where('rating', '>', $c->rating)->count() + 1,
             'pvp' => ['wins' => $wins, 'losses' => $total - $wins - $draws, 'draws' => $draws],
             'guild' => $c->guild ? ['name' => $c->guild->name, 'tag' => $c->guild->tag, 'rank' => $c->guild_rank, 'at_war_with_you' => GuildService::atWar($me, $c)] : null,
             'joined_at' => $c->created_at?->toIso8601String(),

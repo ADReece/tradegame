@@ -17,7 +17,8 @@ class AdminController extends Controller
     /** Players (with their health, energy and wallets), what can be given, and the recent log. */
     public function index(): JsonResponse
     {
-        $players = Character::with('user:id,name,is_bot,is_admin', 'equipped.item')->get()
+        $players = Character::whereHas('user', fn ($q) => $q->notExchangeBroker())
+            ->with('user:id,name,is_bot,is_admin', 'equipped.item')->get()
             ->sortBy(fn (Character $c) => [(int) $c->user->is_bot, strtolower($c->user->name)])
             ->map(fn (Character $c) => [
                 'name' => $c->user->name,
