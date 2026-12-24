@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Game\GameException;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -14,17 +15,26 @@ use Laravel\Sanctum\TransientToken;
  * be made or revoked from the website itself (a signed-in browser session),
  * never with another token or through the Discord bot.
  */
+#[Group('API Tokens', description: 'Personal Sanctum Bearer tokens for scripts and third-party clients. Creating and revoking tokens requires a browser session.', weight: 25)]
 class TokenController extends Controller
 {
     public const MAX = 10;
 
-    /** Your tokens (never their secret values). */
+    /**
+     * List personal API tokens.
+     *
+     * Returns metadata (`id`, `name`, `created_at`, `last_used_at`) for all of your tokens; secret token values are never returned here.
+     */
     public function index(Request $request): JsonResponse
     {
         return response()->json(['tokens' => $this->list($request)]);
     }
 
-    /** Make a token. Its value is shown once, in this response. */
+    /**
+     * Create a personal API token.
+     *
+     * Must be called from a signed-in browser session (not another API token). Up to 10 active tokens are allowed; the plain-text `token` value is only shown in this response.
+     */
     public function store(Request $request): JsonResponse
     {
         $this->fromWebsite($request);
@@ -37,7 +47,11 @@ class TokenController extends Controller
         return response()->json(['token' => $token->plainTextToken, 'tokens' => $this->list($request)], 201);
     }
 
-    /** Revoke a token: anything using it is signed out at once. */
+    /**
+     * Revoke a personal API token.
+     *
+     * Must be called from a signed-in browser session. Immediately invalidates the specified token.
+     */
     public function destroy(Request $request, int $token): JsonResponse
     {
         $this->fromWebsite($request);

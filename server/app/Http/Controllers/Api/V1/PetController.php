@@ -4,20 +4,31 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Resources\ItemResource;
 use App\Services\Game\PetService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /** Pets: their levels and missions. */
+#[Group('Pets', description: 'View owned pets, dispatch pets on timed missions, and collect completed mission rewards.', weight: 45)]
 class PetController extends Controller
 {
     public function __construct(private readonly PetService $pets) {}
 
+    /**
+     * List pets and active missions.
+     *
+     * Returns owned pets, active or completed missions, and available mission durations.
+     */
     public function index(Request $request): JsonResponse
     {
         return response()->json($this->present($this->pets->view($this->character($request))));
     }
 
-    /** Send a pet from your bags on a mission. */
+    /**
+     * Send a pet on a mission.
+     *
+     * Dispatches a pet from your bags for the chosen duration (`minutes`). If `pet_level` is omitted, sends the highest-level copy of that pet in your bags.
+     */
     public function send(Request $request): JsonResponse
     {
         $data = $request->validate($this->copyRules() + ['item_id' => ['required', 'integer'], 'minutes' => ['required', 'integer']]);
@@ -30,7 +41,11 @@ class PetController extends Controller
         return $this->result($request, ['mission' => ['id' => $m->id, 'ends_at' => $m->ends_at->toIso8601String()], 'pets' => $this->present($this->pets->view($this->character($request)))], status: 201);
     }
 
-    /** Collect every pet that has come back. */
+    /**
+     * Collect completed pet missions.
+     *
+     * Claims XP and rewards for all pets whose missions have finished and returns them to your bags.
+     */
     public function collect(Request $request): JsonResponse
     {
         $done = $this->pets->collect($this->character($request));

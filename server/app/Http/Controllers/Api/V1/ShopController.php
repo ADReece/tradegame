@@ -5,15 +5,21 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Resources\ItemResource;
 use App\Models\Item;
 use App\Services\Game\ShopService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+#[Group('Shop & Merchant', description: 'Gold shop bundles, NPC silver merchant buying/selling, and Stripe Checkout for gold packages.', weight: 75)]
 class ShopController extends Controller
 {
     public function __construct(private readonly ShopService $shop) {}
 
-    /** Gold shop bundles, the silver merchant and real-money gold packages. */
+    /**
+     * Get shop and merchant catalogues.
+     *
+     * Returns gold shop items, silver merchant inventory, daily potion purchase limits, Stripe gold packages, and whether card payments are enabled.
+     */
     public function index(Request $request): JsonResponse
     {
         $me = $this->character($request);
@@ -29,6 +35,11 @@ class ShopController extends Controller
         ]);
     }
 
+    /**
+     * Buy items from the gold shop.
+     *
+     * Purchases `quantity` of the catalog item identified by `key` using gold.
+     */
     public function buyGold(Request $request): JsonResponse
     {
         $data = $request->validate(['key' => ['required', Rule::in(array_keys(config('game.gold_prices')))], 'quantity' => ['required', 'integer']]);
@@ -37,6 +48,11 @@ class ShopController extends Controller
         return $this->result($request, ['bought' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'gold_spent' => $r['gold_spent']]]);
     }
 
+    /**
+     * Buy items from the silver merchant.
+     *
+     * Purchases `quantity` of the merchant item identified by `key` using silver (subject to daily limits for potions).
+     */
     public function buySilver(Request $request): JsonResponse
     {
         $data = $request->validate(['key' => ['required', 'string', 'max:40'], 'quantity' => ['required', 'integer', 'min:1', 'max:'.config('game.merchant_max_qty')]]);
@@ -45,7 +61,11 @@ class ShopController extends Controller
         return $this->result($request, ['bought' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_spent' => $r['silver_spent']]]);
     }
 
-    /** Sell items to the merchant for silver (see each item's sell_value). */
+    /**
+     * Sell an item to the merchant.
+     *
+     * Sells one or more copies of an inventory item for silver (`sell_value`). Optional copy selectors (`plus`, `pet_level`, `pet_xp`, `suffix`) target a specific copy; otherwise the least valuable copy is sold.
+     */
     public function sellToMerchant(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -62,7 +82,11 @@ class ShopController extends Controller
         return $this->result($request, ['sold' => ['item' => new ItemResource($r['item']), 'quantity' => $r['quantity'], 'silver_earned' => $r['silver_earned']]]);
     }
 
-    /** Sell several copies to the merchant at once: all of them or none. */
+    /**
+     * Sell multiple item copies to the merchant in a batch.
+     *
+     * Atomically sells all requested copies for silver; if any entry fails, nothing is sold.
+     */
     public function sellManyToMerchant(Request $request): JsonResponse
     {
         $data = $request->validate(InventoryController::batchRules());
@@ -71,7 +95,11 @@ class ShopController extends Controller
         return $this->result($request, ['sold' => $r]);
     }
 
-    /** Start a Stripe Checkout for a gold package; returns the URL to open. */
+    /**
+     * Start a Stripe Checkout session for a gold package.
+     *
+     * Creates a hosted Stripe Checkout session for the selected `package` key and returns its redirect `url`.
+     */
     public function checkout(Request $request): JsonResponse
     {
         $data = $request->validate(['package' => ['required', Rule::in(array_keys(config('game.gold_packages')))]]);

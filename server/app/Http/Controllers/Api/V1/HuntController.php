@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Resources\EnemyResource;
 use App\Models\Character;
 use App\Services\Game\HuntService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -12,11 +13,16 @@ use Illuminate\Http\Request;
  * Hunting in two steps: search to find an enemy and see your odds against it,
  * then fight it or flee.
  */
+#[Group('Hunting & Encounters', description: 'PvE creature hunting, combat resolution, fleeing, calls for help, and cooperative encounters.', weight: 50)]
 class HuntController extends Controller
 {
     public function __construct(private readonly HuntService $hunts) {}
 
-    /** The enemy you are facing, if any, with your odds. */
+    /**
+     * Get your current hunt encounter.
+     *
+     * Returns the enemy you are currently facing (with odds), any recently finished cooperative fight you participated in, and your effective hunting energy costs.
+     */
     public function show(Request $request): JsonResponse
     {
         $c = $this->character($request);
@@ -31,13 +37,21 @@ class HuntController extends Controller
         ]);
     }
 
-    /** Search the wilds. Free; shows what you found and your odds. Searching again shows the same enemy. */
+    /**
+     * Search the wilds for an enemy.
+     *
+     * Free action that spawns a level-appropriate creature and returns your combat odds. Calling again while already in an encounter returns the same enemy.
+     */
     public function search(Request $request): JsonResponse
     {
         return $this->result($request, ['encounter' => $this->encounter($this->hunts->search($this->character($request)))]);
     }
 
-    /** Fight the enemy you found. */
+    /**
+     * Fight the current encounter enemy.
+     *
+     * Spends energy to engage the enemy you found. Returns combat rounds, rewards, live fight feed, and the remaining encounter state (or `outcome: "ended"` if another player finished it first).
+     */
     public function fight(Request $request): JsonResponse
     {
         $c = $this->character($request);
@@ -59,19 +73,31 @@ class HuntController extends Controller
         ], $r['log']);
     }
 
-    /** Fights you can join: ones your party is in, and calls for help. */
+    /**
+     * List joinable cooperative encounters.
+     *
+     * Returns active encounters started by your party members or opened to the realm via Call for Help.
+     */
     public function joinable(Request $request): JsonResponse
     {
         return response()->json(['encounters' => $this->hunts->joinable($this->character($request))]);
     }
 
-    /** Join someone else's fight. */
+    /**
+     * Join another player's encounter.
+     *
+     * Enters an eligible party or open call-for-help encounter so you can strike it on your next fight call.
+     */
     public function join(Request $request, int $encounter): JsonResponse
     {
         return $this->result($request, ['encounter' => $this->encounter($this->hunts->join($this->character($request), $encounter))]);
     }
 
-    /** Open your fight to everyone and announce it in world chat. */
+    /**
+     * Call for help on your current encounter.
+     *
+     * Opens your active hunt encounter to all players and broadcasts an announcement in world chat.
+     */
     public function help(Request $request): JsonResponse
     {
         $this->hunts->callForHelp($this->character($request));
@@ -79,7 +105,11 @@ class HuntController extends Controller
         return $this->result($request, ['encounter' => $this->encounter($this->hunts->current($this->character($request)))]);
     }
 
-    /** Walk away from the enemy you found (costs a little energy). */
+    /**
+     * Flee from the current encounter.
+     *
+     * Abandons the enemy you are facing at a small energy cost.
+     */
     public function flee(Request $request): JsonResponse
     {
         $enemy = $this->hunts->flee($this->character($request));

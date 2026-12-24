@@ -6,14 +6,20 @@ use App\Game\Balance;
 use App\Http\Resources\ItemResource;
 use App\Models\Item;
 use App\Services\Game\CrateService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+#[Group('Crates & Forge', description: 'Crate drop tables, pity counter, opening crates with Cache Keys, and forging Legendary/Mythic items from dust.', weight: 80)]
 class CrateController extends Controller
 {
     public function __construct(private readonly CrateService $crates) {}
 
-    /** Crate tiers with odds and contents, your crates and keys, recent big pulls and the forge. */
+    /**
+     * Get crate tiers, drop odds, pity progress, and forge pool.
+     *
+     * Returns all crate tiers with odds and loot tables, your owned crates/keys/dust, pity progress, recent high-rarity pulls, and dust-forgeable items.
+     */
     public function index(Request $request): JsonResponse
     {
         $c = $this->character($request);
@@ -37,8 +43,9 @@ class CrateController extends Controller
     }
 
     /**
-     * Open crates with Cache Keys (one key per crate). ?quantity= opens up to
-     * 50 at once. Returns every prize, the best one, and a reel that lands on it.
+     * Open one or more crates.
+     *
+     * Consumes crates and Cache Keys (one key per crate, up to 50 at once via `quantity`). Returns every won item, the rarest highlight `item`, and a spin `reel` landing on `index`.
      */
     public function open(Request $request, Item $item): JsonResponse
     {
@@ -57,7 +64,11 @@ class CrateController extends Controller
         ]);
     }
 
-    /** Forge a Legendary or Mythic crate item from dust. */
+    /**
+     * Forge a crate item from dust.
+     *
+     * Spends crafting dust to directly forge a Legendary or Mythic item from the forge pool.
+     */
     public function forge(Request $request, Item $item): JsonResponse
     {
         $this->crates->forge($this->character($request), $item);

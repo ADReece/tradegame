@@ -5,24 +5,31 @@ namespace App\Http\Controllers\Api\V1;
 use App\Enums\Slot;
 use App\Http\Resources\ItemResource;
 use App\Services\Game\WorkshopService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
 /** The workshop: upgrade gear from +1 to +15 with gold, or reforge it for a random suffix. */
+#[Group('Workshop', description: 'Upgrade gear from +1 to +15 with gold or reforge weapons, shields, and armour for random suffixes.', weight: 40)]
 class WorkshopController extends Controller
 {
     public function __construct(private readonly WorkshopService $workshop) {}
 
-    /** Your gear with each item's next upgrade cost, odds and stats. */
+    /**
+     * View workshop gear and upgrade odds.
+     *
+     * Returns all upgradeable and reforgeable items (worn and in bags) with their next upgrade cost, success odds, and projected stats.
+     */
     public function index(Request $request): JsonResponse
     {
         return response()->json($this->present($this->workshop->view($this->character($request))));
     }
 
     /**
-     * One upgrade attempt. Send slot (worn gear, e.g. weapon or trinket2), or
-     * item_id and plus (a copy in your bags).
+     * Attempt a gear upgrade.
+     *
+     * Spends gold to upgrade worn gear (pass `slot`, e.g. `weapon` or `trinket2`) or a bag copy (pass `item_id` and copy selectors `plus`, `pet_level`, `pet_xp`, `suffix`).
      */
     public function upgrade(Request $request): JsonResponse
     {
@@ -43,9 +50,9 @@ class WorkshopController extends Controller
     }
 
     /**
-     * One reforge: pays silver and dust and rolls a new random suffix for
-     * worn gear (slot: weapon, shield or armour) or a copy in your bags
-     * (item_id, plus and its current suffix, if any).
+     * Reforge an item for a random suffix.
+     *
+     * Pays silver and dust to roll a new random suffix on worn gear (`slot`: `weapon`, `shield`, or `armour`) or a bag copy (`item_id`, `plus`, and current `suffix`).
      */
     public function reforge(Request $request): JsonResponse
     {

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Resources\CharacterResource;
 use App\Models\User;
 use App\Services\Game\CharacterService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,10 +19,16 @@ use Illuminate\Validation\ValidationException;
  * SPA auth); other clients (mobile, scripts) pass device_name and get a bearer
  * token back.
  */
+#[Group('Authentication', description: 'Account registration, login, logout, and current session/profile lookup.', weight: 20)]
 class AuthController extends Controller
 {
     public function __construct(private readonly CharacterService $characters) {}
 
+    /**
+     * Register a new player account.
+     *
+     * Creates a user and a level-1 character equipped with the starter kit. Pass `device_name` to receive a Bearer token; omit it on same-origin browsers for a Sanctum session cookie.
+     */
     public function register(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -41,6 +48,11 @@ class AuthController extends Controller
         return $this->signedIn($request, $user, 201);
     }
 
+    /**
+     * Sign in with username or email.
+     *
+     * Authenticates a non-bot account by `name` (username or email) and `password`. Pass `device_name` to receive a Bearer token; omit it on same-origin browsers for a Sanctum session cookie.
+     */
     public function login(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -56,6 +68,11 @@ class AuthController extends Controller
         return $this->signedIn($request, $user);
     }
 
+    /**
+     * Sign out of the current session or revoke the current token.
+     *
+     * Deletes the active Sanctum personal access token if authenticated by Bearer token, or invalidates the browser session otherwise.
+     */
     public function logout(Request $request): JsonResponse
     {
         $token = $request->user()->currentAccessToken();
@@ -70,6 +87,11 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out.']);
     }
 
+    /**
+     * Get the signed-in user and character.
+     *
+     * Returns account details (including admin flag and linked Discord profile) alongside the player's current character state.
+     */
     public function me(Request $request): JsonResponse
     {
         $user = $request->user();

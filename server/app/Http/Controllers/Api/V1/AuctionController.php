@@ -7,15 +7,21 @@ use App\Http\Resources\ItemResource;
 use App\Models\Auction;
 use App\Models\Item;
 use App\Services\Game\AuctionService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 
+#[Group('Auction House', description: 'Browse, create, bid on, buy out, and cancel player-to-player item auctions.', weight: 85)]
 class AuctionController extends Controller
 {
     public function __construct(private readonly AuctionService $auctions) {}
 
-    /** Search open auctions, one row per listing. Filters: q, slot, rarity, max_buyout, usable (bool), sort, page. */
+    /**
+     * Search open auction listings.
+     *
+     * Paginated list of open auctions (one row per listing). Supports filtering by `q`, `slot`, `rarity`, `max_buyout`, `usable`, `sort`, and `per_page`.
+     */
     public function index(Request $request): JsonResponse
     {
         $f = $this->filters($request, AuctionService::SORTS);
@@ -25,9 +31,9 @@ class AuctionController extends Controller
     }
 
     /**
-     * Search open auctions, one row per item: how many are for sale, how many
-     * listings, and the cheapest price each. Same filters as index; sorts are
-     * price_asc (default), price_desc, available, ending, newest, rarity, name.
+     * Search open auctions grouped by item.
+     *
+     * Returns one summary row per item showing listing count, total quantity available, lowest unit buyout, upgrade/pet level ranges, and earliest expiry.
      */
     public function items(Request $request): JsonResponse
     {
@@ -54,7 +60,11 @@ class AuctionController extends Controller
         ]);
     }
 
-    /** Every open listing of one item (all its sell orders), cheapest per unit first. */
+    /**
+     * List all open auctions for a specific item.
+     *
+     * Returns the item metadata and every open sell listing for it, ordered cheapest per unit first.
+     */
     public function itemListings(Item $item): JsonResponse
     {
         return response()->json([
@@ -81,7 +91,11 @@ class AuctionController extends Controller
         return $f;
     }
 
-    /** Your open listings and recent results. */
+    /**
+     * Get your own auctions and active bids.
+     *
+     * Returns your currently open listings, your 20 most recent closed listings, and open auctions where you are the current high bidder.
+     */
     public function mine(Request $request): JsonResponse
     {
         $id = $this->character($request)->id;
@@ -94,12 +108,21 @@ class AuctionController extends Controller
         ]);
     }
 
+    /**
+     * View a single auction listing.
+     *
+     * Returns full details for an auction including item stats, seller, current bid, buyout price, and expiry.
+     */
     public function show(Auction $auction): AuctionResource
     {
         return new AuctionResource($auction->load('item', 'seller.user', 'highBidder.user'));
     }
 
-    /** List an item. The auctioneer charges a fee of the buyout up front. */
+    /**
+     * Create a new auction listing.
+     *
+     * Places items from your bags into escrow and lists them for `hours` duration. Charges an upfront listing fee based on `buyout`.
+     */
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
@@ -118,6 +141,11 @@ class AuctionController extends Controller
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))], status: 201);
     }
 
+    /**
+     * Place a bid on an auction.
+     *
+     * Places a silver bid of `amount` on an open auction. Pass `quantity` to guard against bidding on a stack that partially sold since you loaded it.
+     */
     public function bid(Request $request, Auction $auction): JsonResponse
     {
         // quantity: the lot size the bidder saw, so a bid never lands on a lot that has since shrunk.
@@ -127,7 +155,11 @@ class AuctionController extends Controller
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }
 
-    /** Buy now. Consumables can be bought a few at a time: quantity (default: all of them). The items arrive in a notification to collect. */
+    /**
+     * Buy out an auction immediately.
+     *
+     * Purchases the entire listing (or a partial `quantity` for stackable consumables) at the buyout price. Purchased items are delivered via a collectible notification parcel.
+     */
     public function buyout(Request $request, Auction $auction): JsonResponse
     {
         $data = $request->validate(['quantity' => ['sometimes', 'nullable', 'integer', 'min:1']]);
@@ -136,6 +168,11 @@ class AuctionController extends Controller
         return $this->result($request, ['auction' => new AuctionResource($a->load('item', 'seller.user'))]);
     }
 
+    /**
+     * Cancel your own auction listing.
+     *
+     * Cancels an open auction you created (if permitted) and returns the escrowed items.
+     */
     public function cancel(Request $request, Auction $auction): JsonResponse
     {
         $this->auctions->cancel($this->character($request), $auction);

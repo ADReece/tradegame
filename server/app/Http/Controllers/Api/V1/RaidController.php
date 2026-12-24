@@ -8,17 +8,19 @@ use App\Models\Item;
 use App\Models\Raid;
 use App\Models\RaidParticipant;
 use App\Services\Game\RaidService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+#[Group('Raids & World Bosses', description: 'Active world boss, scheduled tier raid events, loot tables, schedule, and raid boss strikes.', weight: 100)]
 class RaidController extends Controller
 {
     public function __construct(private readonly RaidService $raids) {}
 
     /**
-     * The world boss, the live raids for your tier (and any you've joined),
-     * the next event, your tier's last result, the last world boss and raid you
-     * fought, your tier's bosses' count and its loot.
+     * Get active raids, world boss, tier loot, and schedule.
+     *
+     * Returns the live world boss, active scheduled raids for your level tier (plus any you joined), your tier's loot table, upcoming event time, recent results, and raid strike energy cost.
      */
     public function index(Request $request): JsonResponse
     {
@@ -65,7 +67,11 @@ class RaidController extends Controller
         ]);
     }
 
-    /** Strike a raid boss: three blows at 150% damage, it hits back once. */
+    /**
+     * Strike an active raid or world boss.
+     *
+     * Spends raid energy to land three 150%-damage blows against the boss while taking one counter-hit. Returns damage dealt, updated raid state, and battle log.
+     */
     public function strike(Request $request, Raid $raid): JsonResponse
     {
         $r = $this->raids->strike($this->character($request), $raid);

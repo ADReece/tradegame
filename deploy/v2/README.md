@@ -4,7 +4,7 @@ v2 is three programs in one repository:
 
 | Folder | What | Runs as |
 |---|---|---|
-| `server/` | Laravel 13 API (`/api/v1`, docs at `/docs/api`), scheduler, queue worker, Reverb websockets | PHP 8.3+ |
+| `server/` | Laravel 13 API (`/api/v1`, public docs at `/docs/api` and OpenAPI spec at `/docs/api.json`), scheduler, queue worker, Reverb websockets | PHP 8.3+ |
 | `web/` | Vue client, built to static files served next to the API on the same domain | built with Node 22 |
 | `discord-bot/` | Discord bot that plays through the API | Node 20+ |
 

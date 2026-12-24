@@ -6,7 +6,11 @@ use App\Enums\Slot;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/** A character as a fighter: what the attack preview compares side by side. @mixin \App\Models\Character */
+/**
+ * A character as a fighter: what the attack preview compares side by side.
+ *
+ * @mixin \App\Models\Character
+ */
 class FighterResource extends JsonResource
 {
     public function toArray(Request $request): array

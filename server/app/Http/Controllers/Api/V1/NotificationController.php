@@ -6,6 +6,7 @@ use App\Http\Resources\ChatMessageResource;
 use App\Models\ChatMessage;
 use App\Models\Parcel;
 use App\Services\Game\ParcelService;
+use Dedoc\Scramble\Attributes\Group;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -13,11 +14,16 @@ use Illuminate\Http\Request;
  * Game notifications: private messages from the game to you (fights,
  * parties, trades, admin notices). They used to appear in chat.
  */
+#[Group('Notifications & Parcels', description: 'Private system notices and collectible item/silver parcels from auctions, raids, and trades.', weight: 105)]
 class NotificationController extends Controller
 {
     public function __construct(private readonly ParcelService $parcels) {}
 
-    /** The latest notices, plus any older ones with silver or items still to collect. */
+    /**
+     * List notifications and uncollected parcels.
+     *
+     * Returns your 40 latest system notifications plus any older notifications with uncollected silver or item parcels, along with unread and collectible counts.
+     */
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -35,7 +41,11 @@ class NotificationController extends Controller
         ]);
     }
 
-    /** Marks everything up to now as read. */
+    /**
+     * Mark all notifications as read.
+     *
+     * Advances your `notices_seen_id` pointer to the latest notification ID.
+     */
     public function read(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -47,7 +57,11 @@ class NotificationController extends Controller
         return response()->json(['unread' => 0, 'seen_id' => max($latest, (int) $user->notices_seen_id)]);
     }
 
-    /** Collects the silver and items sent with one notice. */
+    /**
+     * Collect a single notification parcel.
+     *
+     * Claims the silver and/or items attached to the specified parcel into your character's wallet and bags.
+     */
     public function collect(Request $request, Parcel $parcel): JsonResponse
     {
         $this->parcels->collect($this->character($request), $parcel);
@@ -55,7 +69,11 @@ class NotificationController extends Controller
         return $this->result($request, ['collected' => 1]);
     }
 
-    /** Collects everything waiting in your notifications. */
+    /**
+     * Collect all waiting parcels.
+     *
+     * Claims silver and items from every uncollected parcel waiting in your notifications.
+     */
     public function collectAll(Request $request): JsonResponse
     {
         return $this->result($request, ['collected' => $this->parcels->collectAll($this->character($request))]);
