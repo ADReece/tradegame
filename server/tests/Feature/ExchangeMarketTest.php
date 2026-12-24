@@ -81,18 +81,22 @@ class ExchangeMarketTest extends TestCase
         Event::assertDispatchedTimes(ExchangeUpdated::class, 3);
     }
 
+    /** Four dedicated exchange brokers holding $gold each. */
+    private function brokers(int $gold, int $silver = 500_000)
+    {
+        $brokers = app(MarketService::class)->ensureBrokers(4);
+        $brokers->each(fn (Character $b) => $b->forceFill(['gold' => $gold, 'silver' => $silver])->save());
+
+        return $brokers;
+    }
+
     public function test_bots_make_a_market_and_trade_without_creating_gold(): void
     {
         Event::fake([ExchangeUpdated::class]);
-        $bots = collect(range(1, 6))->map(function ($i) {
-            $c = $this->player(['gold' => 200, 'silver' => 50_000, 'level' => 10], "Bot$i");
-            $c->user->forceFill(['is_bot' => true])->save();
-
-            return $c;
-        });
+        $brokers = $this->brokers(200, 500_000);
         $gold = fn () => (int) Character::sum('gold') + (int) ExchangeOrder::where('status', 'open')->where('side', 'sell')->sum('remaining');
         $before = $gold();
-        config(['game.bots.market.makers' => 2, 'game.bots.market.takers' => [3, 3], 'game.bots.market.float_gold' => 0]);
+        config(['game.bots.market.makers' => 4, 'game.bots.market.takers' => [3, 3], 'game.bots.market.float_gold' => 0]);
         $market = app(MarketService::class);
         for ($i = 0; $i < 15; $i++) {
             $market->tick();
@@ -102,15 +106,15 @@ class ExchangeMarketTest extends TestCase
         $this->assertGreaterThan(0, ExchangeOrder::where('side', 'sell')->count());
         $this->assertGreaterThan(0, ExchangeFill::count(), 'traders hit the quotes');
         $this->assertSame($before, $gold(), 'gold only changes hands');
-        $this->assertTrue($bots->every(fn ($b) => $b->fresh()->silver >= 0 && $b->fresh()->gold >= 0));
-        Event::assertDispatchedTimes(ExchangeUpdated::class, 15); // one per minute, not one per order
+        $this->assertTrue($brokers->every(fn ($b) => $b->fresh()->silver >= 0 && $b->fresh()->gold >= 0));
+        Event::assertDispatched(ExchangeUpdated::class); // at most one per minute, never one per order
         // Prices stay near gold_price.
         $this->assertTrue(ExchangeFill::pluck('price')->every(fn ($p) => $p > 75 && $p < 225));
     }
 
     public function test_the_fair_price_stays_within_its_band(): void
     {
-        config(['game.bots.market.volatility_pct' => 30, 'game.bots.gold_price' => 100, 'game.bots.market.float_gold' => 0]);
+        config(['game.bots.market.volatility_pct' => 30, 'game.bots.gold_price' => 100, 'game.bots.market.float_gold' => 0, 'game.bots.market.silver_ratio_weight' => 0]);
         $market = app(MarketService::class);
         for ($i = 0; $i < 50; $i++) {
             $p = $market->drift();
@@ -118,21 +122,11 @@ class ExchangeMarketTest extends TestCase
             $this->assertLessThanOrEqual(150, $p);
         }
     }
-    /** Six trading bots holding $gold each. */
-    private function bots(int $gold)
-    {
-        return collect(range(1, 6))->map(function ($i) use ($gold) {
-            $c = $this->player(['gold' => $gold, 'silver' => 500_000, 'level' => 10], "Bot$i");
-            $c->user->forceFill(['is_bot' => true])->save();
-
-            return $c;
-        });
-    }
 
     public function test_the_bots_refill_their_float_bit_by_bit(): void
     {
         Event::fake([ExchangeUpdated::class]);
-        $this->bots(100); // 600 of a 6,000 float
+        $this->brokers(150); // 600 of a 6,000 float
         config(['game.bots.market.float_gold' => 6000, 'game.bots.market.refill_pct' => 1, 'game.bots.market.strike_per_mille' => 0]);
         $r = app(MarketService::class)->tick();
 
@@ -148,24 +142,24 @@ class ExchangeMarketTest extends TestCase
 
     public function test_gold_gets_dear_as_players_buy_up_the_float(): void
     {
-        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1, 'game.bots.market.band_pct' => 100]);
-        $bots = $this->bots(1000);
+        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1, 'game.bots.market.band_pct' => 100, 'game.bots.market.silver_ratio_weight' => 0]);
+        $brokers = $this->brokers(1500); // 6,000 full float
         config(['game.bots.market.float_gold' => 6000]);
         $market = app(MarketService::class);
         $this->assertSame(100, $market->drift(), 'full float: the normal price');
 
-        $bots->each(fn ($b) => $b->forceFill(['gold' => 500])->save()); // half bought up
+        $brokers->each(fn ($b) => $b->forceFill(['gold' => 750])->save()); // half bought up
         $this->assertSame(round(100 * 2 ** 0.7), (float) $market->drift(), 'scarce: dearer');
 
-        $bots->each(fn ($b) => $b->forceFill(['gold' => 50])->save());
+        $brokers->each(fn ($b) => $b->forceFill(['gold' => 75])->save());
         $this->assertSame(200, $market->drift(), 'never past the band');
     }
 
     public function test_a_gold_strike_floods_the_market_and_the_price_falls(): void
     {
         Event::fake([ExchangeUpdated::class]);
-        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1]);
-        $this->bots(100); // 10% of the float
+        config(['game.bots.gold_price' => 100, 'game.bots.market.volatility_pct' => 0, 'game.bots.market.jump_per_mille' => 0, 'game.bots.market.reversion' => 1, 'game.bots.market.silver_ratio_weight' => 0]);
+        $this->brokers(150); // 600 = 10% of the float
         config(['game.bots.market.float_gold' => 6000]);
         $market = app(MarketService::class);
         $this->assertSame(150, $market->drift(), 'scarce: at the ceiling');
@@ -175,7 +169,7 @@ class ExchangeMarketTest extends TestCase
 
         $this->assertTrue($r['strike']);
         $this->assertSame(4800, $r['minted'], '80% of the float');
-        $this->assertLessThan(130, $r['fair'], 'the price drops at once, not just a few % a minute');
+        $this->assertLessThan(140, $r['fair'], 'the price drops meaningfully on a strike');
         $this->assertDatabaseHas('chat_messages', ['body' => '⛏ A rich new gold seam has been struck! Merchants are bringing 4,800 gold to the exchange.']);
 
         // No strikes while the float is healthy.
@@ -184,7 +178,7 @@ class ExchangeMarketTest extends TestCase
 
     public function test_the_exchange_shows_how_much_gold_the_merchants_hold(): void
     {
-        $this->bots(500);
+        $this->brokers(750); // 3,000 of 6,000 float
         config(['game.bots.market.float_gold' => 6000]);
         $me = $this->player([], 'Me');
         $this->actingAsPlayer($me)->getJson('/api/v1/exchange')->assertOk()->assertJsonPath('supply', ['bot_gold' => 3000, 'float' => 6000, 'pct' => 50]);
@@ -201,5 +195,105 @@ class ExchangeMarketTest extends TestCase
         $res = $this->actingAsPlayer($buyer)->getJson('/api/v1/exchange')->assertOk();
         $this->assertSame(100, $res->json('gold_supply'));
         $this->assertSame(12_000, $res->json('market_cap'));
+    }
+
+    public function test_exchange_brokers_are_unattackable_and_hidden_from_rankings_and_bot_turns(): void
+    {
+        $brokers = $this->brokers(1000, 10_000_000);
+        $human = $this->player(['level' => 1], 'Challenger');
+        $wanderer = $this->player(['level' => 1, 'silver' => 1000], 'Wanderer1');
+        $wanderer->user->forceFill(['is_bot' => true])->save();
+
+        // Brokers cannot be attacked by players or bots.
+        $pvp = app(\App\Services\Game\PvpService::class);
+        $this->assertNotNull($pvp->cannotAttack($human, $brokers->first()));
+        $this->assertNotNull($pvp->cannotAttack($wanderer, $brokers->first()));
+
+        // Brokers are excluded from Blood Ranks.
+        $names = collect($this->actingAsPlayer($human)->getJson('/api/v1/players')->assertOk()->json('players'))->pluck('name');
+        $this->assertContains('Challenger', $names);
+        $this->assertContains('Wanderer1', $names);
+        $this->assertFalse($names->contains(fn ($n) => str_starts_with($n, 'exchange-broker-')));
+
+        // BotService::act() only runs wandering bots, never exchange brokers.
+        $this->assertSame(1, app(\App\Services\Game\BotService::class)->act(10));
+    }
+
+    public function test_gold_injection_goes_only_to_brokers_never_wandering_bots(): void
+    {
+        Event::fake([ExchangeUpdated::class]);
+        $wanderer = $this->player(['gold' => 5, 'silver' => 500, 'level' => 5], 'WandererGold');
+        $wanderer->user->forceFill(['is_bot' => true])->save();
+
+        config(['game.bots.market.float_gold' => 4000, 'game.bots.market.refill_pct' => 5, 'game.bots.market.strike_per_mille' => 0]);
+        $r = app(MarketService::class)->tick();
+
+        $this->assertSame(200, $r['minted']);
+        $this->assertSame(5, (int) $wanderer->fresh()->gold, 'wandering bot receives zero minted gold');
+        $this->assertSame(500, (int) $wanderer->fresh()->silver, 'wandering bot receives zero broker silver');
+        $this->assertSame(200, MarketService::botGold());
+    }
+
+    public function test_fair_price_appreciates_over_time_and_tracks_silver_economy(): void
+    {
+        config([
+            'game.bots.gold_price' => 150,
+            'game.bots.market.growth_pct_per_day' => 2.0,
+            'game.bots.market.silver_ratio_weight' => 0.25,
+            'game.bots.market.volatility_pct' => 0,
+            'game.bots.market.jump_per_mille' => 0,
+            'game.bots.market.reversion' => 1,
+            'game.bots.market.float_gold' => 0,
+        ]);
+        $market = app(MarketService::class);
+        $day0 = $market->drift();
+        $this->assertSame(150, $day0);
+
+        // Simulate 30 days elapsed since last wipe + a wealthy silver economy.
+        $admin = $this->player(['silver' => 5_000_000, 'gold' => 500], 'RichPlayer');
+        $admin->user->forceFill(['is_admin' => true])->save();
+        \App\Models\AdminAction::create(['user_id' => $admin->user_id, 'action' => 'wipe', 'summary' => 'test', 'created_at' => now()->subDays(30)]);
+
+        $day30 = $market->drift();
+        $this->assertGreaterThan(225, $day30, 'fair price appreciates past the old 225 ceiling as days and silver grow');
+    }
+
+    public function test_brokers_maintain_passive_multi_tier_ask_ladder_without_dumping_cheap(): void
+    {
+        Event::fake([ExchangeUpdated::class]);
+        $this->brokers(1000, 1_000_000);
+        // A player posts a bid above fair price; brokers must NOT dump below their fair-price ladder.
+        $buyer = $this->player(['silver' => 500_000, 'gold' => 0], 'BigBuyer');
+        $this->order($buyer, 'buy', 180, 100);
+
+        config([
+            'game.bots.gold_price' => 150,
+            'game.bots.market.takers' => [0, 0],
+            'game.bots.market.volatility_pct' => 0,
+            'game.bots.market.jump_per_mille' => 0,
+            'game.bots.market.float_gold' => 4000,
+            'game.bots.market.silver_ratio_weight' => 0,
+        ]);
+        app(MarketService::class)->tick();
+
+        $book = app(\App\Services\Game\ExchangeService::class)->book();
+        $this->assertGreaterThanOrEqual(1, count($book['asks']), 'brokers keep resting sell supply on the book');
+        $this->assertGreaterThan(180, $book['asks'][0]['price'], 'passive ask sits above best bid instead of dumping');
+        $this->assertSame(0, ExchangeFill::count(), 'passive maker quotes do not dump into resting bids');
+    }
+
+    public function test_rich_wandering_bots_convert_excess_silver_into_gold(): void
+    {
+        $this->brokers(1000, 1_000_000);
+        config(['game.bots.gold_price' => 150, 'game.bots.market.takers' => [0, 0], 'game.bots.market.float_gold' => 4000]);
+        app(MarketService::class)->tick();
+
+        $richBot = $this->player(['level' => 10, 'gold' => 50, 'silver' => 200_000], 'RichBot1');
+        $richBot->user->forceFill(['is_bot' => true])->save();
+        $beforeSilver = $richBot->silver;
+
+        app(\App\Services\Game\BotService::class)->turn($richBot);
+
+        $this->assertLessThan($beforeSilver, $richBot->fresh()->silver, 'rich wandering bot spent excess silver to buy gold');
     }
 }

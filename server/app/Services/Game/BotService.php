@@ -52,6 +52,7 @@ class BotService
         private readonly PartyService $parties,
         private readonly WorkshopService $workshop,
         private readonly ParcelService $parcels,
+        private readonly MarketService $market,
     ) {}
 
     /**
@@ -64,7 +65,7 @@ class BotService
     {
         $cfg = config('game.bots.topup');
         $since = now()->subHours($cfg['active_hours']);
-        $level = fn (bool $bot) => Character::whereHas('user', fn ($q) => $q->where('is_bot', $bot))
+        $level = fn (bool $bot) => Character::whereHas('user', fn ($q) => $q->where('is_bot', $bot)->notExchangeBroker())
             ->where('level', '<=', $cfg['max_level'])->toBase();
         $players = $level(false)->where('last_seen_at', '>=', $since)->pluck('level');
         $bots = $level(true)->pluck('level');
@@ -156,7 +157,7 @@ class BotService
     public function act(?int $count = null): int
     {
         $count ??= config('game.bots.per_tick');
-        $isBot = fn ($q) => $q->where('is_bot', true)->where('name', '<>', 'discord-bot');
+        $isBot = fn ($q) => $q->where('is_bot', true)->where('name', '<>', 'discord-bot')->notExchangeBroker();
         $ids = Character::whereHas('user', $isBot)->inRandomOrder()->limit($count)->pluck('id');
         foreach ($ids as $id) {
             try {
@@ -427,23 +428,40 @@ class BotService
     {
         $cfg = config('game.bots');
         $c = $bot->fresh(['equipped.item']);
-        foreach (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->where('created_at', '<', now()->subDay())->get() as $old) {
-            $this->exchange->cancel($c, $old);
-            $c->refresh();
+        $ref = $this->market->fairPrice();
+        foreach (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->get() as $old) {
+            $stale = $old->created_at->lt(now()->subDay());
+            $offPrice = ($old->side === 'sell' && $old->price < $ref * 0.90)
+                || ($old->side === 'buy' && $old->price > $ref * 1.15);
+            if ($stale || $offPrice) {
+                $this->exchange->cancel($c, $old);
+                $c->refresh();
+            }
         }
         if (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= $cfg['max_orders']) {
             return false;
         }
-        $ref = self::goldPrice();
         $book = $this->exchange->book();
         // Gold it would like for its next workshop attempts and pet level.
         $wantGold = 4 * (int) ($c->equipped->min('plus') + 1) + ($c->equipped->first(fn (EquippedItem $e) => $e->item->isPet())?->pet_level ?? 0) + 10;
         // Silver it would like for potions and training.
         $wantSilver = 10 * (int) config('game.merchant.potion_hp') + 50 * $c->level;
 
+        // Convert excess silver into gold so wandering bots don't hoard pillageable silver.
+        $silverCap = $wantSilver + 20 * $ref;
+        if ($c->silver > $silverCap) {
+            $ask = $book['asks'][0]['price'] ?? null;
+            $price = $ask !== null && $ask <= $ref * 1.12 ? $ask : (int) round($ref * random_int(95, 99) / 100);
+            $qty = min(25, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
+            if ($qty >= 1) {
+                $this->exchange->place($c, 'buy', max(1, $price), $qty);
+
+                return true;
+            }
+        }
         if ($c->gold < $wantGold && $c->silver > $wantSilver + 3 * $ref) {
             $ask = $book['asks'][0]['price'] ?? null;
-            $price = $ask !== null && $ask <= $ref * 1.15 ? $ask : (int) round($ref * random_int(95, 102) / 100);
+            $price = $ask !== null && $ask <= $ref * 1.10 ? $ask : (int) round($ref * random_int(95, 99) / 100);
             $qty = min($wantGold - (int) $c->gold, intdiv((int) $c->silver - $wantSilver, max(1, $price)));
             if ($qty >= 1) {
                 $this->exchange->place($c, 'buy', max(1, $price), $qty);
@@ -453,7 +471,7 @@ class BotService
         }
         if ($c->gold > $wantGold * 3 && $c->silver < $wantSilver) {
             $bid = $book['bids'][0]['price'] ?? null;
-            $price = $bid !== null && $bid >= $ref * 0.85 ? $bid : (int) round($ref * random_int(100, 110) / 100);
+            $price = $bid !== null && $bid >= $ref * 0.92 ? $bid : (int) round($ref * random_int(100, 105) / 100);
             $qty = min((int) $c->gold - $wantGold * 2, (int) ceil(($wantSilver - $c->silver) / max(1, $price)) + 2);
             if ($qty >= 1) {
                 $this->exchange->place($c, 'sell', max(1, $price), $qty);
@@ -464,14 +482,14 @@ class BotService
         if (random_int(1, 100) > $cfg['exchange_pct']) {
             return false;
         }
-        // Market making: a small order a little either side of the market price.
+        // Small background order anchored closely to fair price (never dumping cheap or spiking bids).
         if ($c->gold > $wantGold + 3 && random_int(0, 1)) {
-            $qty = random_int(1, min(25, max(1, intdiv((int) $c->gold - $wantGold, 2))));
-            $this->exchange->place($c, 'sell', max(1, (int) round($ref * random_int(105, 125) / 100)), $qty);
+            $qty = random_int(1, min(15, max(1, intdiv((int) $c->gold - $wantGold, 2))));
+            $this->exchange->place($c, 'sell', max(1, (int) round($ref * random_int(102, 108) / 100)), $qty);
 
             return true;
         }
-        $price = max(1, (int) round($ref * random_int(80, 98) / 100));
+        $price = max(1, (int) round($ref * random_int(92, 99) / 100));
         $qty = min(random_int(2, 10), intdiv((int) floor(max(0, $c->silver - $wantSilver) * 0.3), $price));
         if ($qty < 1) {
             return false;
@@ -481,12 +499,10 @@ class BotService
         return true;
     }
 
-    /** Typical silver price of a gold lately: the median of recent trades, or a default. */
+    /** Current fair silver price of 1 gold, unified with MarketService. */
     public static function goldPrice(): int
     {
-        $prices = ExchangeFill::where('created_at', '>', now()->subWeek())->latest('id')->limit(25)->pluck('price')->sort()->values();
-
-        return $prices->isEmpty() ? (int) config('game.bots.gold_price') : (int) $prices[intdiv($prices->count(), 2)];
+        return app(MarketService::class)->fairPrice();
     }
 
     /** A player (or bot) invited this bot to their party: it joins if it isn't in one. */
@@ -649,7 +665,9 @@ class BotService
         if (random_int(1, 100) > $cfg['attack_pct']) {
             return false;
         }
-        $near = Character::with('user')->whereKeyNot($c->id)->whereBetween('level', [$c->level - config('game.pvp.level_range'), $c->level + config('game.pvp.level_range')])
+        $near = Character::with('user')->whereKeyNot($c->id)
+            ->whereHas('user', fn ($q) => $q->notExchangeBroker())
+            ->whereBetween('level', [$c->level - config('game.pvp.level_range'), $c->level + config('game.pvp.level_range')])
             ->where(fn ($q) => $q->whereNull('shield_until')->orWhere('shield_until', '<', now()))->inRandomOrder()->limit(30)->get();
         $players = $near->filter(fn (Character $t) => ! $t->user->is_bot);
         $pool = $players->isNotEmpty() && random_int(1, 100) <= $cfg['player_target_pct'] ? $players : $near;

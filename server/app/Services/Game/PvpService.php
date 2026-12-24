@@ -58,6 +58,9 @@ class PvpService
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
+        if ($d->user?->isExchangeBroker()) {
+            return "{$d->name()} is an exchange merchant and cannot be attacked.";
+        }
         if ($a->guild_id && $a->guild_id === $d->guild_id) {
             return "{$d->name()} is in your guild.";
         }
