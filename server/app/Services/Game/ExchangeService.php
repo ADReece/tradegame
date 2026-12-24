@@ -63,6 +63,59 @@ class ExchangeService
         return (int) ceil($silver * config('game.exchange.fee_pct'));
     }
 
+    /** Minimum allowed silver-per-gold price for buy orders, anchored to MarketService::fairPrice(). */
+    public static function minBuyPrice(): int
+    {
+        $pct = (float) config('game.exchange.min_buy_pct', 0);
+        if ($pct <= 0) {
+            return 1;
+        }
+
+        return max(1, (int) floor(app(MarketService::class)->fairPrice() * $pct));
+    }
+
+    /** Silver currently locked in a character's open buy orders. */
+    public static function buyEscrow(Character $c): int
+    {
+        return (int) ExchangeOrder::where('character_id', $c->id)
+            ->where('status', 'open')
+            ->where('side', 'buy')
+            ->selectRaw('COALESCE(SUM(remaining * price), 0) as s')
+            ->value('s');
+    }
+
+    /**
+     * Cancels open buy orders (lowest-priced first) inside an existing
+     * transaction until at least $need silver is freed, returning the exact
+     * silver released so the caller can credit $c->silver before saving.
+     */
+    public function liquidateBuyEscrow(Character $c, int $need): int
+    {
+        if ($need <= 0) {
+            return 0;
+        }
+        $orders = ExchangeOrder::where('character_id', $c->id)
+            ->where('status', 'open')
+            ->where('side', 'buy')
+            ->orderBy('price')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+        $freed = 0;
+        foreach ($orders as $order) {
+            if ($freed >= $need) {
+                break;
+            }
+            $freed += $order->remaining * $order->price;
+            $order->update(['status' => 'cancelled']);
+        }
+        if ($freed > 0) {
+            DB::afterCommit(fn () => $this->changed(0));
+        }
+
+        return $freed;
+    }
+
     /** Places an order, fills what it can immediately, and returns it with its fills. */
     public function place(Character $c, string $side, int $price, int $quantity): array
     {
@@ -72,13 +125,32 @@ class ExchangeService
         if ($price < 1 || $price > config('game.exchange.max_price') || $quantity < 1 || $quantity > config('game.exchange.max_quantity')) {
             throw new GameException('That price or amount is out of range.');
         }
+        if ($side === 'buy') {
+            $minBuy = self::minBuyPrice();
+            if ($price < $minBuy) {
+                throw new GameException('Buy orders must be at least '.number_format($minBuy).' silver per gold.');
+            }
+        }
         if (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= config('game.exchange.max_open_orders')) {
             throw new GameException('You have too many open orders. Cancel one first.');
         }
 
         $result = DB::transaction(function () use ($c, $side, $price, $quantity) {
+            // Lock all potentially involved characters in ascending ID order BEFORE locking
+            // exchange orders, matching PvpService::lockedPair() -> liquidateBuyEscrow() so
+            // concurrent PvP pillaging and order matching/cancellation can never deadlock.
+            $oppositeSide = $side === 'buy' ? 'sell' : 'buy';
+            $oppositeOp = $side === 'buy' ? '<=' : '>=';
+            $counterpartyIds = ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
+                ->where('character_id', '<>', $c->id)
+                ->where('price', $oppositeOp, $price)
+                ->pluck('character_id')->unique()->all();
+            $lockedCharIds = array_values(array_unique(array_merge([$c->id], $counterpartyIds)));
+            sort($lockedCharIds);
+            $lockedChars = Character::whereIn('id', $lockedCharIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+
             // Escrow the placer's side.
-            $me = Character::lockForUpdate()->findOrFail($c->id);
+            $me = $lockedChars->get($c->id) ?? Character::lockForUpdate()->findOrFail($c->id);
             if ($side === 'sell') {
                 if ($me->gold < $quantity) {
                     throw new GameException('You do not have '.number_format($quantity).' gold.');
@@ -93,10 +165,10 @@ class ExchangeService
             $me->save();
             $order = ExchangeOrder::create(['character_id' => $me->id, 'side' => $side, 'price' => $price, 'quantity' => $quantity, 'remaining' => $quantity, 'status' => 'open']);
 
-            // Match against the best opposite orders.
-            $opposite = ExchangeOrder::where('side', $side === 'buy' ? 'sell' : 'buy')->where('status', 'open')
+            // Match against all best opposite orders (including any committed after pre-locking).
+            $opposite = ExchangeOrder::where('side', $oppositeSide)->where('status', 'open')
                 ->where('character_id', '<>', $me->id)
-                ->where('price', $side === 'buy' ? '<=' : '>=', $price)
+                ->where('price', $oppositeOp, $price)
                 ->orderBy('price', $side === 'buy' ? 'asc' : 'desc')->orderBy('id')
                 ->lockForUpdate()->get();
             $fills = [];
@@ -127,7 +199,7 @@ class ExchangeService
             }
 
             return ['order' => $order->fresh(), 'fills' => $fills];
-        });
+        }, attempts: 5);
         $this->changed(count($result['fills']));
 
         return $result;
@@ -136,6 +208,8 @@ class ExchangeService
     public function cancel(Character $c, ExchangeOrder $order): ExchangeOrder
     {
         $cancelled = DB::transaction(function () use ($c, $order) {
+            // Lock character before order to match PvpService -> liquidateBuyEscrow lock order.
+            Character::lockForUpdate()->findOrFail($c->id);
             $o = ExchangeOrder::lockForUpdate()->findOrFail($order->id);
             if ($o->character_id !== $c->id) {
                 throw new GameException('That is not your order.');

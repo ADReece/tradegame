@@ -26,6 +26,7 @@ class PvpService
         private readonly CharacterService $characters,
         private readonly ChatService $chat,
         private readonly GuildService $guilds,
+        private readonly ExchangeService $exchange,
     ) {}
 
     /**
@@ -206,12 +207,15 @@ class PvpService
         return ['you' => $side($me, $them), 'them' => $side($them, $me)];
     }
 
-    /** Silver and rating at stake either way. */
+    /** Silver (wallet + open gold buy-order escrow) and rating at stake either way. */
     private function stakes(Character $a, Character $d, int $pillagePct): array
     {
+        $dSilver = $d->silver + ExchangeService::buyEscrow($d);
+        $aSilver = $a->silver + ExchangeService::buyEscrow($a);
+
         return [
-            'win' => ['silver' => (int) round($d->silver * (config('game.pvp.pillage_pct') + $pillagePct / 100)), 'rating' => Balance::ratingDelta($a->rating, $d->rating)],
-            'loss' => ['silver' => -(int) round($a->silver * config('game.pvp.pillage_pct')), 'rating' => -Balance::ratingDelta($d->rating, $a->rating)],
+            'win' => ['silver' => (int) round($dSilver * (config('game.pvp.pillage_pct') + $pillagePct / 100)), 'rating' => Balance::ratingDelta($a->rating, $d->rating)],
+            'loss' => ['silver' => -(int) round($aSilver * config('game.pvp.pillage_pct')), 'rating' => -Balance::ratingDelta($d->rating, $a->rating)],
         ];
     }
 
@@ -457,9 +461,8 @@ class PvpService
 
         if ($fight['outcome'] === 'win') {
             $winner = $striker;
-            $silver = $stakes['win']['silver'];
+            $silver = $this->takeSilver($target, $stakes['win']['silver']);
             $delta = $stakes['win']['rating'];
-            $target->silver = max(0, $target->silver - $silver);
             $tax = $this->guilds->tax($striker, $silver);
             $striker->silver += $silver - $tax;
             $striker->rating += $delta;
@@ -468,9 +471,8 @@ class PvpService
             $log->add('win', "Victory! You overpowered {$target->name()} and took ".number_format($silver).' silver'.self::taxNote($tax).". +$delta rating. {$target->name()} is shielded for an hour.", ['silver' => $silver, 'rating' => $delta, 'guild_tax' => $tax]);
         } elseif ($fight['outcome'] === 'loss') {
             $winner = $target;
-            $silver = -$stakes['loss']['silver'];
+            $silver = $this->takeSilver($striker, -$stakes['loss']['silver']);
             $delta = -$stakes['loss']['rating'];
-            $striker->silver = max(0, $striker->silver - $silver);
             $target->silver += $silver - $this->guilds->tax($target, $silver);
             $striker->rating -= $delta;
             $target->rating += $delta;
@@ -488,6 +490,25 @@ class PvpService
         $target->save();
 
         return ['winner' => $winner, 'silver' => $silver, 'delta' => $delta, 'striker_taken' => $fight['attacker_taken'], 'target_taken' => $fight['defender_taken']];
+    }
+
+    /**
+     * Takes up to $amount silver from $loser, cancelling open gold buy orders
+     * (lowest-priced first) inside the active transaction if wallet silver is
+     * short. Returns the actual silver taken so winner never receives phantom silver.
+     */
+    private function takeSilver(Character $loser, int $amount): int
+    {
+        if ($amount <= 0) {
+            return 0;
+        }
+        if ($loser->silver < $amount) {
+            $loser->silver += $this->exchange->liquidateBuyEscrow($loser, $amount - (int) $loser->silver);
+        }
+        $taken = min((int) $loser->silver, $amount);
+        $loser->silver -= $taken;
+
+        return $taken;
     }
 
     private static function taxNote(int $tax): string

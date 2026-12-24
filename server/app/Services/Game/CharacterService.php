@@ -43,7 +43,7 @@ class CharacterService
             }
 
             return $fn($rows[$a], $rows[$b]);
-        });
+        }, attempts: 5);
     }
 
     public function createFor(User $user): Character
