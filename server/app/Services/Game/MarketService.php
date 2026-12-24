@@ -218,10 +218,7 @@ class MarketService
     {
         $need = (int) $cfg['silver_reserve'] + $fair * (int) $cfg['quote_gold'][1] * 2;
         foreach ($brokers as $bot) {
-            $fresh = $bot->fresh();
-            if ($fresh && $fresh->silver < $need) {
-                Character::whereKey($fresh->id)->update(['silver' => $need]);
-            }
+            Character::whereKey($bot->id)->where('silver', '<', $need)->update(['silver' => $need]);
         }
     }
 
