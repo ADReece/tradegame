@@ -304,8 +304,23 @@ class MarketService
                 $this->exchange->cancel($bot, $old);
             }
         }
-        $open = ExchangeOrder::where('character_id', $bot->id)->where('status', 'open')->count();
-        if ($open > config('game.exchange.max_open_orders') - 2) {
+        // Keep per-side caps (half of max_open_orders each) so resting bids can never crowd out replacement asks.
+        $perSide = max(1, intdiv((int) config('game.exchange.max_open_orders'), 2));
+        foreach (['buy', 'sell'] as $side) {
+            $excess = ExchangeOrder::where('character_id', $bot->id)
+                ->where('status', 'open')
+                ->where('side', $side)
+                ->orderBy('id')
+                ->get();
+            if ($excess->count() > $perSide) {
+                foreach ($excess->take($excess->count() - $perSide) as $old) {
+                    $this->exchange->cancel($bot, $old);
+                }
+            }
+        }
+        $openBids = ExchangeOrder::where('character_id', $bot->id)->where('status', 'open')->where('side', 'buy')->count();
+        $openAsks = ExchangeOrder::where('character_id', $bot->id)->where('status', 'open')->where('side', 'sell')->count();
+        if ($openBids >= $perSide && $openAsks >= $perSide) {
             return false;
         }
         $bot->refresh();
@@ -331,12 +346,12 @@ class MarketService
 
         $did = false;
         $qty = random_int($cfg['quote_gold'][0], $cfg['quote_gold'][1]);
-        if ($bot->silver - $bid * $qty >= $cfg['silver_reserve']) {
+        if ($openBids < $perSide && $bot->silver - $bid * $qty >= $cfg['silver_reserve']) {
             $this->exchange->place($bot, 'buy', $bid, $qty);
             $did = true;
         }
         $qty = min(random_int($cfg['quote_gold'][0], $cfg['quote_gold'][1]), (int) $bot->gold - $cfg['gold_reserve']);
-        if ($qty >= 1) {
+        if ($openAsks < $perSide && $qty >= 1) {
             $this->exchange->place($bot->refresh(), 'sell', $ask, $qty);
             $did = true;
         }
