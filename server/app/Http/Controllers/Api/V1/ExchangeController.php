@@ -28,6 +28,7 @@ class ExchangeController extends Controller
         return response()->json($this->exchange->book() + $this->exchange->stats() + [
             'fee_pct' => config('game.exchange.fee_pct'),
             'max_open_orders' => config('game.exchange.max_open_orders'),
+            'min_buy_price' => ExchangeService::minBuyPrice(),
             'supply' => MarketService::supply(),
             'my_orders' => $mine->map(fn ($o) => $this->order($o)),
             'my_trades' => $this->exchange->tradesOf($c),

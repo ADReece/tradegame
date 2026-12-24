@@ -63,6 +63,59 @@ class ExchangeService
         return (int) ceil($silver * config('game.exchange.fee_pct'));
     }
 
+    /** Minimum allowed silver-per-gold price for buy orders, anchored to MarketService::fairPrice(). */
+    public static function minBuyPrice(): int
+    {
+        $pct = (float) config('game.exchange.min_buy_pct', 0);
+        if ($pct <= 0) {
+            return 1;
+        }
+
+        return max(1, (int) floor(app(MarketService::class)->fairPrice() * $pct));
+    }
+
+    /** Silver currently locked in a character's open buy orders. */
+    public static function buyEscrow(Character $c): int
+    {
+        return (int) ExchangeOrder::where('character_id', $c->id)
+            ->where('status', 'open')
+            ->where('side', 'buy')
+            ->selectRaw('COALESCE(SUM(remaining * price), 0) as s')
+            ->value('s');
+    }
+
+    /**
+     * Cancels open buy orders (lowest-priced first) inside an existing
+     * transaction until at least $need silver is freed, returning the exact
+     * silver released so the caller can credit $c->silver before saving.
+     */
+    public function liquidateBuyEscrow(Character $c, int $need): int
+    {
+        if ($need <= 0) {
+            return 0;
+        }
+        $orders = ExchangeOrder::where('character_id', $c->id)
+            ->where('status', 'open')
+            ->where('side', 'buy')
+            ->orderBy('price')
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get();
+        $freed = 0;
+        foreach ($orders as $order) {
+            if ($freed >= $need) {
+                break;
+            }
+            $freed += $order->remaining * $order->price;
+            $order->update(['status' => 'cancelled']);
+        }
+        if ($freed > 0) {
+            DB::afterCommit(fn () => $this->changed(0));
+        }
+
+        return $freed;
+    }
+
     /** Places an order, fills what it can immediately, and returns it with its fills. */
     public function place(Character $c, string $side, int $price, int $quantity): array
     {
@@ -71,6 +124,12 @@ class ExchangeService
         }
         if ($price < 1 || $price > config('game.exchange.max_price') || $quantity < 1 || $quantity > config('game.exchange.max_quantity')) {
             throw new GameException('That price or amount is out of range.');
+        }
+        if ($side === 'buy') {
+            $minBuy = self::minBuyPrice();
+            if ($price < $minBuy) {
+                throw new GameException('Buy orders must be at least '.number_format($minBuy).' silver per gold.');
+            }
         }
         if (ExchangeOrder::where('character_id', $c->id)->where('status', 'open')->count() >= config('game.exchange.max_open_orders')) {
             throw new GameException('You have too many open orders. Cancel one first.');

@@ -578,6 +578,7 @@ return [
         'max_open_orders' => 10,
         'max_price' => 1_000_000,    // silver per gold
         'max_quantity' => 100_000,   // gold per order
+        'min_buy_pct' => 0.75,       // buy orders must be at least 75% of fair price (0 disables)
     ],
 
     'trades' => [

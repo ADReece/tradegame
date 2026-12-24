@@ -21,6 +21,7 @@ class ExchangeMarketTest extends TestCase
 
     public function test_candles_group_trades_and_carry_the_price_through_quiet_spells(): void
     {
+        config(['game.exchange.min_buy_pct' => 0]);
         $seller = $this->player(['gold' => 100, 'silver' => 0], 'Seller');
         $buyer = $this->player(['gold' => 0, 'silver' => 1_000_000], 'Buyer');
         Carbon::setTestNow('2026-12-03 10:01:00');
@@ -47,6 +48,7 @@ class ExchangeMarketTest extends TestCase
 
     public function test_the_ticker_shows_change_trade_sides_and_your_trades(): void
     {
+        config(['game.exchange.min_buy_pct' => 0]);
         $seller = $this->player(['gold' => 100, 'silver' => 0], 'Seller');
         $buyer = $this->player(['gold' => 0, 'silver' => 1_000_000], 'Buyer');
         Carbon::setTestNow(now()->subDays(2));
@@ -71,6 +73,7 @@ class ExchangeMarketTest extends TestCase
 
     public function test_placing_and_cancelling_tell_pages_to_refresh(): void
     {
+        config(['game.exchange.min_buy_pct' => 0]);
         Event::fake([ExchangeUpdated::class]);
         $seller = $this->player(['gold' => 100, 'silver' => 0], 'Seller');
         $buyer = $this->player(['gold' => 0, 'silver' => 100_000], 'Buyer');
@@ -186,6 +189,7 @@ class ExchangeMarketTest extends TestCase
 
     public function test_the_market_cap_is_all_the_gold_at_the_last_price(): void
     {
+        config(['game.exchange.min_buy_pct' => 0]);
         $seller = $this->player(['gold' => 100, 'silver' => 0], 'Seller');
         $buyer = $this->player(['gold' => 0, 'silver' => 100_000], 'Buyer');
         $this->assertNull($this->actingAsPlayer($buyer)->getJson('/api/v1/exchange')->json('market_cap'), 'no trades, no price');
