@@ -173,6 +173,9 @@ class CharacterService
         $def = config("game.train.$stat") ?? throw new GameException('Unknown stat.');
 
         return $this->locked($c, function (Character $c) use ($stat, $def) {
+            if ($why = $c->expeditionBlock('train')) {
+                throw new GameException($why);
+            }
             $current = (int) $c->{$stat};
             if ($current + $def['step'] > Balance::trainCap($stat, $c->level)) {
                 throw new GameException('You need more levels before the Sensei will train that further.');

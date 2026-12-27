@@ -229,6 +229,11 @@ class InventoryService
 
                 return;
             case UseAction::Consume:
+                if ($item->isElixir()) {
+                    app(AlchemyService::class)->drink($c, $item, $log);
+
+                    return;
+                }
                 $fx = $item->consumeEffects();
                 $msgs = [];
                 $maxHp = $c->effectiveMaxHp();

@@ -22,6 +22,8 @@ class PlayerResource extends JsonResource
             'is_bot' => (bool) $this->user?->is_bot,
             'shielded' => $this->isShielded(),
             'shield_until' => $this->shield_until?->toIso8601String(),
+            // Away on an expedition: can't be attacked until they're back.
+            'on_expedition' => $this->onExpedition(),
             'last_seen_at' => $this->last_seen_at?->toIso8601String(),
         ];
     }

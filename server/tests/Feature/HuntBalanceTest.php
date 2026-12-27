@@ -89,6 +89,6 @@ class HuntBalanceTest extends TestCase
         // Epics start at level 30 (config game.rarity_min_level): every tier from there has its Epic set.
         $this->assertGreaterThanOrEqual(config('game.rarity_min_level.4'), $levels[0]);
         $this->assertSame([], array_values(array_diff(array_filter(config('game.gear_tier_levels'), fn ($l) => $l >= config('game.rarity_min_level.4')), $levels)));
-        $this->assertSame(0, Item::where('rarity', '>=', 5)->whereNotIn('source', ['crate', 'shop', 'none'])->where('level_req', '<', config('game.rarity_min_level.5'))->count(), 'no low-level Legendaries');
+        $this->assertSame(0, Item::where('rarity', '>=', 5)->whereNotIn('source', ['crate', 'shop', 'none', 'gather', 'brew'])->where('level_req', '<', config('game.rarity_min_level.5'))->count(), 'no low-level Legendaries (alchemy reagents and elixirs aside: they are not gear)');
     }
 }

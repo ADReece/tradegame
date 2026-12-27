@@ -16,7 +16,7 @@ import { useSession } from '../stores/session'
 import { n, rarityClass, timeAgo, copyFields, copyKey, copyName } from '../format'
 import type { ActionResult, InventoryRow, Item, LogEvent } from '../api/types'
 
-type Tab = 'all' | 'gear' | 'use' | 'crates' | 'forge'
+type Tab = 'all' | 'gear' | 'use' | 'herbs' | 'crates' | 'forge'
 const route = useRoute()
 const router = useRouter()
 const session = useSession()
@@ -24,13 +24,13 @@ const { busy, run } = useAction()
 const flash = useFlash()
 const items = ref<InventoryRow[]>([])
 const log = ref<LogEvent[]>([])
-const tab = ref<Tab>((['all', 'gear', 'use', 'crates', 'forge'] as Tab[]).includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'all')
+const tab = ref<Tab>((['all', 'gear', 'use', 'herbs', 'crates', 'forge'] as Tab[]).includes(route.query.tab as Tab) ? (route.query.tab as Tab) : 'all')
 const loaded = ref(false)
 const opening = ref<Item | null>(null)
 const forge = ref<{ dust: number; forge: { item: Item; cost: number }[]; recent_pulls: { player: string; item: Item; from: string | null; looted: boolean; at: string }[] } | null>(null)
 
 const shown = computed(() => items.value.filter(({ item }) =>
-  tab.value === 'all' || (tab.value === 'gear' && item.use_action === 'Wear') || (tab.value === 'use' && item.use_action === 'Consume') || (tab.value === 'crates' && [7, 8].includes(item.slot))))
+  tab.value === 'all' || (tab.value === 'gear' && item.use_action === 'Wear') || (tab.value === 'use' && item.use_action === 'Consume') || (tab.value === 'herbs' && item.slot === 10) || (tab.value === 'crates' && [7, 8].includes(item.slot))))
 
 async function load() {
   items.value = (await get<{ items: InventoryRow[] }>('/inventory')).items
@@ -82,7 +82,7 @@ defineExpose({ load })
 <template>
   <div id="bags" class="card-head bags-head"><h2>Bags</h2><span class="bags-tools"><RouterLink class="btn btn-ghost btn-sm" :to="{ path: '/workshop', query: { mode: 'salvage' } }" title="Pick several items and salvage them together">Salvage several</RouterLink> <span class="pill"><Icon name="dust" /> {{ n(session.character?.dust) }} dust</span></span></div>
   <div class="tabs">
-    <a v-for="[k, l] in [['all', 'Everything'], ['gear', 'Gear'], ['use', 'Potions'], ['crates', 'Crates and keys'], ['forge', 'Forge']]" :key="k" href="#" :class="{ active: tab === k }" @click.prevent="tab = k as Tab">{{ l }}</a>
+    <a v-for="[k, l] in [['all', 'Everything'], ['gear', 'Gear'], ['use', 'Potions'], ['herbs', 'Herbs'], ['crates', 'Crates and keys'], ['forge', 'Forge']]" :key="k" href="#" :class="{ active: tab === k }" @click.prevent="tab = k as Tab">{{ l }}</a>
   </div>
   <BattleLog :events="log" />
 

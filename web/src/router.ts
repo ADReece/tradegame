@@ -19,6 +19,8 @@ export const router = createRouter({
     { path: '/inventory', redirect: (to) => ({ path: '/character', query: to.query, hash: '#bags' }) },
     { path: '/training', component: page('TrainingView'), meta: { auth: true } },
     { path: '/pets', component: page('PetsView'), meta: { auth: true } },
+    { path: '/expedition', component: page('ExpeditionView'), meta: { auth: true } },
+    { path: '/alchemy', component: page('AlchemyView'), meta: { auth: true } },
     { path: '/workshop', component: page('WorkshopView'), meta: { auth: true } },
     { path: '/crates', redirect: { path: '/character', query: { tab: 'crates' }, hash: '#bags' } },
     { path: '/shop', component: page('ShopView'), meta: { auth: true } },

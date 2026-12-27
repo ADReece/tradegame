@@ -69,6 +69,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
         Route::get('pets', [V1\PetController::class, 'index'])->name('pets');
         Route::post('pets/missions', [V1\PetController::class, 'send'])->name('pets.send');
         Route::post('pets/missions/collect', [V1\PetController::class, 'collect'])->name('pets.collect');
+        Route::get('alchemy', [V1\AlchemyController::class, 'index'])->name('alchemy');
+        Route::post('alchemy/brew', [V1\AlchemyController::class, 'brew'])->name('alchemy.brew');
+        Route::get('expedition', [V1\ExpeditionController::class, 'index'])->name('expedition');
+        Route::post('expedition', [V1\ExpeditionController::class, 'start'])->name('expedition.start');
+        Route::post('expedition/home', [V1\ExpeditionController::class, 'home'])->name('expedition.home');
         Route::get('workshop', [V1\WorkshopController::class, 'index'])->name('workshop');
         Route::post('workshop/upgrade', [V1\WorkshopController::class, 'upgrade'])->name('workshop.upgrade');
         Route::post('workshop/reforge', [V1\WorkshopController::class, 'reforge'])->name('workshop.reforge');

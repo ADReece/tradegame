@@ -39,7 +39,7 @@ class ContentSeeder extends Seeder
             // too low for its rarity is made the rarest that exists there, its stats scaled to match.
             // Crate prizes are capped by the opener's level instead.
             $source = $i['source'] ?? 'drop';
-            if ((int) $i['rarity'] >= 1 && ! in_array($source, ['crate', 'shop', 'none'], true)) {
+            if ((int) $i['rarity'] >= 1 && ! in_array($source, ['crate', 'shop', 'none', 'gather', 'brew'], true)) {
                 $cap = Balance::capRarity((int) $i['rarity'], (int) ($i['level_req'] ?? 1));
                 if ($cap < (int) $i['rarity']) {
                     $scale = $rarityMult[$cap] / $rarityMult[(int) $i['rarity']];
@@ -86,6 +86,15 @@ class ContentSeeder extends Seeder
         $item(['name' => "Warlord's Cache", 'key' => 'crate_warlord', 'rarity' => 3, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Dropped by creatures of level 25 to 59. Better odds, more exclusives.', 'source' => 'none']);
         $item(['name' => 'Voidbound Cache', 'key' => 'crate_void', 'rarity' => 4, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Dropped by creatures of level 60 and above, and by raids.', 'source' => 'none']);
         $item(['name' => 'Gilded Cache', 'key' => 'crate_gilded', 'rarity' => 5, 'slot' => Slot::Crate->value, 'use' => UseAction::Open->value, 'description' => 'Won by top raiders. The best odds of any crate.', 'source' => 'none']);
+
+        // Alchemy: reagents (from pets and expeditions) and the elixirs brewed from them (config game.alchemy).
+        foreach (config('game.alchemy.reagents') as $key => $r) {
+            $item(['name' => $r['name'], 'key' => $key, 'rarity' => $r['rarity'], 'slot' => Slot::Reagent->value, 'use' => UseAction::None->value, 'description' => $r['description'], 'source' => 'gather']);
+        }
+        foreach (config('game.alchemy.recipes') as $key => $r) {
+            $item(['name' => $r['name'], 'key' => $key, 'rarity' => $r['rarity'], 'slot' => Slot::Consumable->value, 'use' => UseAction::Consume->value,
+                'effects' => ['buff' => $r['effects'], 'buff_minutes' => $r['minutes']], 'description' => 'An alchemist\'s elixir. Brewed at the Alchemy bench.', 'source' => 'brew']);
+        }
 
         // ===========================================================================
         // Gear: 13 tiers, generated from the balance curves

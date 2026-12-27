@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import Icon from './Icon.vue'
 import Sigil from './Sigil.vue'
@@ -19,7 +19,7 @@ import { useSession } from '../stores/session'
 import { useFlash } from '../stores/flash'
 import { get } from '../api/client'
 import { realtime } from '../realtime'
-import { n } from '../format'
+import { n, timeUntil } from '../format'
 import { showLoot } from '../loot'
 
 const session = useSession()
@@ -31,6 +31,15 @@ const bossLive = ref(false)
 const tradesWaiting = ref(0)
 const partyWaiting = ref(0)
 const guildWaiting = ref(0)
+
+// Away on an expedition: a reminder on every page of what waits until you're back.
+const clock = ref(Date.now())
+const clockTimer = window.setInterval(() => (clock.value = Date.now()), 30000)
+onUnmounted(() => clearInterval(clockTimer))
+const awayUntil = computed(() => {
+  const until = session.character?.expedition_until
+  return until && new Date(until).getTime() > clock.value ? until : null
+})
 
 const isActive = (to: string) => route.path === to || (to !== '/' && route.path.startsWith(to))
 
@@ -149,6 +158,11 @@ async function logout() {
     <div v-if="navOpen" class="nav-scrim" @click="navOpen = false"></div>
 
     <main class="content">
+      <div v-if="awayUntil" class="expedition-banner" role="status">
+        <Icon name="compass" />
+        <span>You're away on an expedition for another <b>{{ timeUntil(awayUntil, clock) }}</b>. Hunting, raids, attacks and training wait until you're back, and nobody can attack you. Markets, crates, the workshop and alchemy are open.</span>
+        <RouterLink v-if="route.path !== '/expedition'" class="btn btn-ghost btn-sm" to="/expedition">Expedition</RouterLink>
+      </div>
       <RouterView v-slot="{ Component }"><component :is="Component" :key="viewKey" /></RouterView>
     </main>
     <!-- Notices float over the page so nothing underneath moves. -->

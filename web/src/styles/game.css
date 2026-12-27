@@ -801,3 +801,32 @@ button.ah-group { box-shadow: inset 3px 0 0 var(--rc, transparent); }
 .sim-diff.up { color: var(--ok); } .sim-diff.down { color: var(--danger); }
 .guild-settings { display: grid; gap: 8px; }
 .guild-settings label { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Expeditions and alchemy */
+.expedition-banner { display: flex; gap: 10px; align-items: center; padding: 10px 14px; margin-bottom: 14px; border: 1px solid var(--energy); border-radius: 10px; background: color-mix(in srgb, var(--energy) 12%, transparent); }
+.expedition-banner > .icon, .expedition-banner > svg { flex: none; color: var(--energy); }
+.expedition-banner > span { flex: 1; }
+.exp-lengths { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); margin: 10px 0 14px; }
+.exp-length { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.exp-length:hover { border-color: var(--accent); }
+.exp-length.active { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.exp-length b { font-size: 1.05em; }
+.exp-length .deal { color: var(--r2); font-size: .82em; font-weight: 700; }
+.exp-pay { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.exp-away { display: grid; gap: 10px; }
+.exp-away .mission-bar { height: 10px; border-radius: 5px; }
+.buff-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.buff-chip { display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); min-width: 180px; }
+.recipe-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.recipe-row:first-of-type { border-top: 0; }
+.recipe-row.locked { opacity: .55; }
+.recipe-needs { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .9em; }
+.recipe-needs .short { color: var(--danger); }
+.recipe-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.recipe-actions input { width: 56px; }
+.reagent-grid { display: grid; gap: 6px 14px; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+.reagent-grid > div { display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+@media (max-width: 720px) {
+  .recipe-row { grid-template-columns: 1fr; gap: 6px; }
+  .recipe-actions { justify-content: flex-start; }
+}

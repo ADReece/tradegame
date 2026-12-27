@@ -15,7 +15,7 @@ use App\Models\PetMission;
  * Pets: they level up with pet experience (never past your own level),
  * earned while worn on hunts or by sending spare pets from your bags on
  * missions (30 minutes to 24 hours) that bring back silver, gear, potions,
- * sometimes a crate or gold.
+ * herbs for alchemy, sometimes a crate or gold.
  */
 class PetService
 {
@@ -193,6 +193,11 @@ class PetService
             if ($rng->int(1, 100) <= 30) {
                 $gold = $rng->int(1, 3) * (int) ceil($h / 8);
             }
+        }
+
+        // Herbs for the Alchemy bench.
+        foreach (app(AlchemyService::class)->petFinds((int) $c->level, $rolls) as $id => $qty) {
+            $items[$id] = ($items[$id] ?? 0) + $qty;
         }
 
         $xp = (int) round($m->minutes / 10 * config('game.pets.xp_per_10_minutes') * max(1, $c->level / 10));

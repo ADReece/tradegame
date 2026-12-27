@@ -30,6 +30,8 @@ export interface Item {
   use_action: 'None' | 'Wear' | 'Consume' | 'Open'
   effects: Record<string, number>
   effect_lines: string[]
+  /** Elixirs only: what drinking one gives, and for how many minutes. */
+  buff?: { effects: Record<string, number>; minutes: number } | null
   description: string | null
   crate_tier: number | null
   source: string
@@ -90,11 +92,23 @@ export interface Character {
   /** Pity only counts once Legendaries can drop for you. */
   pity_active: boolean
   shield_until: string | null
+  /** Away on an expedition until then (null when home): no hunting, raids, PvP or training, and safe from attack. */
+  expedition_until: string | null
+  /** Elixirs at work, soonest to wear off first. */
+  buffs: Buff[]
   daily_available: boolean
   gear: Record<GearSlot, Item | null>
   effects: Record<string, number>
   effect_lines: string[]
   regen: { hp_per_minute: number; energy_per_minute: number; next_tick_at: string | null }
+}
+
+export interface Buff {
+  item_id: number
+  name: string
+  rarity: number
+  effect_lines: string[]
+  ends_at: string
 }
 
 export interface LogEvent {
@@ -132,6 +146,8 @@ export interface Player {
   is_bot: boolean
   shielded: boolean
   shield_until: string | null
+  /** Away on an expedition: can't be attacked until they're back. */
+  on_expedition?: boolean
   last_seen_at: string | null
   can_attack?: boolean
   reason?: string | null

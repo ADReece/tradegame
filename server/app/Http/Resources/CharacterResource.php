@@ -44,6 +44,16 @@ class CharacterResource extends JsonResource
             'pity_max' => config('game.pity_threshold'),
             'pity_active' => Balance::maxRarityForLevel((int) $this->level) >= 5,
             'shield_until' => $this->shield_until?->toIso8601String(),
+            // Away on an expedition until then (null when home): no hunting, raids, PvP or training, and safe from attack.
+            'expedition_until' => $this->onExpedition() ? $this->expedition_until->toIso8601String() : null,
+            // Elixirs at work, soonest to wear off first.
+            'buffs' => $this->activeBuffs()->sortBy('ends_at')->values()->map(fn ($b) => [
+                'item_id' => $b->item_id,
+                'name' => $b->item?->name,
+                'rarity' => $b->item?->rarity,
+                'effect_lines' => array_map(fn ($k, $v) => sprintf(config("game.effects.$k"), $v), array_keys($b->effects), $b->effects),
+                'ends_at' => $b->ends_at->toIso8601String(),
+            ])->all(),
             'daily_available' => $this->dailyAvailable(),
             'gear' => $gear,
             'effects' => (object) $fx,

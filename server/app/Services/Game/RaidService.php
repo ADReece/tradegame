@@ -289,6 +289,9 @@ class RaidService
                 throw new GameException($r->isEvent() ? 'That raid is over.' : 'No boss is roaming right now. Check back soon.');
             }
             $c = Character::lockForUpdate()->findOrFail($character->id);
+            if ($why = $c->expeditionBlock('raid')) {
+                throw new GameException($why);
+            }
             $p = RaidParticipant::where('raid_id', $r->id)->where('character_id', $c->id)->first();
             // Each tier raids on its own; anyone who has already struck may see it through.
             if ($r->tier && ! $p && self::tierFor((int) $c->level) !== (int) $r->tier) {

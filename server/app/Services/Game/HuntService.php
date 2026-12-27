@@ -110,6 +110,9 @@ class HuntService
     /** Why $c cannot start a fight right now, or null. */
     private function cannotFight(Character $c): ?string
     {
+        if ($why = $c->expeditionBlock('hunt')) {
+            return $why;
+        }
         if ($c->hp <= 0) {
             return 'You are unconscious. Wait for your health to recover or drink a potion.';
         }
@@ -299,6 +302,9 @@ class HuntService
             }
             if ($this->active($c)) {
                 throw new GameException('You are already in a fight. Finish it or flee first.');
+            }
+            if ($why = $c->expeditionBlock('join fights')) {
+                throw new GameException($why);
             }
             $e = Encounter::lockForUpdate()->find($encounterId);
             if (! $e || ! $e->isLive()) {

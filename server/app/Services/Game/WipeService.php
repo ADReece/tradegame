@@ -49,6 +49,8 @@ class WipeService
         'item_upgrades',
         'inventory_items',
         'equipped_items',
+        'character_buffs',
+        'expeditions',
         'loot_drops',
         'daily_stats',
         'crate_openings',

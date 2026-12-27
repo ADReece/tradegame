@@ -8,7 +8,7 @@ export const viewKey = ref(0)
 // (Home is the logo.) Your bags are on the Character page.
 export const navSections = [
   { title: 'Fight', links: [['/hunt', 'Hunt', 'sword'], ['/raids', 'Raids', 'boss'], ['/ranks', 'Blood Ranks', 'skull']] },
-  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/guild', 'Guild', 'shield'], ['/pets', 'Pets', 'pet'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
+  { title: 'Character', links: [['/character', 'Character', 'user'], ['/party', 'Party', 'user'], ['/guild', 'Guild', 'shield'], ['/pets', 'Pets', 'pet'], ['/expedition', 'Expedition', 'compass'], ['/alchemy', 'Alchemy', 'herb'], ['/training', 'Training', 'atk'], ['/workshop', 'Workshop', 'armour']] },
   { title: 'Trading', links: [['/merchant', 'Merchant', 'potion'], ['/auctions', 'Auctions', 'gavel'], ['/trades', 'Trades', 'bag']] },
 ] as const
 export const navBottom = [['/shop', 'Shop', 'gold'], ['/bestiary', 'Bestiary', 'book']] as const
@@ -25,6 +25,8 @@ export const searchPages: Page[] = [
   { to: '/shop?tab=exchange', label: 'Exchange', icon: 'gold', words: 'gold silver market orders' },
   { to: '/auctions/sell', label: 'Sell at auction', icon: 'gavel', words: 'auction list' },
   { to: '/ranks', label: 'Attack log', icon: 'skull', words: 'pvp fights' },
+  { to: '/alchemy', label: 'Brew elixirs', icon: 'herb', words: 'alchemy potions herbs reagents buffs' },
+  { to: '/expedition', label: 'Go on an expedition', icon: 'compass', words: 'travel away offline safe shield herbs' },
   { to: '/settings', label: 'Settings', icon: 'user', words: 'account discord tokens' },
   { to: '/admin', label: 'Admin', icon: 'rating', admin: true },
 ]

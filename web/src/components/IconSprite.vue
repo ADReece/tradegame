@@ -16,6 +16,8 @@
       <symbol id="i-armour" viewBox="0 0 24 24"><path fill="currentColor" d="M8 3h8l2 4v5l-2 2v7H8v-7l-2-2V7zm2 3-1 2 3 1 3-1-1-2z"/></symbol>
       <symbol id="i-pet" viewBox="0 0 24 24"><path fill="currentColor" d="M5 4c1.5 0 2.5 1.3 3 3l-.2 2C6.3 9 5 7 5 4zm14 0c0 3-1.3 5-2.8 5L16 7c.5-1.7 1.5-3 3-3zM12 8c3.3 0 6 2.7 6 6 0 2.7-1.4 5-3.5 6.1L12 18l-2.5 2.1C7.4 19 6 16.7 6 14c0-3.3 2.7-6 6-6z"/></symbol>
       <symbol id="i-potion" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6v2h-1v4.3l4.5 7.5A3 3 0 0 1 16 20H8a3 3 0 0 1-2.5-4.2L10 8.3V4H9zm1.7 8L8 15h8l-2.7-5z"/></symbol>
+      <symbol id="i-herb" viewBox="0 0 24 24"><path fill="currentColor" d="M20 3c-7 0-12 3.5-13.5 9.2-.6 2.3-.5 4.4 0 6.1L4 20.8 5.2 22l2.5-2.5c1.7.5 3.8.6 6.1 0C19.5 18 21 12 20 3zM9.1 17.4l6.2-6.2-1.4-1.4-6 6c-.1-1.1 0-2.2.3-3.2C9.4 8.2 13 5.6 18 5.1c.5 6.3-2 10.3-6.7 11.6-.8.2-1.5.3-2.2.7z"/></symbol>
+      <symbol id="i-compass" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm4.5 3.5-6.2 2.8-2.8 6.2 6.2-2.8zM12 10.8a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4z"/></symbol>
       <symbol id="i-trinket" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2 4 8l8 14 8-14zm0 3.5L16.8 9H7.2zM7.4 11h9.2L12 18.5z"/></symbol>
       <symbol id="i-crate" viewBox="0 0 24 24"><path fill="currentColor" d="M3 7l9-4 9 4v10l-9 4-9-4zm9 2.2L17.5 7 12 4.6 6.5 7zM5 9.2v6.5l6 2.7v-6.5zm14 0-6 2.7v6.5l6-2.7z"/></symbol>
       <symbol id="i-key" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2a5 5 0 1 0 4.6 7L13 10.4V13h2v2h2v2h3v-3.6L12.6 7.4A5 5 0 0 0 7 2zm0 3a2 2 0 1 1 0 4 2 2 0 0 1 0-4z"/></symbol>

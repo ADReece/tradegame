@@ -32,6 +32,7 @@ class Character extends Model
             'merchant_potions_on' => 'date',
             'party_joined_at' => 'datetime',
             'guild_joined_at' => 'datetime',
+            'expedition_until' => 'datetime',
         ];
     }
 
@@ -48,6 +49,34 @@ class Character extends Model
     public function equipped(): HasMany
     {
         return $this->hasMany(EquippedItem::class);
+    }
+
+    /** Elixirs drunk (including ones that have worn off; see activeBuffs()). */
+    public function buffs(): HasMany
+    {
+        return $this->hasMany(CharacterBuff::class);
+    }
+
+    /** @return \Illuminate\Support\Collection<int, CharacterBuff> elixirs still working */
+    public function activeBuffs(): \Illuminate\Support\Collection
+    {
+        $this->loadMissing('buffs');
+
+        return $this->buffs->filter(fn (CharacterBuff $b) => $b->isActive())->values();
+    }
+
+    /** Away on an expedition: can't hunt, raid, attack, counter or train, and can't be attacked. */
+    public function onExpedition(): bool
+    {
+        return $this->expedition_until !== null && $this->expedition_until->isFuture();
+    }
+
+    /** Why an action is closed while away, or null when home. */
+    public function expeditionBlock(string $what = 'do that'): ?string
+    {
+        return $this->onExpedition()
+            ? "You are away on an expedition until {$this->expedition_until->format('H:i')} UTC and can't $what. Come home early from the Expedition page if you need to."
+            : null;
     }
 
     public function encounter(): BelongsTo
@@ -82,7 +111,7 @@ class Character extends Model
         return $gear;
     }
 
-    /** @return array<string,int> summed gear effects */
+    /** @return array<string,int> summed gear effects, plus any elixirs at work */
     public function effects(): array
     {
         $fx = [];
@@ -91,8 +120,32 @@ class Character extends Model
                 $fx[$k] = ($fx[$k] ?? 0) + $v;
             }
         }
+        foreach ($this->buffEffects() as $k => $v) {
+            $fx[$k] = ($fx[$k] ?? 0) + $v;
+        }
 
         return $fx;
+    }
+
+    /** @return array<string,int> what the elixirs at work add, summed */
+    public function buffEffects(): array
+    {
+        $fx = [];
+        foreach ($this->activeBuffs() as $b) {
+            foreach (array_intersect_key($b->effects ?? [], config('game.effects')) as $k => $v) {
+                $fx[$k] = ($fx[$k] ?? 0) + (int) $v;
+            }
+        }
+
+        return $fx;
+    }
+
+    /** $value raised by an elixir's $effect percentage (atk_pct, def_pct, max_hp_pct). */
+    private function withBuff(int $value, string $effect): int
+    {
+        $pct = $this->buffEffects()[$effect] ?? 0;
+
+        return $pct > 0 ? (int) round($value * (1 + $pct / 100)) : $value;
     }
 
     public function gearBonus(string $stat): int
@@ -102,17 +155,17 @@ class Character extends Model
 
     public function effectiveAtk(): int
     {
-        return $this->atk + $this->gearBonus('atk');
+        return $this->withBuff($this->atk + $this->gearBonus('atk'), 'atk_pct');
     }
 
     public function effectiveDef(): int
     {
-        return $this->def + $this->gearBonus('def');
+        return $this->withBuff($this->def + $this->gearBonus('def'), 'def_pct');
     }
 
     public function effectiveMaxHp(): int
     {
-        return $this->max_hp + $this->gearBonus('hp');
+        return $this->withBuff($this->max_hp + $this->gearBonus('hp'), 'max_hp_pct');
     }
 
     public function combatant(): Combatant

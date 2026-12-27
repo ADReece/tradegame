@@ -225,6 +225,12 @@ class Item extends Model
                 $lines[] = sprintf(config("game.effects.$k"), $v);
             }
         }
+        if ($buff = $this->buff()) {
+            foreach ($buff['effects'] as $k => $v) {
+                $lines[] = sprintf(config("game.effects.$k"), $v);
+            }
+            $lines[] = 'For '.self::minutesLabel($buff['minutes']).' after drinking';
+        }
         foreach ($this->consumeEffects() as $k => $v) {
             $lines[] = match ($k) {
                 'hp_pct' => "Restores $v% of max HP",
@@ -235,6 +241,37 @@ class Item extends Model
         }
 
         return $lines;
+    }
+
+    /** Is this an alchemy elixir (a consumable that gives a timed buff)? */
+    public function isElixir(): bool
+    {
+        return $this->buff() !== null;
+    }
+
+    /**
+     * What drinking this elixir does: its effects and for how many minutes.
+     *
+     * @return array{effects: array<string,int>, minutes: int}|null null for anything but elixirs
+     */
+    public function buff(): ?array
+    {
+        $fx = $this->effects ?? [];
+        if ((int) $this->slot !== \App\Enums\Slot::Consumable->value || empty($fx['buff']) || ! is_array($fx['buff']) || empty($fx['buff_minutes'])) {
+            return null;
+        }
+
+        return ['effects' => array_map('intval', array_intersect_key($fx['buff'], config('game.effects'))), 'minutes' => (int) $fx['buff_minutes']];
+    }
+
+    /** "45 minutes", "1 hour", "2 hours". */
+    public static function minutesLabel(int $minutes): string
+    {
+        return match (true) {
+            $minutes < 60 || $minutes % 60 !== 0 => "$minutes minutes",
+            $minutes === 60 => '1 hour',
+            default => ($minutes / 60).' hours',
+        };
     }
 
     public static function byKey(string $key): ?self
@@ -257,7 +294,8 @@ class Item extends Model
         return match ($this->slotEnum()) {
             \App\Enums\Slot::Key => null,
             \App\Enums\Slot::Crate => $cfg['crates'][$this->crateTier() ?? 1] ?? null,
-            \App\Enums\Slot::Consumable => $cfg['consumables'][$this->key] ?? $cfg['consumable_default'],
+            \App\Enums\Slot::Consumable => $cfg['consumables'][$this->key] ?? ($this->isElixir() ? $cfg['elixirs'][$this->rarity] ?? null : null) ?? $cfg['consumable_default'],
+            \App\Enums\Slot::Reagent => $cfg['reagents'][$this->rarity] ?? $cfg['consumable_default'],
             default => (int) round(($cfg['base'] + $cfg['per_level'] * $this->level_req) * ($cfg['rarity_mult'][$this->rarity] ?? 1)),
         };
     }

@@ -67,7 +67,7 @@ watch(() => players.attacks, () => (tab.value === 'log' ? loadLog() : load()))
       </tr>
       <tr v-for="p in list" :key="p.id" :class="{ 'my-row': p.is_me, 'in-range': !p.is_me && near(p), blocked: !p.is_me && near(p) && !p.can_attack }">
         <td class="muted">{{ p.rank }}</td>
-        <td><Sigil :name="p.name" /> <PlayerName :name="p.name" :is-bot="p.is_bot" /> <span v-if="p.is_me" class="muted small">(you)</span> <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
+        <td><Sigil :name="p.name" /> <PlayerName :name="p.name" :is-bot="p.is_bot" /> <span v-if="p.is_me" class="muted small">(you)</span> <span v-if="p.is_bot" class="pill">bot</span> <span v-if="p.on_expedition" class="pill" title="Away on an expedition: can't be attacked"><Icon name="compass" /></span> <span v-if="p.shielded" class="pill" :title="'Shielded for ' + timeUntil(p.shield_until)"><Icon name="shield" /></span></td>
         <td class="num">{{ p.level }}</td><td class="num">{{ p.rating }}</td>
         <td><button v-if="!p.is_me" class="btn btn-danger btn-sm" :disabled="!p.can_attack" :title="p.reason ?? ''" @click="players.previewAttack(p.name)">Attack</button></td>
       </tr>

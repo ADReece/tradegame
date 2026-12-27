@@ -59,6 +59,12 @@ class PvpService
         if ($a->id === $d->id) {
             return 'You cannot attack yourself.';
         }
+        if ($why = $a->expeditionBlock('attack other players')) {
+            return $why;
+        }
+        if ($d->onExpedition()) {
+            return "{$d->name()} is away on an expedition and cannot be attacked.";
+        }
         if ($d->user?->isExchangeBroker()) {
             return "{$d->name()} is an exchange merchant and cannot be attacked.";
         }
@@ -328,6 +334,9 @@ class PvpService
     {
         if ($pending->defender_id !== $me->id) {
             throw new GameException('That attack is not on you.');
+        }
+        if ($why = $me->fresh()->expeditionBlock('fight back')) {
+            throw new GameException($why);
         }
         $r = $this->settleOnce($pending, true);
         if (! $r || ! isset($r['counter_view'])) {

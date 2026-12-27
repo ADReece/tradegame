@@ -2,6 +2,7 @@
 
 use App\Models\Character;
 use App\Models\Raid;
+use App\Services\Game\AlchemyService;
 use App\Services\Game\AuctionService;
 use App\Services\Game\BotService;
 use App\Services\Game\CharacterService;
@@ -39,3 +40,5 @@ Schedule::call(fn (BotService $bots) => $bots->topUp())->hourly()->name('game:bo
 // Admin insights: an hourly economy snapshot; bot turn logs and old snapshots pruned daily.
 Schedule::call(fn (InsightService $insights) => $insights->snapshot())->hourly()->name('game:economy-snapshot');
 Schedule::call(fn (InsightService $insights) => $insights->prune())->daily()->name('game:insights-prune');
+// Elixirs that wore off over a day ago.
+Schedule::call(fn (AlchemyService $alchemy) => $alchemy->prune())->hourly()->name('game:buffs-prune');

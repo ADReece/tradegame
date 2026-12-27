@@ -400,6 +400,10 @@ return [
         'hunt_energy' => '-%d energy per hunt',
         'crate_pct' => '+%d%% crate drop chance',
         'thorns_pct' => 'Reflect %d%% of damage taken (before defence)',
+        // Only alchemy elixirs give these (see alchemy below): a share of your attack, defence or max HP.
+        'atk_pct' => '+%d%% attack',
+        'def_pct' => '+%d%% defence',
+        'max_hp_pct' => '+%d%% max HP',
     ],
 
     /* Thorns from all your gear together reflect at most this share (%) of a blow. */
@@ -486,6 +490,9 @@ return [
         'crates' => [1 => 100, 2 => 300, 3 => 800, 4 => 2000],
         'consumables' => ['potion_hp' => 60, 'potion_hp_greater' => 450, 'potion_energy' => 25, 'potion_energy_greater' => 60],
         'consumable_default' => 10,
+        // Herbs and reagents, and brewed elixirs, by rarity.
+        'reagents' => [1 => 8, 2 => 20, 3 => 60, 4 => 200, 5 => 800],
+        'elixirs' => [1 => 40, 2 => 90, 3 => 200, 4 => 500, 5 => 1500],
     ],
 
     /* Real-money gold packages (price in minor units). */
@@ -598,6 +605,89 @@ return [
         'mute_minutes' => [10, 60, 1440, 10080],
         // How long (minutes) clients are told about removed messages when polling.
         'removed_window' => 60,
+    ],
+
+    /*
+    | Alchemy. Herbs and other reagents come home with pets from missions and
+    | with you from expeditions; brew them into elixirs at the Alchemy bench
+    | (instant, for the reagents plus a small silver fee). Drinking an elixir
+    | gives its effects for its minutes: drinking the same one again restarts
+    | the clock; at most max_active different elixirs work at once.
+    |
+    | Reagents: tier sets the levels that find them (1: everyone, 2: level 30+,
+    | 3: level 65+). expedition_only ones never come from pets, and min_minutes
+    | keeps the rarest for long expeditions. A find first rolls a rarity
+    | (gather_weights; expeditions boost Rare and up), then a reagent of it.
+    */
+    'alchemy' => [
+        'max_active' => 3,
+        'tier_levels' => [1 => 1, 2 => 30, 3 => 65],
+        'gather_weights' => [1 => 600, 2 => 280, 3 => 90, 4 => 25, 5 => 5],
+        // Each mission roll (one per 3 hours, at least one): chance (%) the pet brings herbs, and how many.
+        'pet_gather_pct' => 40,
+        'pet_gather_qty' => [1, 3],
+        'pet_max_rarity' => 3,
+        'reagents' => [
+            'silverleaf' => ['name' => 'Silverleaf', 'rarity' => 1, 'tier' => 1, 'description' => 'A pale herb that grows on every hillside. The base of most brews.'],
+            'bloodmoss' => ['name' => 'Bloodmoss', 'rarity' => 1, 'tier' => 1, 'description' => 'Damp red moss scraped from old battlefields.'],
+            'sunpetal' => ['name' => 'Sunpetal', 'rarity' => 2, 'tier' => 1, 'description' => 'Warm to the touch, even at night.'],
+            'moonwater' => ['name' => 'Moonwater Dew', 'rarity' => 3, 'tier' => 1, 'expedition_only' => true, 'description' => 'Collected before dawn on long journeys.'],
+            'emberroot' => ['name' => 'Emberroot', 'rarity' => 2, 'tier' => 2, 'description' => 'Smoulders faintly when cut.'],
+            'frostcap' => ['name' => 'Frostcap', 'rarity' => 2, 'tier' => 2, 'description' => 'A mushroom that rimes your fingers with ice.'],
+            'wyrm_lichen' => ['name' => 'Wyrmscale Lichen', 'rarity' => 3, 'tier' => 2, 'description' => 'Grows only where dragons have slept.'],
+            'giants_marrow' => ['name' => "Giant's Marrow", 'rarity' => 4, 'tier' => 2, 'expedition_only' => true, 'description' => 'Scraped from bones as long as a cart.'],
+            'duskbloom' => ['name' => 'Duskbloom', 'rarity' => 3, 'tier' => 3, 'description' => 'Opens only as the sun goes down.'],
+            'starthistle' => ['name' => 'Starthistle', 'rarity' => 3, 'tier' => 3, 'description' => 'Its seeds glow like distant stars.'],
+            'void_salt' => ['name' => 'Void Salt', 'rarity' => 4, 'tier' => 3, 'expedition_only' => true, 'description' => 'Black crystals from the edge of the world.'],
+            'ghost_orchid' => ['name' => 'Ghost Orchid', 'rarity' => 5, 'tier' => 1, 'expedition_only' => true, 'min_minutes' => 480, 'description' => 'Found only by those who travel through the night.'],
+            'phoenix_ash' => ['name' => 'Phoenix Ash', 'rarity' => 5, 'tier' => 1, 'expedition_only' => true, 'min_minutes' => 720, 'description' => 'Still warm. Only the longest journeys find it.'],
+        ],
+        /* Elixirs: item key => name, rarity, the level needed to brew it, its
+           reagents (key => quantity), the silver fee, and what it does for how long. */
+        'recipes' => [
+            'elixir_might' => ['name' => 'Elixir of Might', 'rarity' => 1, 'level' => 1, 'silver' => 40, 'reagents' => ['silverleaf' => 3, 'bloodmoss' => 2], 'minutes' => 60, 'effects' => ['atk_pct' => 8]],
+            'elixir_ironbark' => ['name' => 'Ironbark Tonic', 'rarity' => 1, 'level' => 1, 'silver' => 40, 'reagents' => ['silverleaf' => 3, 'sunpetal' => 1], 'minutes' => 60, 'effects' => ['def_pct' => 8]],
+            'elixir_vigour' => ['name' => 'Draught of Vigour', 'rarity' => 1, 'level' => 1, 'silver' => 40, 'reagents' => ['bloodmoss' => 3, 'sunpetal' => 1], 'minutes' => 60, 'effects' => ['max_hp_pct' => 12]],
+            'elixir_scholar' => ['name' => "Scholar's Brew", 'rarity' => 2, 'level' => 5, 'silver' => 80, 'reagents' => ['sunpetal' => 2, 'moonwater' => 1], 'minutes' => 60, 'effects' => ['xp_pct' => 10]],
+            'elixir_prospector' => ['name' => "Prospector's Tincture", 'rarity' => 2, 'level' => 5, 'silver' => 80, 'reagents' => ['silverleaf' => 4, 'moonwater' => 1], 'minutes' => 60, 'effects' => ['silver_pct' => 15, 'loot_pct' => 8]],
+            'elixir_might_greater' => ['name' => 'Greater Elixir of Might', 'rarity' => 3, 'level' => 30, 'silver' => 300, 'reagents' => ['emberroot' => 3, 'wyrm_lichen' => 1], 'minutes' => 60, 'effects' => ['atk_pct' => 15]],
+            'elixir_ironbark_greater' => ['name' => 'Greater Ironbark Tonic', 'rarity' => 3, 'level' => 30, 'silver' => 300, 'reagents' => ['frostcap' => 3, 'wyrm_lichen' => 1], 'minutes' => 60, 'effects' => ['def_pct' => 15]],
+            'elixir_quickstep' => ['name' => 'Quickstep Philtre', 'rarity' => 3, 'level' => 30, 'silver' => 300, 'reagents' => ['emberroot' => 2, 'frostcap' => 2], 'minutes' => 60, 'effects' => ['crit_pct' => 4, 'dodge_pct' => 4]],
+            'elixir_troll' => ['name' => 'Troll Blood Draught', 'rarity' => 3, 'level' => 30, 'silver' => 300, 'reagents' => ['bloodmoss' => 4, 'wyrm_lichen' => 1], 'minutes' => 120, 'effects' => ['hp_regen_pct' => 4, 'lifesteal_pct' => 3]],
+            'elixir_second_wind' => ['name' => 'Second Wind', 'rarity' => 4, 'level' => 30, 'silver' => 600, 'reagents' => ['frostcap' => 3, 'giants_marrow' => 1], 'minutes' => 120, 'effects' => ['energy_regen' => 1]],
+            'elixir_warding' => ['name' => 'Warding Draught', 'rarity' => 4, 'level' => 65, 'silver' => 1200, 'reagents' => ['duskbloom' => 2, 'void_salt' => 1], 'minutes' => 180, 'effects' => ['pvp_def_pct' => 20, 'thorns_pct' => 10]],
+            'elixir_starlight' => ['name' => 'Starlight Draught', 'rarity' => 4, 'level' => 65, 'silver' => 1200, 'reagents' => ['starthistle' => 3, 'void_salt' => 1], 'minutes' => 120, 'effects' => ['xp_pct' => 20, 'energy_regen' => 1]],
+            'elixir_fortune' => ['name' => "Fortune's Favour", 'rarity' => 5, 'level' => 1, 'silver' => 500, 'reagents' => ['ghost_orchid' => 1, 'sunpetal' => 3, 'silverleaf' => 5], 'minutes' => 120, 'effects' => ['silver_pct' => 30, 'loot_pct' => 20, 'crate_pct' => 10, 'xp_pct' => 10]],
+            'elixir_dragonheart' => ['name' => 'Dragonheart Elixir', 'rarity' => 5, 'level' => 30, 'silver' => 2000, 'reagents' => ['phoenix_ash' => 1, 'emberroot' => 3, 'wyrm_lichen' => 2], 'minutes' => 120, 'effects' => ['atk_pct' => 20, 'def_pct' => 10, 'max_hp_pct' => 15, 'crit_pct' => 5]],
+        ],
+    ],
+
+    /*
+    | Expeditions: you set off for one of the pet mission lengths and come back
+    | with reagents, silver, experience and (on long ones) sometimes a crate.
+    | While away you can't hunt, raid, attack, counter or train, and nobody can
+    | attack you: only the economy (shops, auctions, exchange, trades, crates,
+    | workshop, alchemy, pets) stays open. Cost: gold_per_hour gold an hour,
+    | less discount_pct% for the long ones, paid in gold or in silver at the
+    | exchange's current fair price. Coming home early forfeits the cost and
+    | pays recall_pct% of the rewards earned so far.
+    |   reagent finds = gathers_per_hour x hours (Rare and better reagents are
+    |                   rare_boost_per_hour x hours more likely, so long trips find more of them)
+    |   silver        = (silver_base + silver_per_level x level) x hours ^ silver_pow
+    |   experience    = xp_pct_per_hour% of your current level's requirement per hour
+    */
+    'expeditions' => [
+        'gold_per_hour' => 50,
+        'discount_pct' => [480 => 10, 720 => 20, 1440 => 25],
+        'gathers_per_hour' => 3,
+        'rare_boost_per_hour' => 0.15,
+        'silver_base' => 20,
+        'silver_per_level' => 8,
+        'silver_pow' => 0.9,
+        'xp_pct_per_hour' => 1.5,
+        // Chance (%) of a crate for your level, by length (minutes, the longest that fits).
+        'crate_pct' => [480 => 20, 720 => 35, 1440 => 60],
+        'recall_pct' => 50,
     ],
 
     /* Public URL of the web client (redirect target after Discord login, payment pages). */

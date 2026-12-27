@@ -12,6 +12,8 @@ enum Slot: int
     case Trinket = 6;
     case Crate = 7;
     case Key = 8;
+    /** Herbs and other alchemy reagents: brewed into elixirs at the Alchemy bench. */
+    case Reagent = 10;
 
     public function label(): string
     {

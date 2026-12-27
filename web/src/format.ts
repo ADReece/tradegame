@@ -4,7 +4,7 @@ export const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en-G
 
 export const rarityClass = (r: number) => 'r' + Math.max(0, Math.min(6, r))
 
-const GLYPHS: Record<number, string> = { 1: 'sword', 2: 'shield', 3: 'armour', 4: 'pet', 5: 'potion', 6: 'trinket', 7: 'crate', 8: 'key' }
+const GLYPHS: Record<number, string> = { 1: 'sword', 2: 'shield', 3: 'armour', 4: 'pet', 5: 'potion', 6: 'trinket', 7: 'crate', 8: 'key', 10: 'herb' }
 export const glyph = (item: Pick<Item, 'slot'>) => GLYPHS[item.slot] ?? 'trinket'
 
 /** "3h 12m", "45s", "now". */

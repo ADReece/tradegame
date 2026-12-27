@@ -41,6 +41,8 @@ class ItemResource extends JsonResource
             'use_action' => $this->useActionEnum()->name,
             'effects' => (object) array_merge($this->gearEffects(), $this->consumeEffects()),
             'effect_lines' => $this->effectLines(),
+            // Elixirs only (null otherwise): the effects drinking one gives, and for how many minutes.
+            'buff' => $this->buff(),
             'description' => $this->description,
             'crate_tier' => $this->crate_tier,
             'sell_value' => $this->sellValue(),
