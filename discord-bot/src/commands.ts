@@ -3,7 +3,7 @@ import { GameError } from './api.js'
 // of (context, options) so it can be tested without a Discord connection.
 import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, SlashCommandBuilder } from 'discord.js'
 import type { GameApi } from './api.js'
-import { characterEmbed, crateEmbed, petsEmbed, encounterEmbed, esc, exchangeEmbed, fightEmbed, fightsEmbed, huntEmbed, itemLine, n, partyEmbed, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
+import { alchemyEmbed, characterEmbed, crateEmbed, expeditionEmbed, lengthLabel, petsEmbed, rewardsLine, encounterEmbed, esc, exchangeEmbed, fightEmbed, fightsEmbed, huntEmbed, itemLine, n, partyEmbed, previewEmbed, profileEmbed, raidEmbed, tradeEmbed } from './render.js'
 
 export interface Reply {
   content?: string
@@ -522,6 +522,57 @@ export const commands: Command[] = [
         return ok(`🐾 Off it goes on a ${minutes < 60 ? `${minutes}-minute` : `${minutes / 60}-hour`} adventure. Collect it with \`/pets action:Collect\` when it's back.`, [petsEmbed(r.pets)])
       }
       return ok('', [petsEmbed(await ctx.api.call(ctx.discordId, 'GET', '/pets'))])
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('expedition').setDescription('Go away for a while, safe from attack, and come back with herbs and more')
+      .addStringOption((o) => o.setName('action').setDescription('What to do (default: show your expedition)').addChoices(
+        { name: 'Show my expedition', value: 'view' }, { name: 'Set off', value: 'start' },
+        { name: 'Come home (collect)', value: 'home' }, { name: 'Come home early (keep part, no refund)', value: 'early' }))
+      .addIntegerOption((o) => o.setName('length').setDescription('How long (for set off)').addChoices(
+        { name: '30 minutes', value: 30 }, { name: '1 hour', value: 60 }, { name: '2 hours', value: 120 }, { name: '4 hours', value: 240 },
+        { name: '8 hours (10% off)', value: 480 }, { name: '12 hours (20% off)', value: 720 }, { name: '24 hours (25% off)', value: 1440 }))
+      .addStringOption((o) => o.setName('pay').setDescription('Pay in gold (default) or silver at the exchange price').addChoices(
+        { name: 'Gold', value: 'gold' }, { name: 'Silver', value: 'silver' })),
+    run: async (ctx, o) => {
+      if (o.action === 'start') {
+        const minutes = Number(o.length ?? 480)
+        const currency = o.pay === 'silver' ? 'silver' : 'gold'
+        await ctx.api.call(ctx.discordId, 'POST', '/expedition', { minutes, currency })
+        return ok(`🧭 You set off on a ${lengthLabel(minutes)} expedition. Nobody can attack you until you're back. Collect it with \`/expedition action:Come home\`.`, [expeditionEmbed(await ctx.api.call(ctx.discordId, 'GET', '/expedition'))])
+      }
+      if (o.action === 'home' || o.action === 'early') {
+        const r = await ctx.api.call(ctx.discordId, 'POST', '/expedition/home', { early: o.action === 'early' })
+        return ok(`🏠 ${r.rewards.recalled ? 'Home early' : 'Home'} with ${rewardsLine(r.rewards)}.`, [expeditionEmbed(r.expeditions)])
+      }
+      return ok('', [expeditionEmbed(await ctx.api.call(ctx.discordId, 'GET', '/expedition'))])
+    },
+  },
+  {
+    data: new SlashCommandBuilder().setName('alchemy').setDescription('Brew herbs into elixirs and drink them for timed buffs')
+      .addStringOption((o) => o.setName('action').setDescription('What to do (default: show recipes and reagents)').addChoices(
+        { name: 'Show recipes and reagents', value: 'view' }, { name: 'Brew an elixir', value: 'brew' }, { name: 'Drink an elixir', value: 'drink' }))
+      .addStringOption((o) => o.setName('recipe').setDescription('Which elixir (for brew and drink)').setAutocomplete(true))
+      .addIntegerOption((o) => o.setName('quantity').setDescription('How many to brew (default 1)').setMinValue(1).setMaxValue(50)),
+    autocomplete: async (ctx, f, o) => {
+      const v = await ctx.api.call(ctx.discordId, 'GET', '/alchemy')
+      return v.recipes.filter((r: any) => !r.locked && (o.action !== 'drink' || r.held > 0) && (r.item?.name ?? r.key).toLowerCase().includes(f.value.toLowerCase())).slice(0, 25)
+        .map((r: any) => choice(`${r.item?.name ?? r.key}${o.action === 'drink' ? ` ×${r.held}` : ` · can brew ${r.can_brew}`}`, r.key))
+    },
+    run: async (ctx, o) => {
+      if (o.action === 'brew' || o.action === 'drink') {
+        if (!o.recipe) return ok('Choose an elixir with the `recipe` option.')
+        if (o.action === 'brew') {
+          const r = await ctx.api.call(ctx.discordId, 'POST', '/alchemy/brew', { recipe: o.recipe, quantity: Number(o.quantity ?? 1) })
+          return ok(`🧪 ${r.log.map((e: any) => e.message).join(' ')}`, [alchemyEmbed(r.alchemy)])
+        }
+        const v = await ctx.api.call(ctx.discordId, 'GET', '/alchemy')
+        const item = v.recipes.find((r: any) => r.key === o.recipe)?.item
+        if (!item) return ok('Unknown elixir.')
+        const r = await ctx.api.call(ctx.discordId, 'POST', `/inventory/${item.id}/use`)
+        return ok(`🧪 ${r.log.map((e: any) => e.message).join(' ')}`, [alchemyEmbed(await ctx.api.call(ctx.discordId, 'GET', '/alchemy'))])
+      }
+      return ok('', [alchemyEmbed(await ctx.api.call(ctx.discordId, 'GET', '/alchemy'))])
     },
   },
 ]

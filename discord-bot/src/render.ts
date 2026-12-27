@@ -2,7 +2,7 @@
 import { EmbedBuilder } from 'discord.js'
 
 export const RARITY_COLOURS = [0x8a93a6, 0xb8c0cc, 0x3ddc84, 0x3b9eff, 0xa970ff, 0xff9f1c, 0xff3b5c]
-const SLOT_EMOJI: Record<number, string> = { 1: '🗡️', 2: '🛡️', 3: '🥋', 4: '🐾', 5: '🧪', 6: '💍', 7: '📦', 8: '🗝️' }
+const SLOT_EMOJI: Record<number, string> = { 1: '🗡️', 2: '🛡️', 3: '🥋', 4: '🐾', 5: '🧪', 6: '💍', 7: '📦', 8: '🗝️', 10: '🌿' }
 const OUTCOME = { win: ['Victory', 0x3ddc84], loss: ['Defeat', 0xff4d5e], draw: ['It escaped', 0x8a93a6] } as const
 
 export const n = (v: number | null | undefined) => (v ?? 0).toLocaleString('en-GB')
@@ -40,6 +40,8 @@ export function characterEmbed(c: any): EmbedBuilder {
       { name: 'Wallet', value: `🪙 ${n(c.silver)} silver · 🟡 ${n(c.gold)} gold · ✦ ${n(c.dust)} dust`, inline: false },
       { name: 'Gear', value: gear || '_none_', inline: false },
       ...(c.effect_lines.length ? [{ name: 'Bonuses', value: c.effect_lines.join('\n'), inline: false }] : []),
+      ...(c.buffs?.length ? [{ name: '🧪 Elixirs', value: c.buffs.map((b: any) => `**${esc(b.name)}** · ${timeLeft(b.ends_at)}`).join('\n'), inline: false }] : []),
+      ...(c.expedition_until && Date.parse(c.expedition_until) > Date.now() ? [{ name: '🧭 Expedition', value: `Away for ${timeLeft(c.expedition_until)}. No hunting, raids, attacks or training until then; nobody can attack you.`, inline: false }] : []),
     )
     .setFooter({ text: c.daily_available ? 'Your daily reward is ready: /daily' : 'Daily reward claimed' })
 }
@@ -290,4 +292,62 @@ export function raidLootEmbed(raid: any, loot: { rank: number; name: string; dam
     .setColor(0x3ddc84)
     .setDescription((text || '_No raiders._') + (more > 0 ? `\n…and ${more} more ${more === 1 ? 'raider' : 'raiders'}, who each got a crate.` : ''))
     .setFooter({ text: `${raid.participants} ${raid.participants === 1 ? 'raider' : 'raiders'} took part` })
+}
+
+/** "3h 12m left", "45m left", "back!" */
+export function timeLeft(iso: string, now = Date.now()): string {
+  const ms = Date.parse(iso) - now
+  if (ms <= 0) return 'done'
+  const m = Math.ceil(ms / 60000)
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m left` : `${m}m left`
+}
+
+export const lengthLabel = (min: number) => (min < 60 ? `${min} minutes` : min === 60 ? '1 hour' : `${min / 60} hours`)
+
+/** What came back: silver, xp and items by name. */
+export function rewardsLine(r: { silver: number; xp?: number; items: Record<string, number>; item_names?: Record<string, string> }): string {
+  const items = Object.entries(r.items).map(([id, q]) => `${q > 1 ? q + '× ' : ''}${esc(r.item_names?.[id] ?? 'an item')}`)
+  return [`🪙 ${n(r.silver)}`, r.xp ? `✨ ${n(r.xp)} xp` : '', ...items].filter(Boolean).join(' · ')
+}
+
+/** The expedition page: your trip, or the lengths and prices on offer. */
+export function expeditionEmbed(v: any): EmbedBuilder {
+  const e = new EmbedBuilder().setTitle('🧭 Expedition').setColor(0x3b9eff)
+  const t = v.current
+  if (t) {
+    const back = Date.parse(t.ends_at) <= Date.now()
+    e.setDescription(back
+      ? `Your ${lengthLabel(t.minutes)} expedition is over. Collect it with \`/expedition action:Come home\`.`
+      : `Away on a ${lengthLabel(t.minutes)} expedition: back in **${timeLeft(t.ends_at).replace(' left', '')}**. Nobody can attack you, and hunting, raids, attacks and training wait until you're back. Coming home early keeps ${v.recall_pct}% of what's been found, with no refund.`)
+  } else {
+    e.setDescription(`Go away for a while and come back with herbs for alchemy, silver, experience and sometimes a crate. Nobody can attack you while you're away, but you can't hunt, raid, attack or train. ${v.gold_per_hour} gold an hour, or silver at ${n(v.gold_price)} per gold.`)
+      .addFields({
+        name: 'Lengths',
+        value: v.durations.map((d: any) => `**${lengthLabel(d.minutes)}** · 🟡 ${n(d.gold)} or 🪙 ${n(d.silver)}${d.discount_pct ? ` · ${d.discount_pct}% off` : ''}${d.crate_pct ? ` · ${d.crate_pct}% crate` : ''}`).join('\n'),
+      })
+    if (v.cannot_start) e.setFooter({ text: v.cannot_start })
+  }
+  if (v.recent?.length) e.addFields({ name: 'Last trips', value: v.recent.slice(0, 3).map((r: any) => `${lengthLabel(r.minutes)}${r.status === 'recalled' ? ' (home early)' : ''}: ${r.rewards ? rewardsLine(r.rewards) : ''}`).join('\n').slice(0, 1024) })
+  return e
+}
+
+/** Alchemy: elixirs at work, what you can brew, and your reagents. */
+export function alchemyEmbed(v: any): EmbedBuilder {
+  const buffs = v.buffs.filter((b: any) => Date.parse(b.ends_at) > Date.now())
+  const ready = v.recipes.filter((r: any) => !r.locked)
+  const recipe = (r: any) => `${r.can_brew ? '✅' : '▫️'} **${esc(r.item?.name ?? r.key)}**${r.held ? ` ×${r.held}` : ''} · ${(r.item?.effect_lines ?? []).slice(0, -1).join(', ')} · ${lengthLabel(r.minutes)}\n   ${r.reagents.map((x: any) => `${esc(x.item?.name ?? x.key)} ${x.held}/${x.quantity}`).join(', ')}${r.silver ? `, 🪙 ${n(r.silver)}` : ''}`
+  let list = ''
+  for (const r of ready) {
+    const next = (list ? list + '\n' : '') + recipe(r)
+    if (next.length > 3500) break
+    list = next
+  }
+  const held = v.reagents.filter((r: any) => r.held > 0).map((r: any) => `🌿 ${esc(r.item.name)} ×${r.held}`)
+  return new EmbedBuilder().setTitle('🧪 Alchemy').setColor(0x3ddc84)
+    .setDescription(list || 'No recipes yet.')
+    .addFields(
+      { name: `Elixirs at work (${buffs.length}/${v.max_active})`, value: buffs.length ? buffs.map((b: any) => `**${esc(b.item.name)}** · ${b.effect_lines.join(', ')} · ${timeLeft(b.ends_at)}`).join('\n').slice(0, 1024) : 'None.' },
+      { name: 'Your reagents', value: (held.join(' · ') || 'None yet. Pets bring herbs home from missions; expeditions find the rare ones.').slice(0, 1024) },
+    )
+    .setFooter({ text: '/alchemy action:Brew recipe:… · /alchemy action:Drink recipe:…' })
 }
